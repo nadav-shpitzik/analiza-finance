@@ -56,9 +56,10 @@ A month is replaced only when it was read whole:
    can never cut a part that is summed. A part is split in two by sort code, at the median of the codes it carried, until
    every part is under both; a part of one sort code at SPLIT_AT rows or more (or at the limit), or more than MAX_PARTS
    calls, is `cut`. No split by date is made: it would be the next step if one sort code ever carries that many rows in a
-   month, and until then such a month is refused. The sort-code cut narrower than the whole range is unverified live
-   (only the whole range was sent, 26.11), so a part whose rows fall outside its range is `outside`, never summed. A
-   month of October's size is now read in parts, so the first run tries that cut: ignored, it refuses the month.
+   month, and until then such a month is refused. The sort-code cut narrower than the whole range was first sent live by
+   the dry listing of 29.11 (August in 5 parts, September and October in 3 each): no row came outside its part, and
+   October's parts held its 902 rows, the whole range's count of 26.11, so the vendor applies it. A part whose rows fall
+   outside its range is still `outside`, never summed.
 2. every row readable: a date in the month asked, a sort code in its part's range (never MERGED_CODE), a key, numeric
    debit and credit, a batch that is a whole number when it is there (`unreadable`, `outside`); and the rows carry every
    column the totals read (`columns`).
