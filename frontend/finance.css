@@ -255,6 +255,8 @@ body[data-theme="dark"] #screen-finance {
 #screen-finance .fin-ask { text-decoration: none; white-space: nowrap; }
 #screen-finance .fin-ask:hover { text-decoration: underline; }
 .fin-toast { position: fixed; bottom: 16px; inset-inline-start: 16px; background: #1f2430; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 50; }
+/* QA 29.11 (1): a flash's own press - the file's link, or "הורדה" - light on the dark flash */
+.fin-toast-act { margin-inline-start: 8px; padding: 0; border: 0; background: none; color: #9cc4ff; font: inherit; text-decoration: underline; cursor: pointer; }
 
 @media (max-width: 900px) {
   #screen-finance .fin-searchbox { flex: 1 1 100%; order: 5; }

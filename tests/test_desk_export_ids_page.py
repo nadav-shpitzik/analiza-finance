@@ -52,10 +52,14 @@ const vm = require("vm"), fs = require("fs");
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const toasts = [], sent = [], posts = [], usage = [], saved = [], handlers = {}, logged = [];
 for (const k of ["log", "info", "warn", "error", "debug"]) { console[k] = (...a) => { logged.push(a.map(String).join(" ")); }; }
-global.document = { visibilityState: "visible", activeElement: null, body: { appendChild() {} },
+let lastToast = null;
+global.document = { visibilityState: "visible", activeElement: null,
+  body: { appendChild(el) { if (el.className === "fin-toast") { lastToast = el; } } },
   addEventListener() {}, getElementById() { return null; },
-  createElement() { const el = { setAttribute() {}, remove() {}, click() {}, style: {} };
-    Object.defineProperty(el, "textContent", { set(v) { toasts.push(v); } }); return el; } };
+  createElement() { const el = { setAttribute() {}, remove() {}, click() {}, style: {},
+    appendChild(c) { (el.kids = el.kids || []).push(c); }, addEventListener(t, f) { (el.on = el.on || {})[t] = f; } };
+    Object.defineProperty(el, "textContent", { set(v) { el.said = v; if (el.className === "fin-toast") { toasts.push(v); } } });
+    return el; } };
 global.window = { scrollY: 0, scrollTo() {}, open() {}, location: { href: "https://desk.test/desk/" },
   addEventListener() {}, crypto: require("crypto").webcrypto };
 let html = "";
@@ -110,9 +114,12 @@ function click(ds) {
     if (step.show) { F._show(step.show); }
     if (step.click) { click(step.click); }
     if (step.hook) { F._exportIds(); }
+    /* QA 29.11 (1): the flash's own press, as a fresh click would */
+    if (step.pressAct) { const k = lastToast && (lastToast.kids || [])[0]; if (k && k.on && k.on.click) { k.on.click(); } }
     if (step.wait) { await new Promise((r) => setTimeout(r, step.wait)); }
     await settle();
-    steps.push({ html: F._show({}), idx: F._idsState(), saved: saved.length, sent: sent.length });
+    const k = lastToast && (lastToast.kids || [])[0];
+    steps.push({ html: F._show({}), idx: F._idsState(), saved: saved.length, sent: sent.length, act: k ? k.said : null });
   }
   fs.writeSync(1, JSON.stringify({ steps: steps, sent: sent, posts: posts, usage: usage, saved: saved, toasts: toasts,
     logged: logged }));
@@ -196,7 +203,7 @@ def test_the_numbers_are_read_once_each_in_pages_of_100_with_mondays_limit_one_r
     assert len(ids) == 230 and all(c.data_type == "s" and c.number_format == "@" for c in ids.values())
     assert ids["1"].value == "000000001" and ids["50"].value == "000000050" and ids["230"].value == "000000230"
     assert got["saved"][0]["name"] == NAME
-    assert got["toasts"][-1] == "קובץ האקסל עם ת.ז יורד: 230 תקבולים."
+    assert got["toasts"][-1] == "קובץ האקסל נוצר: 230 תקבולים. לא ירד?"
     assert [e["d"] for e in export_events(got)] == [{"results": 230}]
     assert got["steps"][-1]["idx"] is None
 
@@ -240,7 +247,7 @@ def test_each_row_takes_the_first_of_its_leads_that_holds_a_number_and_the_rest_
         ("לתשומת לבך", "ל-2 תקבולים אין ת.ז בקובץ: הלידים שלהם לא נמצאו בלוח הלידים במאנדיי (נמחקו, הועברו ללוח אחר, או "
                     "שאין לך גישה אליהם)."),
         ("תקבולים שבליד שלהם אין ת.ז", 1), ("תקבולים בלי ליד", 1)]
-    assert got["toasts"][-1] == "קובץ האקסל עם ת.ז יורד: 7 תקבולים. ל-4 מהם אין ת.ז, ובגיליון \"פרטים\" כתוב למה."
+    assert got["toasts"][-1] == "קובץ האקסל נוצר: 7 תקבולים. ל-4 מהם אין ת.ז, ובגיליון \"פרטים\" כתוב למה. לא ירד?"
 
 
 def test_a_filled_number_that_is_not_nine_digits_is_counted_in_the_details_never_said_or_changed():
@@ -436,9 +443,14 @@ const [base, sdk, file] = process.argv.slice(1);
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), page.click("[data-export-ids]")]);
   await download.saveAs(file);
   out.steps.name = download.suggestedFilename();
-  await page.waitForFunction(() => /קובץ האקסל עם ת\.ז יורד/.test((document.querySelector(".fin-toast") || {}).innerText || ""),
+  await page.waitForFunction(() => /קובץ האקסל נוצר/.test((document.querySelector(".fin-toast") || {}).innerText || ""),
     null, { timeout: 15000 });
-  out.steps.flash = await page.$eval(".fin-toast", (t) => t.innerText);
+  out.steps.flash = await page.$eval(".fin-toast", (t) => t.firstChild.nodeValue);
+  out.steps.act = await page.$eval(".fin-toast .fin-toast-act", (b) => [b.tagName, b.innerText]);
+  /* QA 29.11 (1): "הורדה" saves the same file again, on a fresh click, and the flash goes */
+  const [again] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), page.click(".fin-toast .fin-toast-act")]);
+  out.steps.again = again.suggestedFilename();
+  out.steps.toastAfter = await page.$$eval(".fin-toast", (t) => t.length);
   out.steps.after = await page.$$eval("[data-export-ids]", (b) => b.map((x) => x.disabled));
   /* the usage batch of the export goes out when the view is left */
   await Promise.all([page.waitForRequest((r) => r.url().endsWith("/api/usage"), { timeout: 15000 }),
@@ -525,7 +537,9 @@ def test_in_a_browser_the_file_holds_the_screens_rows_with_their_numbers_and_the
     name_cell = next(r[heads.index("סטודנט/ית")] for r in rows if r[key].value == "3")
     assert name_cell.value.startswith("=HYPERLINK(") and name_cell.data_type == "s"
     assert steps["name"].startswith("תקבולים-סטודנטים_הכל_") and steps["name"].endswith(".xlsx")
-    assert steps["flash"] == "קובץ האקסל עם ת.ז יורד: 5 תקבולים. ל-2 מהם אין ת.ז, ובגיליון \"פרטים\" כתוב למה."
+    # QA 29.11 (1): made, not "on its way" (a download after a wait may be blocked with no sign), with a fresh-click press
+    assert steps["flash"] == "קובץ האקסל נוצר: 5 תקבולים. ל-2 מהם אין ת.ז, ובגיליון \"פרטים\" כתוב למה. לא ירד?"
+    assert steps["act"] == ["BUTTON", "הורדה"] and steps["again"] == steps["name"] and steps["toastAfter"] == 0
     assert steps["after"] == [False]
     # the reads as the person: the Leads board's ID column, by lead id, one page with monday's limit - nothing written
     of_row = {"1": ["6101", "6102"], "2": ["6103"], "3": ["6104"], "4": [], "5": ["6109"]}

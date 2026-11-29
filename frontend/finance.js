@@ -1316,8 +1316,7 @@
       plural(shown.length, "מחזור אחד", "מחזורים") + " עם מחיר" + (searching() ? " מתאימים לחיפוש" : "") + "</div>" +
       "<p class=\"fin-about\">" + esc(c.about) + "</p>" +
       (c.checks.ties ? "" : "<p class=\"fin-badtext\">" + esc(w.not_tied) + "</p>") + "</div><div class=\"fin-actions\">" + scViews() +
-      "<button class=\"fin-btn\" type=\"button\" data-export=\"b2c_cohorts\"" + (shown.length && ok && exportable() ? "" : " disabled") +
-      exportTitle(ok) + ">ייצוא לאקסל</button></div></div>";
+      exportButton("b2c_cohorts", shown.length && ok && exportable(), exportTitle(ok)) + "</div></div>";
     var list = shown.length ? cohortsTable(c, shown) : empty(searching() ? "אין מחזור עם מחיר שמתאים לחיפוש." : "אין מחזור עם מחיר.");
     return figures + panel(head + list + unpricedHtml(c, unpricedShown()));
   }
@@ -1361,9 +1360,28 @@
     if (tab === "b2c_cohorts") { return cohortsShown().length; }   /* D4 */
     return tab === "b2b_customers" ? customersShown(VIEW.b2b).length : tab === "b2b" ? b2Rows().length : scRows().length;
   }
+  /* QA 29.11 (1): a file asked after a wait (a reading on its way, the server's link) may lose the click that asked it - a
+     browser then blocks the new tab or the download, and says nothing; in the QA, "ייצוא לאקסל" did nothing at all, no
+     file and no word. So every file ends in a flash that says it is ready (not that it came: that is not known), with a
+     press that opens it on a fresh click - the signed link itself, or the file made here saved again - and while it is
+     asked its button says so and is not pressed twice */
+  var EXPORT_FLASH_MS = 30000, OPEN_TIMEOUT_MS = 4000;
+  var EXPORTING = {};
+  function exportButton(tab, ready, title) {
+    var on = !!EXPORTING[tab];
+    return "<button class=\"fin-btn\" type=\"button\" data-export=\"" + tab + "\"" + (ready && !on ? "" : " disabled") + (title || "") +
+      ">" + (on ? "מכין קובץ..." : "ייצוא לאקסל") + "</button>";
+  }
   function exportSaid(tab, n) {
     var what = EXPORT_WHAT[tab] || EXPORT_WHAT.b2c;
-    return "קובץ האקסל יורד: " + plural(n, what[0], what[1]) + ".";
+    return "קובץ האקסל מוכן: " + plural(n, what[0], what[1]) + ". לא נפתח?";
+  }
+  /* a promise that settles within `ms`, or fails as a timeout: monday's answer to openLinkInTab may never come */
+  function within(p, ms) {
+    return new Promise(function (ok, fail) {
+      var t = setTimeout(function () { fail({ code: "timeout" }); }, ms);
+      Promise.resolve(p).then(function (v) { clearTimeout(t); ok(v); }, function (e) { clearTimeout(t); fail(e); });
+    });
   }
   /* the filter a list's file is asked by: the list as the screen shows it, whose rows the server's filters pick again (the
      Excel file's link, and D4's students' file with the ID number) */
@@ -1381,22 +1399,26 @@
     return body;
   }
   function exportList(tab) {
+    if (EXPORTING[tab]) { return Promise.resolve(); }
     var count = 0;
+    EXPORTING[tab] = true;
+    redraw();
     /* a newer reading on its way is waited for first, so the file is built from the list the reader then sees */
     return Promise.resolve(pending).then(function () {
       count = exportedCount(tab);
       return deps.post("/api/desk/export-link", exportBody(tab));
     }).then(function (res) {
       var url = new URL(res.url, window.location.href).href;
-      var said = function () { flash(exportSaid(tab, count)); };
-      /* monday may sandbox the view against downloads: a new tab escapes it, and the file names itself */
+      var said = function () { flash(exportSaid(tab, count), EXPORT_FLASH_MS, { label: "פתיחת הקובץ", href: url }); };
+      /* monday may sandbox the view against downloads: a new tab escapes it, and the file names itself. Its answer may never
+         come, or come with no tab opened (QA 29.11): the flash comes in any case, with the link */
       if (deps.monday) {
-        return Promise.resolve(deps.monday.execute("openLinkInTab", { url: url })).catch(function () { window.open(url, "_blank", "noopener"); })
-          .then(said);
+        return within(deps.monday.execute("openLinkInTab", { url: url }), (deps && deps.openTimeoutMs) || OPEN_TIMEOUT_MS)
+          .catch(function () { /* the flash's link opens it on a fresh click */ }).then(said);
       }
       var a = document.createElement("a"); a.href = url; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove();
       said();
-    }).catch(function (e) { flash(errorText(e)); });
+    }).catch(function (e) { flash(errorText(e)); }).then(function () { EXPORTING[tab] = false; redraw(); });
   }
 
   /* ---------- D4 (26.11): the students' Excel file with the ID number (since 29.11 the list's one "ייצוא לאקסל", b2cExport) ----------
@@ -1500,8 +1522,8 @@
   }
   function idsSaid(n, c) {
     var none = c.not_found + c.none + c.no_lead;
-    return "קובץ האקסל עם ת.ז יורד: " + plural(n, "תקבול אחד", "תקבולים") + "." + (none ? " " + (none === 1 ? "לאחד מהם" :
-      "ל-" + NF.format(none) + " מהם") + " אין ת.ז, ובגיליון \"פרטים\" כתוב למה." : "");
+    return "קובץ האקסל נוצר: " + plural(n, "תקבול אחד", "תקבולים") + "." + (none ? " " + (none === 1 ? "לאחד מהם" :
+      "ל-" + NF.format(none) + " מהם") + " אין ת.ז, ובגיליון \"פרטים\" כתוב למה." : "") + " לא ירד?";
   }
   /* the browser saves the bytes under the file's name; the link to them lives a minute, the time the download takes */
   function saveFile(bytes, name) {
@@ -1519,8 +1541,7 @@
   function b2cExport(rows) {
     var ready = rows.length && VIEW.checks.b2c_ok && exportable();
     if (!(deps && deps.monday)) {
-      return "<button class=\"fin-btn\" type=\"button\" data-export=\"b2c\"" + (ready ? "" : " disabled") +
-        (exportTitle(VIEW.checks.b2c_ok) || " title=\"" + esc(IDS_OUTSIDE_TITLE) + "\"") + ">ייצוא לאקסל</button>";
+      return exportButton("b2c", ready, exportTitle(VIEW.checks.b2c_ok) || " title=\"" + esc(IDS_OUTSIDE_TITLE) + "\"");
     }
     var on = !!IDX && IDX.phase === "reading";
     return "<button class=\"fin-btn\" type=\"button\" data-export-ids=\"1\"" + (ready && !on ? "" : " disabled") +
@@ -1563,11 +1584,13 @@
         mine.done = done; mine.total = total;
         if (first && IDX === mine) { landed(); } else { idsShow(mine); }
       }).then(function (got) {
-        var made = idBook(table, got);
-        saveFile(window.DeskXlsx.write(made.book), table.name || "תקבולים-סטודנטים.xlsx");
+        var made = idBook(table, got), bytes = window.DeskXlsx.write(made.book), name = table.name || "תקבולים-סטודנטים.xlsx";
+        saveFile(bytes, name);
         if (IDX === mine) { IDX = null; }
         landed();
-        flash(idsSaid(made.rows, made.counts));
+        /* QA 29.11 (1): the download after a wait may be blocked with no sign; "הורדה" saves the same file again on a fresh
+           click. Its bytes live in this flash only, as long as it shows - never sent, stored or logged */
+        flash(idsSaid(made.rows, made.counts), EXPORT_FLASH_MS, { label: "הורדה", run: function () { saveFile(bytes, name); } });
         use("export_ids", { results: Math.min(made.rows, 100000) });
       });
     }).catch(function (e) {
@@ -2064,8 +2087,8 @@
     if (f.view === "customers") {
       return figures + b2Tiles(b) + panel("<div class=\"fin-listhead\"><div><h2>לפי לקוח</h2><div class=\"fin-subtle\">חברות עם חיובים לחודש הנוכחי, " +
         "יתרה פתוחה, חיובים ששולמו חלקית או חיובים חריגים. לחיצה על חברה פותחת את הכרטסת שלה.</div></div><div class=\"fin-actions\">" + views +
-        "<button class=\"fin-btn\" type=\"button\" data-export=\"b2b_customers\"" + (customersShown(b).length && VIEW.checks.b2b_ok && exportable() ? "" : " disabled") +
-        exportTitle(VIEW.checks.b2b_ok) + ">ייצוא לאקסל</button></div></div>" + customersHtml(b));
+        exportButton("b2b_customers", customersShown(b).length && VIEW.checks.b2b_ok && exportable(), exportTitle(VIEW.checks.b2b_ok)) +
+        "</div></div>" + customersHtml(b));
     }
     OUTSIDE = null;
     if (q) {
@@ -2087,8 +2110,7 @@
       (sum ? " · " + sum + " ללא מע\"מ" : "")) +
       (who ? " · <button class=\"fin-linkbtn\" type=\"button\" data-customer=\"\">כל החברות</button>" : "") + "</div>" +
       (found ? found.about : aboutHtml("b2b", f.state)) + "</div><div class=\"fin-actions\">" + views +
-      "<button class=\"fin-btn\" type=\"button\" data-export=\"b2b\"" + (rows.length && VIEW.checks.b2b_ok && exportable() ? "" : " disabled") +
-      exportTitle(VIEW.checks.b2b_ok) + ">ייצוא לאקסל</button></div></div>";
+      exportButton("b2b", rows.length && VIEW.checks.b2b_ok && exportable(), exportTitle(VIEW.checks.b2b_ok)) + "</div></div>";
     /* the ledger: oldest first, with the open money owed up to each charge. A search in a ledger finds every company's
        charges, so it is drawn as the list of every charge, with its company and its tile */
     var ledger = f.customer && !f.state && !q;
@@ -4320,11 +4342,23 @@
      other - a write's "נשמר במאנדיי..." and, a moment later, the note on monday's card of the row just written. One shows at
      a time: a new one takes the place of the one on the screen, and the time of the one it replaced ends with it */
   var TOAST = null;
-  function flash(text, ms) {
+  function flash(text, ms, act) {
     if (TOAST) { clearTimeout(TOAST.timer); clearTimeout(TOAST.tick); TOAST.el.remove(); }
     var t = document.createElement("div"); t.className = "fin-toast"; t.setAttribute("role", "alert"); t.textContent = text;
-    document.body.appendChild(t);
     var shown = TOAST = { el: t, timer: null, tick: null };
+    /* QA 29.11 (1): a flash may carry one press - a link that opens on a fresh click, or a button - and goes when pressed */
+    if (act && t.appendChild) {
+      var b = document.createElement(act.href ? "a" : "button");
+      b.className = "fin-toast-act";
+      if (act.href) { b.href = act.href; b.target = "_blank"; b.rel = "noopener"; } else { b.type = "button"; }
+      b.textContent = act.label;
+      b.addEventListener("click", function () {
+        if (act.run) { act.run(); }
+        clearTimeout(shown.timer); t.remove(); if (TOAST === shown) { TOAST = null; }
+      });
+      t.appendChild(b);
+    }
+    document.body.appendChild(t);
     shown.timer = setTimeout(function () { t.remove(); if (TOAST === shown) { TOAST = null; } }, ms || 6000);
   }
   /* QA 26.11 (8): monday's "not yet" for "רענון" (429) said "אפשר לרענן שוב בעוד 2 שניות." and the line stayed five seconds

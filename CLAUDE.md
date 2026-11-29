@@ -135,7 +135,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   and the plan in agreement). It reads `matching_snapshot(wide=True)` (the cards, one transaction); A1's stays narrow. The
   plan never says a name or an amount; `verify` asks the plan's question again, the window too, and says a number only when
   the books hold it.
-- **The desk (D1, 24.11):** `app/desk/` and `frontend/`. The page `/desk/` is the Board View "כספים", a second feature of
+- **The desk (D1, 24.11):** `app/desk/` and `frontend/`. The page `/desk/` is the Board View "כספים" (its views on the two charge boards are named "פיננסים" since the
+  switch of 29.11, and the desk calls itself so: finance.js `DESK_NAME`, index.html), a second feature of
   analiza-metrics' monday app (the desk move plan §2, option A), so `MONDAY_CLIENT_SECRET` (a Replit Secret, reported as set
   or not) is the value analiza-metrics holds. `/api/desk` verifies the sessionToken (`app/desk/auth.py`; Analiza's account
   is pinned and nothing unpins it), refuses a guest, and gates each tab by membership of its charge board, fail closed
@@ -170,7 +171,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   review of 26.11 found "issued" on another payment's, year's or person's receipt and on one the books answered "not found";
   its number in the chip's title and in the details, and in the title what is left: issuing a receipt in Hashavshevet does
   not send it (Nadav 27.11), so the title, the legend and the line over the queue ask to send it and mark "יצאה" (view.py
-  `RECEIPT_ISSUED_TODO`; the line's own words, "אותה" or "את הקבלות"); "ממתין לעדכון" when a number it cites is just past the end of its series
+  `RECEIPT_ISSUED_TODO`; the line's own words, "אותה" or "את הקבלות"), and since the QA of 29.11 the details say it whole
+  under the number (`receipt_books.todo`: a hover is not read by all); "ממתין לעדכון" when a number it cites is just past the end of its series
   (`late_numbers`, counted `later`); else "לא זוהתה בחשבשבת", which is not "none issued" (the legend says so). A chip beside the
   books' others under the state, never in "שליחת קבלה" (a word wide: "בחשבשבת" broke in the middle there), two lines at most at
   1280 and 1400 (tests/test_desk_books_page.py); the line over the queue, its split, is GET /api/desk/totals `receipts`
@@ -180,7 +182,14 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   review of 26.11 "לא פער" and the receipts' queue; the file with the ID number left on 29.11, not new to Chava), closed for good in the browser
   (localStorage, best effort; QA 26.11); the browser tests open the desk as one who closed it (`qa_visit(whats_new=False)`). A row's action in its details floats beside its control, as a batch
   does (`actPop`), so no row moves, and the whole box stays in the view below a table header stuck at its top
-  (`stuckHeads`, QA 26.11: a box above a row near the top went under the header). One flash shows at a time: a new one takes the place of the one on the screen. The root
+  (`stuckHeads`, QA 26.11: a box above a row near the top went under the header) - while what it floats beside is in
+  the view: scrolled out of it, the box leaves with it, hidden with what it holds kept, and is back beside it when the page
+  scrolls back (QA 29.11: kept at the view's edge it floated over other rows as if theirs). One flash shows at a time: a new one takes the place of the one on the screen.
+  Every Excel file ends in a flash, whatever monday or the browser did (QA 29.11: "ייצוא לאקסל" once did nothing, no tab
+  and no word): the list's file says it is ready ("קובץ האקסל מוכן: ... לא נפתח?") with its signed link to open on a fresh
+  click (`flash`'s press; openLinkInTab is waited for at most `OPEN_TIMEOUT_MS`), and its button says "מכין קובץ..." while
+  it is asked (`exportButton`, `EXPORTING`); the file with the ID number says it was made ("נוצר", never "יורד": that is not
+  known) with "הורדה", which saves the same bytes again. The root
   keeps its scrollbar's room (desk.css `scrollbar-gutter: stable`), so the desk never moves sideways when the page gets
   shorter (QA 26.11; measured with real scrollbars, `qa_visit(scrollbars=True)`). Tests:
   `tests/test_desk_page.py` (node) and `tests/test_desk_browser.py` (Playwright).
@@ -294,8 +303,9 @@ the deployment's `/health` and `/check` (0301 says where it stands).
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other
-  `already_hidden`); nothing deleted or edited: an undo sets `undone_at`/`undone_by`, only by its own dismisser (ADR-0190
-  §6's norm; the repo has no admin), and an alert that came back and is dismissed again closes the old row with
+  `already_hidden`); nothing deleted or edited: an undo sets `undone_at`/`undone_by`, by any member the routes' gate
+  admits - not only its dismisser (Nadav 29.11: "תפתח את זה לכל מי שיש הרשאה שם"), `undone_by` saying who, which may differ
+  from `user_id` (migration 008 ties them by no CHECK) - and an alert that came back and is dismissed again closes the old row with
   `replaced_by` naming the new, in one transaction. `kind` is checked by its shape only (the closed list is `KINDS` in
   `app/desk/dismissals.py`), so a kind added later drops no constraint in a publish. A user id and digits only: never a
   name, an amount or a card key. Errors by kind (`STORE_KINDS`), never the text. Tests: `tests/test_desk_dismissals_store.py`
@@ -316,8 +326,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   then a member of each of the kind's boards (403 `not_a_board_member`, by the kind alone, before anything is looked up)
   and never a viewer (403 `view_only`); a press is against the part shown now, in DeskBooks' one lock (`dismiss`: 409
   `other_reading` for another reading or part, `not_shown`, `already_hidden`, `evidence_changed` for a hash that is not
-  the server's - the page's is compared, never kept); an undo only of one the part holds hidden, by its dismisser (403
-  `not_yours`); 503 `dismissals_unavailable` without a database or the table, `busy` past WAIT_S. Both answer the desk as
+  the server's - the page's is compared, never kept); an undo only of one the part holds hidden, by anyone the same gate
+  as a press admits (Nadav 29.11; no `not_yours` any more); 503 `dismissals_unavailable` without a database or the table, `busy` past WAIT_S. Both answer the desk as
   it is after the press (`dismissed` / `undone`). They write the service's own database only: nothing to monday or the
   books. Tests: `tests/test_desk_dismissals.py` (each kind hidden and back by each of its fields and by nothing else; the
   routes, membership per kind, a forged hash, undo by another, on Postgres too).
@@ -332,9 +342,10 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   hidden says it too; "הסתרה" sends the
   alert, the server's evidence, `taken_at` and `books.key`, and draws the desk the server answers (every count the
   server's); a refusal is said in the box, and one the screen is behind on (`NAG_RELOAD`) asks the desk again. A newer
-  reading closes an open confirmation whose alert changed (`recheckNag`). "הוסתרו כלא פער (N)" under each list opens what
-  is hidden of it - what, "על ידך" or the monday user id (the page holds no other person's name), when - and "החזרה" on
-  one's own. "חזר" beside an alert that came back. Its words are the legend's (view.py `NAG_WORD` and the rest). Usage:
+  reading closes an open confirmation whose alert changed (`recheckNag`). "הוסתרו כלא פער (N)" opens what is hidden where
+  it was hidden - the marks right under the "לטיפול" rows (key "marks", QA 29.11), the documents and proposals under their
+  tables - what, "על ידך" or the monday user id (the page holds no other person's name), when - and "החזרה" on each, for
+  anyone who may press (Nadav 29.11). "חזר" beside an alert that came back. Its words are the legend's (view.py `NAG_WORD` and the rest). Usage:
   `not_a_gap` (`alert`, `phase`, `code`, `from`), `not_a_gap_undo`, `not_a_gap_list` (`open`, `list`). Tests:
   `tests/test_desk_dismissals_page.py` (node, Playwright).
 - **The students' Excel file with the ID number (D4, 26.11; the owner's go that day):** the server never reads one, so this
@@ -363,10 +374,12 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `<a download>`). A row with none is counted by why (no lead, none in its leads, its leads not answered: deleted, moved,
   or out of her sight) in the flash and right under "פרטים"'s ID line (`idLines`). Any refusal, timeout or rate limit, of
   monday's or the server's, makes no file, never one half filled: `idsNote` under the list's head says why and offers the
-  file without the number and another try. The numbers live in the function's memory until the file is made: never sent,
-  stored, logged, drawn or put in the details' store. Usage kind `export_ids` (`results`, or `code`). **Unverified live:** a
-  download from monday's iframe (its sandbox is not documented, ui-surfaces trap 11; the list's own file opens a signed
-  link in a new tab instead) - the first press inside monday settles it. Tests: `tests/test_desk_export_ids.py`,
+  file without the number and another try. The numbers live in the function's memory until the file is made, and
+  the made file's bytes in its flash while it shows (30 s, for "הורדה", QA 29.11): never sent, stored, logged, drawn or
+  put in the details' store. "פרטים" counts the numbers that are not nine digits as typed (`odd`, to be checked in monday;
+  a count, never a number, and nothing changed). Usage kind `export_ids` (`results`, or `code`). **Verified live (the QA of
+  29.11):** the file downloads from monday's iframe (its sandbox is not documented, ui-surfaces trap 11; the list's own file
+  opens a signed link in a new tab instead). Tests: `tests/test_desk_export_ids.py`,
   `tests/test_desk_export_ids_page.py` (node, and Playwright against this service's own app: the file's rows are the
   screen's, every request of the page scanned for every number).
 - Deploy: Replit Autoscale. The build ships GitHub `main` (`scripts/build.sh` runs `scripts/deploy_source.py`,

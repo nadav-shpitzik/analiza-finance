@@ -50,14 +50,19 @@ const toasts = [], copied = [], sent = [], calls = [], posts = [], usage = [], e
 const updates = [];
 const search = { focus() {}, setSelectionRange() {}, value: "" };
 /* the flashes on the screen: each appended to the body and not removed yet, by what it says */
-const showing = [];
+const showing = [], acts = [];
 global.document = { visibilityState: "visible", activeElement: null,
-  body: { appendChild(el) { if (el.className === "fin-toast") { showing.push(el); } } },
+  /* QA 29.11 (1): a flash's own press is kept with what the flash says: its words and its link, for the tests */
+  body: { appendChild(el) { if (el.className === "fin-toast") { showing.push(el);
+    const k = (el.kids || [])[0]; acts.push(k ? { said: el.said, label: k.said, href: k.href || null } : { said: el.said }); } } },
   addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
   getElementById(id) { return id === "fin-q" ? search : null; },
   createElement() { const el = { setAttribute() {}, remove() { const i = showing.indexOf(el); if (i !== -1) { showing.splice(i, 1); } },
-    click() {}, style: {}, select() {} };
-    Object.defineProperty(el, "textContent", { set(v) { el.said = v; toasts.push(v); } }); return el; },
+    click() {}, style: {}, select() {}, appendChild(c) { (el.kids = el.kids || []).push(c); },
+    addEventListener(t, f) { (el.on = el.on || {})[t] = f; } };
+    /* a flash's words are what it says; its press's label is not a flash of its own */
+    Object.defineProperty(el, "textContent", { set(v) { el.said = v; if (el.className === "fin-toast") { toasts.push(v); } } });
+    return el; },
   execCommand() { return !!input.oldCopyWorks; } };
 Object.defineProperty(globalThis, "navigator", { configurable: true, writable: true, value: input.clipboard === "none" ? {} :
   { clipboard: { writeText(t) { if (input.clipboard === "refuses") { return Promise.reject(new Error("denied")); }
@@ -90,7 +95,7 @@ const parked = {};
 const monday = M.absent ? null : {
   get: (what) => what !== "context" ? Promise.resolve({ data: "" }) : input.context === "never" ? new Promise(() => {})
     : Promise.resolve({ data: input.context || {} }),
-  execute: (what, args) => { executed.push({ what: what, args: args }); return Promise.resolve(); },
+  execute: (what, args) => { executed.push({ what: what, args: args }); return input.openHangs ? new Promise(() => {}) : Promise.resolve(); },
   api: (query, opts) => {
     const v = (opts || {}).variables || {};
     sent.push({ kind: query.trim().split(" ")[0], query: query, variables: v, apiVersion: (opts || {}).apiVersion });
@@ -153,7 +158,7 @@ const deps = { api: (p) => answer("GET " + p),
     }
     posts.push([p, body === undefined ? null : body]); return answer("POST " + p);
   },
-  monday: monday, board: input.board === undefined ? "5093448677" : input.board, later: (fn) => fn(),
+  monday: monday, board: input.board === undefined ? "5093448677" : input.board, later: (fn) => fn(), openTimeoutMs: input.openTimeoutMs,
   today: () => input.today || "2026-11-24",
   useFlushMs: input.useFlushMs, useSearchMs: input.useSearchMs, mondayWaitMs: input.mondayWaitMs };
 let clicked = null;
@@ -228,7 +233,7 @@ const settle = async () => { for (let i = 0; i < 40; i++) { await new Promise((r
   }
   /* written at once: console.log to a pipe is asynchronous, and process.exit would cut a long answer short */
   fs.writeSync(1, JSON.stringify({ steps: steps, first: first, sent: sent, calls: calls, posts: posts,
-    usage: usage, toasts: toasts, copied: copied, executed: executed, updates: updates, stored: stored }));
+    usage: usage, toasts: toasts, copied: copied, executed: executed, updates: updates, stored: stored, acts: acts }));
   process.exit(0);
 })();
 """
@@ -685,10 +690,13 @@ def test_the_excel_file_says_on_the_page_that_it_is_on_its_way_with_the_number_o
             {"click": [{"export": "b2b_customers"}]}],
             monday=monday, answers={"GET /api/desk": [{"body": answer()}],
                                     "POST /api/desk/export-link": [{"body": {"url": "/api/desk/export.xlsx?x=1"}}] * 4})
-    said = ["קובץ האקסל יורד: 3 תקבולים.", "קובץ האקסל יורד: 5 תקבולים.", "קובץ האקסל יורד: חיוב אחד.",
-            "קובץ האקסל יורד: 3 חברות."]
+    # QA 29.11 (1): ready, not "on its way" (a tab or a download after a wait may be blocked with no sign), and the
+    # flash carries the file's own link, which a fresh click opens
+    said = ["קובץ האקסל מוכן: 3 תקבולים. לא נפתח?", "קובץ האקסל מוכן: 5 תקבולים. לא נפתח?",
+            "קובץ האקסל מוכן: חיוב אחד. לא נפתח?", "קובץ האקסל מוכן: 3 חברות. לא נפתח?"]
     inside = exported(world())
     assert inside["toasts"] == said and len(inside["executed"]) == 4
+    assert [(a["label"], a["href"]) for a in inside["acts"]] == [("פתיחת הקובץ", "https://desk.test/api/desk/export.xlsx?x=1")] * 4
     outside = exported({"absent": True})
     assert outside["toasts"] == said and outside["executed"] == []
     # a link that was refused says why, and never that a file is on its way
@@ -696,6 +704,33 @@ def test_the_excel_file_says_on_the_page_that_it_is_on_its_way_with_the_number_o
                 answers={"GET /api/desk": [{"body": answer()}],
                          "POST /api/desk/export-link": [{"reject": {"error": "not_a_board_member"}}]})
     assert got["toasts"] == ["התצוגה הזאת מראה את לוחות החיובים, ואין לך גישה לאף אחד מהם."]
+
+
+def test_an_excel_file_always_ends_in_a_flash_with_its_link_and_its_button_is_busy_while_it_is_asked():
+    """QA 29.11 (1): "ייצוא לאקסל" did nothing at all - no file, no tab, no word. monday's answer to openLinkInTab may never
+    come (or a browser may block the tab, the click's activation spent on the wait): the flash comes after a few seconds
+    in any case, with the file's own link to open on a fresh click. While the file is asked, its button says so and a
+    second press asks nothing."""
+    tasks = {"show": {"tab": "b2c", "query": "", "sc": {"state": "tasks", "period": "", "open": {}}}}
+    got = drive(answer(), [tasks, {"click": [{"export": "b2c"}]}, {"wait": 120}], monday=world(), openHangs=True,
+                openTimeoutMs=50, answers={"GET /api/desk": [{"body": answer()}],
+                                           "POST /api/desk/export-link": [{"body": {"url": "/api/desk/export.xlsx?x=1"}}]})
+    assert got["executed"] == [{"what": "openLinkInTab", "args": {"url": "https://desk.test/api/desk/export.xlsx?x=1"}}]
+    assert got["toasts"] == ["קובץ האקסל מוכן: 3 תקבולים. לא נפתח?"]
+    assert got["acts"][-1] == {"said": "קובץ האקסל מוכן: 3 תקבולים. לא נפתח?", "label": "פתיחת הקובץ",
+                               "href": "https://desk.test/api/desk/export.xlsx?x=1"}
+    # the link asked and not answered yet: the button says so, and is not pressed twice (the companies' list: the
+    # students' in monday is the file with the ID number, whose own busy word is held in test_desk_export_ids_page)
+    b2b = {"show": {"tab": "b2b", "query": "", "b2": {"state": "overdue", "view": "list", "customer": "", "open": {}}}}
+    busy = drive(answer(), [b2b, {"click": [{"export": "b2b"}]}, {"click": [{"export": "b2b"}]}], monday=world(),
+                 answers={"GET /api/desk": [{"body": answer()}]})
+    assert ('<button class="fin-btn" type="button" data-export="b2b" disabled>מכין קובץ...</button>'
+            in busy["steps"][1]["html"])
+    assert [x[0] for x in busy["posts"]].count("/api/desk/export-link") == 1 and busy["toasts"] == []
+    done = drive(answer(), [b2b, {"click": [{"export": "b2b"}]}, {"wait": 20}], monday=world(),
+                 answers={"GET /api/desk": [{"body": answer()}],
+                          "POST /api/desk/export-link": [{"body": {"url": "/api/desk/export.xlsx?x=1"}}]})
+    assert '<button class="fin-btn" type="button" data-export="b2b">ייצוא לאקסל</button>' in done["steps"][-1]["html"]
 
 
 def test_every_monday_request_of_the_page_goes_through_the_one_door():
