@@ -210,7 +210,8 @@ BY_COUNTER = ("counter_rows", "no_counter", "counter_rows_unseen", "counter_acco
               "counter_accounts_unseen_masked")  # None without the column
 BALANCE_KEYS = ("gap", "fine_rows") + BY_NUMBER + BY_COUNTER + (
     "rows_by_side", "negative", "gap_columns_signed", "no_batch", "gap_without_no_batch", "no_reference", "groups",
-    "elsewhere", "count", "one_row", "debit", "credit", "both", "neither")
+    "elsewhere", "count", "one_row", "debit", "credit", "both", "neither", "groups_by", "date_batch", "batch",
+    "unbalanced_groups", "unbalanced_groups_more", "rows", "short_side", "batch_9998", "code", "name")
 # What an answer may say: closed words, captions, field names, the merged line's name. No fixture value may be a piece of one.
 LEGIT = " ".join(CAPTIONS + list(ledger_totals.RUN_REASONS) + list(ledger_totals.FIELDS) + list(ledger_totals.MERGE_WHY)
                  + list(ledger_totals.MERGED_STATES) + list(ledger_totals.SALARY_STATES) + [MERGED_NAME] + [
@@ -858,6 +859,7 @@ def reference_facts(rows: list) -> dict:
 
     debit = credit = D(0)
     by_number, groups, sides, negative, counters, accounts = {}, {}, Counter(), Counter(), Counter(), set()
+    members, by_date_batch, by_batch = {}, {}, {}
     no_number = no_counter = no_batch = no_reference = fine = 0
     batchless = [D(0), D(0)]
     for r in rows:
@@ -884,6 +886,30 @@ def reference_facts(rows: list) -> dict:
         no_reference += reference is None
         group = groups.setdefault((text(r["תאריך"]), batch, reference), [D(0), D(0), 0])
         group[0], group[1], group[2] = group[0] + d, group[1] + c, group[2] + 1
+        members.setdefault((text(r["תאריך"]), batch, reference), []).append(r)
+        for table, key in ((by_date_batch, (text(r["תאריך"]), batch)), (by_batch, batch)):
+            held = table.setdefault(key, [D(0), D(0)])
+            held[0], held[1] = held[0] + d, held[1] + c
+    described = []
+    for key, rows_of in members.items():
+        d = sum((money(r.get("חובה שקל")) for r in rows_of), D(0))
+        c = sum((money(r.get("זכות שקל")) for r in rows_of), D(0))
+        if d == c:
+            continue
+        group_accounts = {ident(r["מפתח חשבון"]) for r in rows_of}
+        described.append({
+            "rows": len(rows_of), "accounts": len(group_accounts),
+            "masked_keys": sum(1 for who in group_accounts if sum(ch.isdigit() for ch in who) > 5),
+            "gap": gap(d - c), "short_side": "credit" if d > c else "debit",
+            "batch_9998": any(text(r.get("מספר מנה")) == "9998" for r in rows_of),
+            "no_reference": sum(text(r.get("אסמכתא 1")) is None for r in rows_of),
+            "no_counter": sum(text(r.get("חשבון נגדי")) is None for r in rows_of),
+            "neither": sum(1 for r in rows_of if not money(r.get("חובה שקל")) and not money(r.get("זכות שקל"))),
+            "negative": sum(1 for r in rows_of if money(r.get("חובה שקל")) < 0 or money(r.get("זכות שקל")) < 0),
+            "sort_codes": [{"code": code, "name": NAMES[code]} for code in sorted({r["קוד מיון"] for r in rows_of})]})
+    described.sort(key=lambda g: (-g["rows"], [x["code"] for x in g["sort_codes"]], -g["accounts"], -g["masked_keys"],
+                                  g["gap"], g["short_side"], g["batch_9998"], g["no_reference"], g["no_counter"],
+                                  g["neither"], g["negative"]))
     off = [(d, c) for d, c, _ in by_number.values() if d != c]
     unseen = [who for who in counters if who not in accounts]
     return {
@@ -899,7 +925,10 @@ def reference_facts(rows: list) -> dict:
         "gap_columns_signed": gap(debit + credit), "no_batch": no_batch,
         "gap_without_no_batch": gap((debit - batchless[0]) - (credit - batchless[1])), "no_reference": no_reference,
         "groups": {"count": len(groups), "one_row": sum(1 for g in groups.values() if g[2] == 1),
-                   "unbalanced": sum(1 for g in groups.values() if g[0] != g[1])}}
+                   "unbalanced": sum(1 for g in groups.values() if g[0] != g[1])},
+        "groups_by": {name: {"count": len(table), "unbalanced": sum(1 for d, c in table.values() if d != c)}
+                      for name, table in (("date_batch", by_date_batch), ("batch", by_batch))},
+        "unbalanced_groups": described[:20], "unbalanced_groups_more": max(0, len(described) - 20)}
 
 
 TAIL = Decimal(repr(1935.47 + 2 ** -42))  # 1935.4700000000003: what a float the vendor computed would send
@@ -1043,6 +1072,52 @@ def test_two_transactions_of_one_date_and_batch_with_other_references_are_two_gr
     rows = october_only(moved)
     balance = dry(Books(rows), ["2026-10"])["months"]["2026-10"]["balance"]
     assert balance["groups"] == {"count": 14, "one_row": 0, "unbalanced": 1}  # 88405 and 88406 apart: only 88405 is off
+    assert balance == {**reference_facts(month_rows(rows, "2026-10")), "elsewhere": 0}
+
+
+def test_an_unbalanced_group_is_described_in_closed_words_and_its_sort_codes():
+    """The third listing of 29.11 found the rows whole transactions but for a few groups: each is described, never by an
+    amount, a key, a date, a batch or a reference. 88405 lost its VAT line and carries a row of no amount and one below
+    zero with no counter-account; the transfer 88411 (no reference) lost a line; and 88402's supplier row carries another
+    reference, so by date, batch and reference 88402 is two groups that do not balance and, by date and batch, one that
+    does."""
+    def split(r):
+        if r["מספר תנועה"] == 88402 and r["מפתח חשבון"] == "72005":
+            r["אסמכתא 1"] = "61291"
+        lost = (88405, "70010"), (88411, "50122")
+        return None if (r["מספר תנועה"], r["מפתח חשבון"]) in lost else r
+
+    base = next(r for r in ROWS if r["מספר תנועה"] == 88405 and r["מפתח חשבון"] == "40001")
+    rows = october_only(split) + [
+        {**base, "חובה שקל": None, "זכות שקל": None, "מספר תנועה": 88490},  # no amount
+        {**base, "חובה שקל": None, "זכות שקל": D("-3.00"), "חשבון נגדי": None, "מספר תנועה": 88491}]  # below zero
+    balance = dry(Books(rows), ["2026-10"])["months"]["2026-10"]["balance"]
+    assert (balance["groups"]["count"], balance["groups"]["unbalanced"]) == (15, 4)
+    assert balance["groups_by"] == {"date_batch": {"count": 14, "unbalanced": 2}, "batch": {"count": 4, "unbalanced": 2}}
+    plain = {"batch_9998": False, "no_reference": 0, "no_counter": 0, "neither": 0, "negative": 0}
+    assert balance["unbalanced_groups"] == [
+        {"rows": 4, "accounts": 2, "masked_keys": 1, "gap": "shekel_or_more", "short_side": "credit",
+         **{**plain, "no_counter": 1, "neither": 1, "negative": 1},
+         "sort_codes": [{"code": 105, "name": "לקוחות תלמידים"}, {"code": 410, "name": "הכנסות"}]},
+        {"rows": 3, "accounts": 3, "masked_keys": 0, "gap": "shekel_or_more", "short_side": "credit",
+         **{**plain, "batch_9998": True, "no_reference": 3},
+         "sort_codes": [{"code": 951, "name": "הוצאות ציוד"}, {"code": 990, "name": "רווח והפסד"}]},
+        {"rows": 1, "accounts": 1, "masked_keys": 0, "gap": "shekel_or_more", "short_side": "debit", **plain,
+         "sort_codes": [{"code": 942, "name": "ספקי ציוד"}]},
+        {"rows": 1, "accounts": 1, "masked_keys": 0, "gap": "shekel_or_more", "short_side": "credit", **plain,
+         "sort_codes": [{"code": 951, "name": "הוצאות ציוד"}]}]
+    assert balance["unbalanced_groups_more"] == 0
+    assert balance == {**reference_facts(month_rows(rows, "2026-10")), "elsewhere": 0}
+    said_nothing_of_a_row(dry(Books(rows), ["2026-10"]))
+
+
+def test_past_twenty_unbalanced_groups_the_rest_are_counted():
+    rows = october_only(lambda r: {**r, "אסמכתא 1": f"{r['מספר תנועה']}-{r['מפתח חשבון']}"}
+                        if r["מספר מנה"] != 9998 else r)  # every row its own reference: no group of two
+    rows = [r for r in rows if not (r["מספר תנועה"] == 88405 and r["מפתח חשבון"] == "70010")]
+    balance = dry(Books(rows), ["2026-10"])["months"]["2026-10"]["balance"]
+    assert len(balance["unbalanced_groups"]) == 20 and balance["unbalanced_groups_more"] == balance["groups"][
+        "unbalanced"] - 20 > 0
     assert balance == {**reference_facts(month_rows(rows, "2026-10")), "elsewhere": 0}
 
 

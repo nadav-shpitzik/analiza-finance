@@ -81,7 +81,12 @@ A month is replaced only when it was read whole:
    (`gap_columns_signed`: a credit written as a negative number), how many rows carry no batch and whether the month
    balances without them (`no_batch`, `gap_without_no_batch`: an opening balance carries none), how many numbers more
    than one row carries (`transactions_shared`), and the rows grouped by what one transaction's rows share, its date,
-   batch and reference ("אסמכתא 1"): how many groups, of one row, and unbalanced (`groups`).
+   batch and reference ("אסמכתא 1"): how many groups, of one row, and unbalanced (`groups`). The third listing found
+   them whole but for a few (August 346 groups, 3 unbalanced; September 266 and 6; October 230 and 3), so the counts
+   say the same groups without the reference and by batch alone (`groups_by`), and describe each unbalanced group in
+   closed words (`unbalanced_groups`, `_Month._describe`): its rows, accounts and masked cards, how far it is off and
+   which side falls short, whether it is batch 9998's, its rows with no reference, no counter-account, no amount or
+   one below zero, and its sort codes with their names, the categories the listing says by design.
 4. an answer of no rows ("data not found") for a month the store holds rows of is doubted, not trusted (`emptied`).
 
 **The dry listing** (`listing`) reads the same months the same way and stores nothing: per sort code its name and its
@@ -121,6 +126,7 @@ COUNTER_CAPTION = "חשבון נגדי"
 REF_CAPTIONS = ("אסמכתא 1", "אסמכתא")  # the first one a row carries
 OPTIONAL = (SORT_NAME_CAPTION, TRANS_CAPTION, COUNTER_CAPTION) + REF_CAPTIONS
 SIDE_WORDS = ("debit", "credit", "both", "neither")  # which of a row's two columns carry an amount (`rows_by_side`)
+DESCRIBED_MAX = 20  # the unbalanced groups a refusal describes one by one; the rest are counted (`unbalanced_groups_more`)
 TRANSFER_BATCH = 9998
 MIN_ACCOUNTS = 3  # a line, or a side of one, filled by fewer accounts never stands alone (the owner, 26.11)
 REST_SHARE = Decimal("0.1")  # a side's total one or two accounts hold to within this share of it is theirs: thin (b)
@@ -248,6 +254,19 @@ def key_text(value: Any) -> Optional[str]:
         return value
     number = whole_of(value)
     return None if number is None else str(number)
+
+
+def _grouped(table: dict) -> dict:
+    """How many groups a table of [debit, credit] holds, and how many of them do not balance."""
+    return {"count": len(table), "unbalanced": sum(1 for debit, credit in table.values() if debit != credit)}
+
+
+def _described_order(described: dict) -> tuple:
+    """A total order on the descriptions of unbalanced groups (`_Month._describe`), the largest first: two groups that
+    describe alike are interchangeable, so the order says nothing of the rows' (a date's) order."""
+    return (-described["rows"], [entry["code"] for entry in described["sort_codes"]], -described["accounts"],
+            -described["masked_keys"], described["gap"], described["short_side"], described["batch_9998"],
+            described["no_reference"], described["no_counter"], described["neither"], described["negative"])
 
 
 def _text_of(value: Any) -> Optional[str]:
@@ -387,6 +406,23 @@ class MonthResult:
         return out
 
 
+@dataclass(repr=False)
+class _Group:
+    """The rows of one date, batch and reference (`_Month._trace`), which one transaction's rows share: its sums and what
+    describes it in closed words (`_Month._describe`). In memory only; the class's repr says nothing."""
+
+    debit: Decimal = Decimal(0)
+    credit: Decimal = Decimal(0)
+    rows: int = 0
+    accounts: set = field(default_factory=set)
+    codes: set = field(default_factory=set)
+    no_counter: int = 0
+    neither: int = 0
+    negative: int = 0
+    no_reference: int = 0
+    transfer: bool = False
+
+
 class _Reader:
     """The cells the totals read, out of one answer's rows: by the definition's column id, caption or place
     (app/books/ledger.py `_Table`)."""
@@ -488,7 +524,9 @@ class _Month:
         self.ref_carried = False
         self.sides: Counter = Counter()  # SIDE_WORDS -> rows
         self.negative: Counter = Counter()  # "debit" / "credit" -> rows whose amount there is below zero
-        self.groups: dict = {}  # (date, batch, reference) -> [debit, credit, rows]: one transaction's rows share all three
+        self.groups: dict = {}  # (date, batch, reference) -> _Group: one transaction's rows share all three
+        self.by_date_batch: dict = {}  # (date, batch) -> [debit, credit]: the same without the reference
+        self.by_batch: dict = {}  # batch -> [debit, credit]
         self.no_batch = 0
         self.no_reference = 0
         self.batchless = [Decimal(0), Decimal(0)]  # the debit and credit of the rows that carry no batch
@@ -537,7 +575,7 @@ class _Month:
             self._storable[raw] = storable_key(raw)
         kept = self._storable[raw]
         who = identity(raw)
-        self._trace(row, reader, who, debit, credit)
+        self._trace(row, reader, who, code, debit, credit, transfer)
         if kept is None:
             self.masked.add(who)
         else:
@@ -560,9 +598,10 @@ class _Month:
         sums[0] += debit
         sums[1] += credit
 
-    def _trace(self, row: Any, reader: _Reader, who: str, debit: Decimal, credit: Decimal) -> None:
+    def _trace(self, row: Any, reader: _Reader, who: str, code: int, debit: Decimal, credit: Decimal,
+               transfer: bool) -> None:
         """What `balance_facts` counts of a summed row: its account, an amount finer than an agora, which columns carry an
-        amount and its sign, its transaction's sums, its counter-account, and its group by date, batch and reference. In
+        amount and its sign, its transaction's sums, its counter-account, and its groups by date, batch and reference. In
         memory only."""
         self.seen.add(who)
         if finer_than_agora(debit) or finer_than_agora(credit):
@@ -594,14 +633,39 @@ class _Month:
                          None)
         if reference is None:
             self.no_reference += 1
-        group = self.groups.setdefault((_text_of(reader.get(DATE_CAPTION, row)), batch, reference),
-                                       [Decimal(0), Decimal(0), 0])
-        group[0] += debit
-        group[1] += credit
-        group[2] += 1
+        date = _text_of(reader.get(DATE_CAPTION, row))
+        group = self.groups.get((date, batch, reference))
+        if group is None:
+            group = self.groups[(date, batch, reference)] = _Group()
+        group.debit += debit
+        group.credit += credit
+        group.rows += 1
+        group.accounts.add(who)
+        group.codes.add(code)
+        group.no_counter += counter is None
+        group.neither += not debit and not credit
+        group.negative += debit < 0 or credit < 0
+        group.no_reference += reference is None
+        group.transfer = group.transfer or transfer
+        for table, key in ((self.by_date_batch, (date, batch)), (self.by_batch, batch)):
+            sums = table.setdefault(key, [Decimal(0), Decimal(0)])
+            sums[0] += debit
+            sums[1] += credit
 
     def balanced(self) -> bool:
         return self.debit == self.credit
+
+    def _describe(self, group: _Group) -> dict:
+        """A group that does not balance, in counts and closed words: how many rows and accounts (and of those, the cards
+        the map could not keep), how far it is off and on which side it falls short, whether it is batch 9998's, its rows
+        with no reference, no counter-account, no amount or one below zero, and its sort codes with their names - the
+        categories the dry listing says by design. Never an amount, a key, a date, a batch or a reference."""
+        return {"rows": group.rows, "accounts": len(group.accounts), "masked_keys": len(group.accounts & self.masked),
+                "gap": gap_of(group.debit - group.credit), "short_side": "credit" if group.debit > group.credit else "debit",
+                "batch_9998": group.transfer, "no_reference": group.no_reference, "no_counter": group.no_counter,
+                "neither": group.neither, "negative": group.negative,
+                "sort_codes": [{"code": code, "name": _best(self.names[code]) if self.names.get(code) else None}
+                               for code in sorted(group.codes)]}
 
     def numbers(self) -> tuple:
         """(the month's transaction numbers, those that do not balance on their own): the dry listing's `elsewhere`."""
@@ -630,8 +694,13 @@ class _Month:
                      no_batch=self.no_batch,
                      gap_without_no_batch=gap_of((self.debit - self.batchless[0]) - (self.credit - self.batchless[1])),
                      no_reference=self.no_reference if self.ref_carried else None,
-                     groups={"count": len(self.groups), "one_row": sum(1 for g in self.groups.values() if g[2] == 1),
-                             "unbalanced": sum(1 for g in self.groups.values() if g[0] != g[1])})
+                     groups={"count": len(self.groups), "one_row": sum(1 for g in self.groups.values() if g.rows == 1),
+                             "unbalanced": sum(1 for g in self.groups.values() if g.debit != g.credit)})
+        # The third round (the listing of 29.11 found the rows grouping into whole transactions, all but a few): the same
+        # groups without the reference and by batch alone, and each group that does not balance in closed words.
+        off = sorted((self._describe(g) for g in self.groups.values() if g.debit != g.credit), key=_described_order)
+        facts.update(groups_by={"date_batch": _grouped(self.by_date_batch), "batch": _grouped(self.by_batch)},
+                     unbalanced_groups=off[:DESCRIBED_MAX], unbalanced_groups_more=max(0, len(off) - DESCRIBED_MAX))
         if self.carried[COUNTER_CAPTION]:
             unseen = [who for who in self.counters if who not in self.seen]
             facts.update(counter_rows=sum(self.counters.values()), no_counter=self.no_counter,
