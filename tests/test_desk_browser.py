@@ -970,7 +970,7 @@ def test_a_details_plan_floats_beside_its_button_and_no_row_moves_when_it_opens_
             assert box["beside"] and box["followed"] and box["ctlClear"], (size, name, box)
         assert 'סטטוס תשלום: עכשיו "שולם", ייכתב "תשלום הוחזר"' in got["steps"][size]["top"]["box"]["text"]
         typed = got["steps"][size]["typed"]["box"]["text"]
-        assert "סכום החזר: עכשיו ריק, ייכתב 100.00 ₪" in typed and 'ייכתב "הוחזר חלקי"' in typed, typed
+        assert "סכום החזר: אין ערך כרגע, ייכתב 100.00 ₪" in typed and 'ייכתב "הוחזר חלקי"' in typed, typed
 
 
 def test_a_box_near_the_top_stays_below_the_tables_sticky_header_and_whole_in_the_view(serve):

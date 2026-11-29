@@ -91,7 +91,7 @@ def test_tasks_holds_the_marked_rows_of_the_era_with_their_red_chip_and_the_tile
     assert state.count("ללא תקבול") == 1 and state.index("ללא תקבול") < state.index("fin-books-chips")
     # changed deliberately (QA 26.11, D): the chip is short, its whole sentence - the details' - its title
     mark = {r["id"]: r for r in merged["b2c"]["rows"]}["1"]["books"][0]
-    assert mark["long"] == 'בחשבשבת חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
+    assert mark["long"] == 'בחשבשבת יש חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
     assert state.endswith('<div class="fin-chips fin-books-chips"><span class="fin-chip bad" title="%s">חשבשבת: שולם</span>'
                           '</div>' % h.escape(mark["text"]))
     # 3 is in "לטיפול" by its state and has no mark: no red chip under it - only, since Nadav 26.11, the books' word on its
@@ -111,7 +111,7 @@ def test_a_rows_details_say_the_marks_sentence():
     html = draw(view, [{"tab": "b2c", "sc": {"state": "", "period": "", "open": {"1": True, "2": True}}}])[0]
     detail = html[html.index('<tr class="fin-detail">', html.index('data-row="1"')):]
     # R5: and beside it "לא פער", which names the mark and its row
-    assert titled('<li>בחשבשבת חשבונית מס/קבלה 62502 מ-03.11.2026 על 4,000.00 ₪ כולל מע&quot;מ, כלומר הכסף התקבל, וסטטוס '
+    assert titled('<li>בחשבשבת יש חשבונית מס/קבלה 62502 מ-03.11.2026 על 4,000.00 ₪ כולל מע&quot;מ, כלומר הכסף התקבל, וסטטוס '
                   'התשלום בשורה &quot;לא שולם&quot;. <button type="button" class="fin-linkbtn fin-nag" '
                   'data-nag="books_receipt_unpaid:1" data-nag-from="detail"', '>לא פער</button></li>',
                   detail[:detail.index("</td></tr>")])
@@ -146,7 +146,9 @@ def test_the_students_list_draws_each_document_and_its_candidates_as_candidates_
     assert "fin-statechip" in row and "שולם" in row
     assert not re.search("התאמה|מותאם|קושר", h.unescape(row))
     # and the sentence above the list says the law: a candidate by name only, a match by the number cited
-    assert "שורות בשם תואם הן רק מועמדות: התאמה נעשית רק לפי מספר המסמך באסמכתת חשבונית" in part
+    # QA 29.11 (6a): one whole sentence, the candidates said as candidates
+    assert "ליד כל מסמך מוצגות שורות ב-Student Charge ששמן זהה לשם בכרטיס. הן רק מועמדות: התאמה נעשית רק לפי מספר המסמך " \
+           "באסמכתת חשבונית" in part
     # under the rows of "לטיפול", never above them, and never on another tile or a search
     assert tasks.index('data-books="b2c"') > tasks.index('data-row="1"')
     others = draw(view, [{"tab": "b2c", "sc": {"state": "", "period": "", "open": {}}},
@@ -288,7 +290,7 @@ def test_a_marks_chip_in_what_to_check_is_the_servers_filled():
     # changed deliberately (QA 26.11, D): the chip is short, and its title - the details' sentence - names its document
     # and the row's status
     assert ">חשבשבת: שולם</span>" in notes and "{doc}" not in notes
-    assert 'title="בחשבשבת חשבונית מס/קבלה 62502 מ-' in notes and "בשורה &quot;לא שולם&quot;." in notes
+    assert 'title="בחשבשבת יש חשבונית מס/קבלה 62502 מ-' in notes and "בשורה &quot;לא שולם&quot;." in notes
 
 
 def test_what_the_books_and_monday_name_is_drawn_as_text():
@@ -339,8 +341,8 @@ def marked_long_view() -> dict:
     """tests/test_desk_browser.py's view with rows as long as real ones, three of them marked by the books (one in a state
     that is no task, so "לטיפול" holds it by its mark), and the books' three lists - shaped as the server sends them."""
     v = long_view()
-    long = "בחשבשבת חשבונית מס/קבלה 62502, והסטטוס \"לא שולם\""
-    text = ("בחשבשבת חשבונית מס/קבלה 62502 מ-03.11.2026 על 12,500.00 ₪ כולל מע\"מ, כלומר הכסף התקבל, וסטטוס התשלום בשורה "
+    long = "בחשבשבת יש חשבונית מס/קבלה 62502, והסטטוס \"לא שולם\""
+    text = ("בחשבשבת יש חשבונית מס/קבלה 62502 מ-03.11.2026 על 12,500.00 ₪ כולל מע\"מ, כלומר הכסף התקבל, וסטטוס התשלום בשורה "
             "\"לא שולם\".")
     # the three kinds, the widest short chips among them (QA 26.11, D)
     marks = [("books_receipt_unpaid", "חשבשבת: שולם"), ("books_ref_invalid", "חשבשבת: סכום שלילי"),
@@ -409,7 +411,7 @@ def test_in_a_browser_the_books_draw_with_no_error_and_tasks_still_fits_its_fram
         assert b2c["fits"] and b2c["marks"] == 3 and b2c["lists"] == ["b2c", "unclear"], (size, b2c)
         # at most two lines where its whole words took four; on one line always, the widest would push the table past its
         # frame at 1280 (QA 4), which the column's own width decides
-        assert all(lines <= 2 and title.startswith("בחשבשבת חשבונית מס/קבלה 62502 מ-") for lines, title in b2c["chips"]), \
+        assert all(lines <= 2 and title.startswith("בחשבשבת יש חשבונית מס/קבלה 62502 מ-") for lines, title in b2c["chips"]), \
             (size, b2c["chips"])
         assert b2c["candidate"] == "תלמיד/ה לדוגמה בשם ארוך-ארוך 3"
         # the books' word on each pending receipt, under its state: two lines at most, as the marks' chips

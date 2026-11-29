@@ -208,7 +208,7 @@ def test_a_page_on_its_way_holds_the_next_and_a_second_press_starts_nothing():
     assert len(got["sent"]) == 1 and len(got["posts"]) == 1 and got["saved"] == []
     reading = got["steps"][-1]
     assert reading["idx"]["phase"] == "reading" and reading["idx"]["total"] == 253
-    assert "טוען ממאנדיי, בשמך, ת.ז של 253 לידים..." in reading["html"]
+    assert "טוען ממאנדיי מספרי ת.ז, בשמך..." in reading["html"]
     assert re.search(r'<button class="fin-btn" type="button" data-export-ids="1" disabled[^>]*>מכין קובץ\.\.\.</button>',
                      reading["html"])
 
@@ -241,6 +241,22 @@ def test_each_row_takes_the_first_of_its_leads_that_holds_a_number_and_the_rest_
                     "שאין לך גישה אליהם)."),
         ("תקבולים שבליד שלהם אין ת.ז", 1), ("תקבולים בלי ליד", 1)]
     assert got["toasts"][-1] == "קובץ האקסל עם ת.ז יורד: 7 תקבולים. ל-4 מהם אין ת.ז, ובגיליון \"פרטים\" כתוב למה."
+
+
+def test_a_filled_number_that_is_not_nine_digits_is_counted_in_the_details_never_said_or_changed():
+    """QA 29.11 (6m): 4 of 621 numbers in the live file were not nine digits (a lost leading zero, a typo in monday). The
+    file keeps each as typed; "פרטים" says how many, so they can be checked in monday - a count, never a number."""
+    s, leads = rule_snapshot()
+    body, table = built(s)
+    odd = dict(leads, **{"6003": "00000034"})                     # r2's number, eight digits as typed
+    got = run(body, table, leads=odd, moved={"6007": "5000000001"})
+    wb = book_of(got)
+    assert {k: c.value for k, c in ids_by_row(wb).items()}["2"] == "00000034"
+    info = [(r[0].value, r[1].value) for r in wb["פרטים"].iter_rows()]
+    assert ("מספרי ת.ז שאינם באורך 9 ספרות (כדאי לבדוק במאנדיי)", 1) in info
+    assert not any("00000034" in str(v) for _k, v in info)
+    plain = book_of(run(body, table, leads=leads, moved={"6007": "5000000001"}))
+    assert not any(str(k).startswith("מספרי ת.ז שאינם") for k, _v in [(r[0].value, r[1].value) for r in plain["פרטים"].iter_rows()])
 
 
 def test_the_rule_is_analiza_metrics_with_id_numbers():

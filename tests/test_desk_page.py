@@ -1643,7 +1643,7 @@ def test_a_companys_billing_details_are_edited_from_the_browser_as_the_person_re
     assert 'במאנדיי עכשיו: <bdi dir="ltr">H7703</bdi>' in form["html"] and ">שוטף+30</option>" in form["html"]
     page = h.unescape(plan["html"])
     assert plan["bill"]["phase"] == "confirm" and 'יעודכן בלוח החברות, בחברה "חברה ג", בשמך:' in page
-    assert '<li><b>ח.פ</b>: עכשיו ריק, ייכתב "512345678"</li><li><b>תנאי תשלום</b>: עכשיו ריק, ייכתב "שוטף+30"</li>' in page
+    assert '<li><b>ח.פ</b>: אין ערך כרגע, ייכתב "512345678"</li><li><b>תנאי תשלום</b>: אין ערך כרגע, ייכתב "שוטף+30"</li>' in page
     assert ("יומן הפעילות של לוח החברות שומר מי כתב, מה היה ומה נכתב. עדכון על החברה לא ייכתב: לאפליקציה אין הרשאה לכתוב "
             "עדכונים.") in page
     assert [x for x in got["sent"][:plan["sent"]] if x["kind"] == "mutation"] == []       # nothing written before "שמירה"
@@ -2197,6 +2197,15 @@ def test_a_pending_receipt_says_what_the_books_hold_of_it_under_its_state_and_in
     # nothing laid (the books not compared with this reading): nothing said, and no empty chips' box
     queue, _opened = _queue(None, None)
     assert "fin-rcpt" not in queue and "fin-books-chips" not in queue
+
+
+def test_the_companies_figures_say_their_amounts_are_before_vat_unless_said_otherwise():
+    """QA 29.11 (6k): the figures said "הסכומים ללא מע\"מ" while the same tab shows what was paid and the balance of a
+    charge paid in part with VAT (each labeled): the note says there are exceptions."""
+    got = drive(answer(), [{"show": {"tab": "b2b"}}, {"show": {"tab": "b2b", "b2": {"state": "", "view": "list",
+                                                                                      "customer": "7703", "open": {}}}}])
+    note = '<span class="fin-figs-note">הסכומים ללא מע&quot;מ, אלא אם כתוב אחרת</span>'
+    assert all(note in x["html"] for x in got["steps"])
 
 
 def test_an_issued_receipts_details_say_whole_what_is_left_to_do():

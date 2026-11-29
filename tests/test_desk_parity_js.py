@@ -520,7 +520,7 @@ def test_a_zero_refund_and_a_label_without_a_name_are_said_as_they_are():
     zero[fd.SC["channel"]], zero[fd.SC["channel"] + "#"] = "", "17"
     exc, = render([{"tab": "b2c", "sc": {"state": "exception", "open": {}}}], [zero, sc(2, st="5", paid="10")])
     assert '<span class="fin-chip">סכום החזר 0</span>' in exc and '<span class="fin-chip">סכום החזר לא הוקלד</span>' in exc
-    assert '<td class="k-channel hide-xs"><span class="fin-badtext fin-nw">תווית בלי שם</span></td>' in exc
+    assert '<td class="k-channel hide-xs"><span class="fin-badtext">תווית ללא שם במאנדיי</span></td>' in exc
 
 
 # --- QA of slice 1 (11.11): one name for one thing, the legend, the details. Each failed before its fix -----------------
@@ -678,7 +678,7 @@ def test_every_label_the_page_draws_is_mondays_title_or_in_the_legend():
                 missing.add((tab, label))
     assert not missing, sorted(missing)
     # and the words the page writes beside a value are in the legend too
-    for word in ("תאריך יצירה", "עבר", "חסר", "תווית בלי שם", "סכום שלא נספר", "היום", "בעוד", "לפני"):
+    for word in ("תאריך יצירה", "עבר", "חסר", "תווית ללא שם במאנדיי", "סכום שלא נספר", "היום", "בעוד", "לפני"):
         assert word in fd.legend_terms("b2c") | fd.legend_terms("b2b"), word
 
 

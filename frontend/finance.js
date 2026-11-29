@@ -430,6 +430,9 @@
      panel's facts) with its note and, on the students tab, the period beside them; a panel; a calm empty list */
   /* Gemini's review of 26.11: the open balance leaves a partly paid charge out (the legend says so); said beside the figure */
   var OPEN_NOTE = " <small>(לא כולל חיובים ששולמו חלקית)</small>";
+  /* QA 29.11 (6k): the companies' figures are before VAT, but what was paid and the balance of a charge paid in part are
+     with it (each says so where it is): the note says there are exceptions, not that every amount is without */
+  var B2B_VAT_NOTE = "הסכומים ללא מע\"מ, אלא אם כתוב אחרת";
   function figs(pairs, note, control) {
     return "<div class=\"fin-figs\"><dl>" + pairs.map(function (x) {
       return "<div><dt>" + esc(x[0]) + "</dt><dd>" + x[1] + "</dd></div>";
@@ -442,7 +445,7 @@
   var NOT_SET = "<span class=\"fin-subtle\">-</span>";
   /* a status cell as monday shows it: its label, "-" when empty, and when it holds a value monday gives no label to (a label
      with no name, or deleted), said so rather than shown empty (QA 2.10) */
-  var UNNAMED = "<span class=\"fin-badtext fin-nw\">תווית בלי שם</span>";
+  var UNNAMED = "<span class=\"fin-badtext\">תווית ללא שם במאנדיי</span>";
   function lbl(r, field) { return (r.unnamed || []).indexOf(field) !== -1 ? UNNAMED : r[field] ? esc(r[field]) : NOT_SET; }
   /* beside a company or a due date: the company's "תנאי תשלום", or that it has none - its due dates are then the demand days
      themselves, and so is its lateness (QA 1.3) */
@@ -1012,7 +1015,7 @@
     var paid = "שולם " + money2(r.money_in) + " ב-" + d(r.date) + (r.date_from === "paid" ? "" : " " + CREATED_BY) +
       (r.channel ? " · " + esc(r.channel) : "");
     switch (r.state) {
-      case "receipt_pending": return paid + " · <b>שליחת קבלה: " + esc(r.receipt || "ריק") + "</b>" +
+      case "receipt_pending": return paid + " · <b>שליחת קבלה: " + esc(r.receipt || "-") + "</b>" +
         (waitedText(r) ? " · " + waitedText(r) : "") + (receiptSaid(r) ? " · " + receiptSaid(r) : "");
       /* the two dates side by side: the legal day and its lateness, then the transfer round set at approval. The amount is
          monday's "סכום לזיכוי", never a word of its own (QA 2.5: "להחזיר") */
@@ -1192,7 +1195,8 @@
         "<span class=\"fin-sub-said\">" +
         esc(header(c, "price")) + " " + cash(x.price) + " · " + NF.format(x.students) + " " + esc(header(c, "students")) +
         (x.status ? " · " + esc(x.status) : "") +
-        (x.unlinked && x.unlinked.count ? " · " + esc(c.words.unlinked) + " " + cash(x.unlinked.money) : "") + "</span>";
+        (x.unlinked && x.unlinked.count && num(x.unlinked.money) ? " · " + esc(c.words.unlinked) + " " + cash(x.unlinked.money) : "") +
+        "</span>";
     }
     return num(x[k]) ? cash(x[k]) : NOT_SET;
   }
@@ -1466,6 +1470,9 @@
     }
     if (c.none) { out.push(["תקבולים שבליד שלהם אין ת.ז", c.none, "int"]); }
     if (c.no_lead) { out.push(["תקבולים בלי ליד", c.no_lead, "int"]); }
+    /* QA 29.11 (6m): a number as typed in monday that is not nine digits (a lost leading zero, a typo) is counted, never
+       said and never changed: to be checked in monday */
+    if (c.odd) { out.push(["מספרי ת.ז שאינם באורך 9 ספרות (כדאי לבדוק במאנדיי)", c.odd, "int"]); }
     return out;
   }
   /* the server's description with the numbers in its "ת.ז" column, and its "פרטים" with idLines. A table of another shape
@@ -1475,10 +1482,10 @@
     var at = main && main.id_column, rows = (main && main.rows) || [], keys = (main && main.keys) || [];
     if (!main || !info || !Array.isArray(info.pairs) || typeof at !== "number" || keys.length !== rows.length ||
         ((main.columns || [])[at] || {}).head !== ID_TITLE) { throw { code: "table" }; }
-    var counts = { not_found: 0, none: 0, no_lead: 0 };
+    var counts = { not_found: 0, none: 0, no_lead: 0, odd: 0 };
     var filled = rows.map(function (cells, k) {
       var id = idOf((keys[k] && keys[k].lead_ids) || [], got), out = cells.slice();
-      if (!id.value) { counts[id.why] += 1; }
+      if (!id.value) { counts[id.why] += 1; } else if (!/^\d{9}$/.test(String(id.value).replace(/\s+/g, ""))) { counts.odd += 1; }
       out[at] = id.value || null;
       return out;
     });
@@ -1516,8 +1523,9 @@
       (exportTitle(VIEW.checks.b2c_ok) || " title=\"" + esc(IDS_TITLE) + "\"") + ">" + (on ? "מכין קובץ..." : "ייצוא לאקסל") + "</button>";
   }
   function idsReading(x) {
-    return x.total ? "טוען ממאנדיי, בשמך, ת.ז של " + plural(x.total, "ליד אחד", "לידים") + (x.done ? ": " + NF.format(x.done) +
-      " נקראו" : "") + "..." : "מכין את הקובץ עם ת.ז...";
+    /* QA 29.11 (6j): a bookkeeper need not know what a lead is: the count of what was read, out of all */
+    return x.total ? "טוען ממאנדיי מספרי ת.ז, בשמך" + (x.done ? ": " + NF.format(x.done) + " מתוך " + NF.format(x.total) : "") +
+      "..." : "מכין את הקובץ עם ת.ז...";
   }
   /* under the list's head: the file on its way, or why it was not made, with the file without the ID number and another try */
   function idsNote() {
@@ -1636,10 +1644,10 @@
   function datesAloneSaid(fills) {
     var n = fills.filter(function (r) { return !(r.books_fill || {}).number; }).length;
     return !n ? "" : "<p class=\"fin-listnote\">" + esc(n === 1
-      ? "הצעה אחת היא תאריך תקבול בלבד: שורה שכבר מפנה לחשבונית שלה, וחסר בה רק תאריך תקבול. היא ליד השורה שלה ברשימת " +
-        "התקבולים ולא כאן, ו\"" + FILL_ALL + "\" מעדכן גם אותה."
-      : NF.format(n) + " הצעות הן תאריך תקבול בלבד: שורות שכבר מפנות לחשבונית שלהן, וחסר בהן רק תאריך תקבול. הן ליד השורות " +
-        "שלהן ברשימת התקבולים ולא כאן, ו\"" + FILL_ALL + "\" מעדכן גם אותן.") + "</p>";
+      ? "בהצעה אחת נרשם תאריך תקבול בלבד: השורה כבר מפנה לחשבונית שלה, וחסר בה רק תאריך התקבול. ההצעה מוצגת ליד השורה " +
+        "ברשימת התקבולים ולא כאן, ו\"" + FILL_ALL + "\" מעדכן גם אותה."
+      : "ב-" + NF.format(n) + " הצעות נרשם תאריך תקבול בלבד: השורות כבר מפנות לחשבונית שלהן, וחסר בהן רק תאריך התקבול. " +
+        "ההצעות מוצגות ליד השורות ברשימת התקבולים ולא כאן, ו\"" + FILL_ALL + "\" מעדכן גם אותן.") + "</p>";
   }
   function booksCell(k, e) {
     if (k === "number") { return ltr(e.number) || NOT_SET; }
@@ -1708,9 +1716,9 @@
   var NAG_LIST_WORD = "הוסתרו כלא פער";
   var NAG_SAID = {
     mark: "הסימון יוסתר לכולם כ\"לא פער\", כל עוד השורה והמסמכים שלה בחשבשבת נשארים כמו עכשיו: המספרים באסמכתת חשבונית, " +
-      "סכום ששולם, סטטוס תשלום, והמסמכים עצמם. כשמשהו מהם משתנה, הוא חוזר.",
+      "סכום ששולם, סטטוס תשלום, והמסמכים עצמם. כשמשהו מהם משתנה, הסימון חוזר.",
     doc: "המסמך יוסתר מהרשימה לכולם כ\"לא פער\", כל עוד הוא נשאר בחשבשבת כמו עכשיו: הסוג, הסכום, התאריך, השם בכרטיס, " +
-      "והרשימה שהוא בה. כשמשהו מהם משתנה, הוא חוזר לרשימה.",
+      "והרשימה שהוא בה. כשמשהו מהם משתנה, המסמך חוזר לרשימה.",
     fill: "ההצעה תוסתר לכל המשתמשים כל עוד המספר והתאריך המוצעים לשורה לא השתנו. הצעה חדשה תוצג.",
     kept: "השולחן שומר מי הסתיר ומתי. לא מתבצע שינוי במאנדיי או בחשבשבת. רק מי שהסתיר יכול לבטל את ההסתרה מתחת לרשימה."
   };
@@ -2038,13 +2046,13 @@
       "<button class=\"fin-linkbtn\" type=\"button\" data-customer=\"\">כל החברות</button></div>" : "";
     /* a chosen customer: its own figures and its aging, as a ledger card (כרטסת) opens with */
     var figures = mine ? figs([["יתרה פתוחה", money(mine.open) + OPEN_NOTE], ["מתוכה בפיגור", money(mine.overdue)],
-      [stateLabel(b.states, "to_bill"), money(mine.to_bill)]], "הסכומים ללא מע\"מ") +
+      [stateLabel(b.states, "to_bill"), money(mine.to_bill)]], B2B_VAT_NOTE) +
       "<div class=\"fin-aging\" aria-label=\"לפי מועד פירעון\">" + b.bands.filter(function (x) { return num(mine.aging[x.key]); }).map(function (x) {
         return "<span><span class=\"fin-subtle\">" + esc(bandHeading(x)) + "</span> " + money(mine.aging[x.key]) + "</span>";
       }).join("") + "</div>"
       : figs([["יתרה פתוחה", money(b.open) + OPEN_NOTE], ["מתוכה בפיגור", money(b.overdue) + (num(b.overdue_no_terms)
         ? " <small>(מזה " + money(b.overdue_no_terms) + " בחברות בלי תנאי תשלום)</small>" : "")],
-      ["חברות עם חיוב פתוח", NF.format(b.customers.length)]], "הסכומים ללא מע\"מ");
+      ["חברות עם חיוב פתוח", NF.format(b.customers.length)]], B2B_VAT_NOTE);
     if (mine) { figures += billingPanel(f.customer, mine); }
     if (f.view === "customers") {
       return figures + b2Tiles(b) + panel("<div class=\"fin-listhead\"><div><h2>לפי לקוח</h2><div class=\"fin-subtle\">חברות עם חיובים לחודש הנוכחי, " +
@@ -2392,13 +2400,20 @@
     return "\"" + v + "\"";
   }
   function shownCell(kind, cell) {
-    if (kind === "status") { return cell.index == null ? "ריק" : cell.label ? "\"" + cell.label + "\"" : "תווית בלי שם"; }
+    if (kind === "status") { return cell.index == null ? "ריק" : cell.label ? "\"" + cell.label + "\"" : "תווית ללא שם במאנדיי"; }
     return shownValue(kind, cell.text);
   }
+  /* QA 29.11 (6e): "עכשיו ריק" read as a technical word: an empty cell is said in plain words, in a plan's line and when
+     monday changed since the reading */
+  function emptyCell(kind, cell) { return kind === "status" ? cell.index == null : cell.text === "" || cell.text == null; }
+  function nowSaid(title, kind, cell) {
+    return emptyCell(kind, cell) ? "אין ערך ב" + title : title + " " + shownCell(kind, cell);
+  }
   function planLine(l) {
-    var now = shownCell(l.kind, l.now);
-    return "<li><b>" + esc(l.title) + "</b>: " + (l.same ? "כבר " + esc(now) + ", לא נכתב" : l.kept ? "כבר " + esc(now) + ", לא נכתב"
-      : "עכשיו " + esc(now) + ", ייכתב " + esc(shownValue(l.kind === "status" ? "text" : l.kind, l.to))) + "</li>";
+    var now = shownCell(l.kind, l.now), none = emptyCell(l.kind, l.now);
+    return "<li><b>" + esc(l.title) + "</b>: " + (l.same || l.kept ? (none ? "אין ערך, לא נכתב" : "כבר " + esc(now) + ", לא נכתב")
+      : (none ? "אין ערך כרגע, ייכתב " : "עכשיו " + esc(now) + ", ייכתב ") +
+        esc(shownValue(l.kind === "status" ? "text" : l.kind, l.to))) + "</li>";
   }
 
   /* ---- the steps: each one mutation, checked against monday's answer before the next ---- */
@@ -2807,7 +2822,7 @@
     stepWrites(a).forEach(function (w) {
       var cell = live.cells[w.column] || { text: "", index: null, label: "" }, now = cellText(w.kind, cell.text);
       if (why || (typed[w.column] !== undefined && now === typed[w.column])) { return; }
-      if (now !== shownField(r, w)) { why = "השתנתה במאנדיי מאז הקריאה, ועכשיו " + w.title + " " + shownCell(w.kind, cell); }
+      if (now !== shownField(r, w)) { why = "השתנתה במאנדיי מאז הקריאה, ועכשיו " + nowSaid(w.title, w.kind, cell); }
       else if (typed[w.column] !== undefined && now !== "") { why = "יש כבר ערך ב" + w.title + " במאנדיי: " + shownCell(w.kind, cell); }
     });
     return why;
@@ -2853,8 +2868,8 @@
       if (c.kind === "status") { return (cell.index == null ? "" : cell.index) !== String(shown == null ? "" : shown); }
       return c.kind === "number" ? !sameAmount(cell.text, shown) : cell.text !== String(shown == null ? "" : shown);
     })[0];
-    return x ? "השתנתה במאנדיי מאז הקריאה, ועכשיו " + x.title + " " +
-      shownCell(x.kind, live.cells[x.column] || { text: "", index: null, label: "" }) : "";
+    return x ? "השתנתה במאנדיי מאז הקריאה, ועכשיו " + nowSaid(x.title, x.kind, live.cells[x.column] || { text: "", index: null, label: "" })
+      : "";
   }
   /* the number a row's plan writes, under the books' "number" key: { column, title, value }, or null (the date alone) */
   function numberWritten(a, plan) {
@@ -2983,7 +2998,7 @@
       /* the desk showed another value: monday changed since the reading, and what is there now is not written over */
       if (held !== shownIndex(it.row, w.column)) {
         it.verdict = "skip";
-        it.why = "השתנתה במאנדיי מאז הקריאה, ועכשיו " + w.title + " " + shownCell("status", cell);
+        it.why = "השתנתה במאנדיי מאז הקריאה, ועכשיו " + nowSaid(w.title, "status", cell);
         return;
       }
       it.verdict = "write";
@@ -3046,8 +3061,8 @@
             /* the first cell that moved is said, as monday holds it now */
             var x = read.filter(function (c) { return changedSince(it.live, live, [c.column]); })[0] || w;
             it.result = "skipped";
-            it.why = "השתנתה במאנדיי מאז הצגת האישור, ועכשיו " + x.title + " " +
-              shownCell(x.kind, live.cells[x.column] || { index: null, text: "" });
+            it.why = "השתנתה במאנדיי מאז הצגת האישור, ועכשיו " +
+              nowSaid(x.title, x.kind, live.cells[x.column] || { index: null, text: "" });
             return null;
           }
           /* D4's review: no other row cites the number about to be written (one read, as the person) */
@@ -3108,8 +3123,10 @@
   /* a row's plan as the confirmation says it, each write: now, and what will be written - or that it stays */
   function planWords(p) {
     return p.lines.map(function (l) {
-      return l.title + ": " + (l.same || l.kept ? "כבר " + shownCell(l.kind, l.now) + ", לא נכתב"
-        : "עכשיו " + shownCell(l.kind, l.now) + ", ייכתב " + shownValue(l.kind === "status" ? "text" : l.kind, l.to));
+      var none = emptyCell(l.kind, l.now);   /* QA 29.11 (6e): as planLine says it */
+      return l.title + ": " + (l.same || l.kept ? (none ? "אין ערך, לא נכתב" : "כבר " + shownCell(l.kind, l.now) + ", לא נכתב")
+        : (none ? "אין ערך כרגע, ייכתב " : "עכשיו " + shownCell(l.kind, l.now) + ", ייכתב ") +
+          shownValue(l.kind === "status" ? "text" : l.kind, l.to));
     }).join(" · ");
   }
   /* what was written in a row, write by write (D4: each row its own values) */
@@ -3640,7 +3657,8 @@
          dashes, a name with a mark) never blocks setting the terms beside it (review 11.11) */
       error = error || billError(f.key, v);
       fields[f.key] = { value: v, to: to, now: now, column: f.column, title: f.title };
-      lines.push("<li><b>" + esc(f.title) + "</b>: עכשיו " + esc(quotedOrEmpty(now)) + ", ייכתב " + esc(quotedOrEmpty(to)) + "</li>");
+      lines.push("<li><b>" + esc(f.title) + "</b>: " + (now ? "עכשיו " + esc(quotedOrEmpty(now)) : "אין ערך כרגע") + ", ייכתב " +
+        esc(quotedOrEmpty(to)) + "</li>");
     });
     if (!error && fields.terms && b.live.drift.length) { error = ACCOUNT_ERRORS.labels_drift; }
     return error ? { error: error } : { fields: fields, lines: lines };
@@ -4067,7 +4085,7 @@
     "סימון אדום \"חשבשבת: ...\" ליד תקבול מציין פער בין מאנדיי לחשבשבת. הפירוט מופיע בהצבעה על הסימון ובפרטי התקבול.",
     "ב\"לטיפול\" מוצגים \"" + "מסמכי חשבשבת ללא התאמה במאנדיי" + "\", ולצד כל מסמך שורות בעלות שם תואם לשם בכרטיס.",
     "\"רישום מחשבשבת\": השולחן מציע את מספר החשבונית ואת תאריך התקבול לפי נתוני חשבשבת. הערכים נשמרים במאנדיי בשמך לאחר אישור.",
-    "\"לפי מחזור\" בלשונית הסטודנטים: לכל מחזור שוברים צפי, שולם ויתרה לגבייה לפי סטטוס השובר.",
+    "\"לפי מחזור\" בלשונית הסטודנטים מציג לכל מחזור שוברים את הצפי, מה שולם והיתרה לגבייה, לפי סטטוס השובר.",
     /* the UX review of 26.11: what came with the move after these four, each where she meets it */
     "\"לא פער\" ליד סימון או מסמך של חשבשבת, ו\"לא להציע\" ליד הצעה: מסתירים לכולם, אחרי אישור, עד שמשהו בהם משתנה.",
     "\"שולם, קבלה לטיפול\": הוותיק ראשון, ליד כל תקבול כמה ימים הוא ממתין, ולאילו מהם הקבלה כבר הופקה בחשבשבת."];

@@ -182,8 +182,8 @@ NONE_SAID = "לכן אין כאן סימונים מהספרים ואין רשי�
 
 # The lists' own sentences, above each (their headings are the legend's words, view.BOOKS_LIST_TITLE and the rest)
 STUDENTS_ABOUT = ("חשבוניות מס וחשבוניות מס/קבלה תקפות מ-%s ועד סוף %d, בכרטיס של סטודנט/ית בחשבשבת, ששום שורה בלוחות "
-                  "החיובים לא מפנה אליהן באסמכתת חשבונית. ליד מסמך: שורות ב-Student Charge ששמן זהה לשם בכרטיס, כל אחת "
-                  "שורות בשם תואם הן רק מועמדות: התאמה נעשית רק לפי מספר המסמך באסמכתת חשבונית. כשהשולחן מציע לפי נתוני חשבשבת שורה אחת למסמך, "
+                  "החיובים לא מפנה אליהן באסמכתת חשבונית. ליד כל מסמך מוצגות שורות ב-Student Charge ששמן זהה לשם בכרטיס. "
+                  "הן רק מועמדות: התאמה נעשית רק לפי מספר המסמך באסמכתת חשבונית. כשהשולחן מציע לפי נתוני חשבשבת שורה אחת למסמך, "
                   "ההצעה כתובה מתחת, ו\"%s\" מעדכן במאנדיי את המספר בשורה אחרי אישור שלך."
                   % (ERA_FROM.strftime("%d.%m.%Y"), STUDENT_WINDOW_YEAR, BOOKS_FILL_BUTTON))
 COMPANIES_ABOUT = ("חשבוניות מס וחשבוניות מס/קבלה תקפות מ-%s ואילך, בכרטיס שהוא מפתח חשבשבת של חברה בלוח החברות, ששום "
@@ -206,7 +206,7 @@ DRAFT_WHY = ("טיוטה", "בחשבשבת יש במספר הזה טיוטה, ו
 # title on the page
 MARK_WORDS = {"books_ref_invalid": "מספר החשבונית שבשורה לא נמצא בחשבשבת כמסמך תקף: {why}",
               "books_amount_differs": "בשורה {row}, בחשבשבת {books}",
-              "books_receipt_unpaid": "בחשבשבת חשבונית מס/קבלה {doc}, והסטטוס {status}"}
+              "books_receipt_unpaid": "בחשבשבת יש חשבונית מס/קבלה {doc}, והסטטוס {status}"}
 # the short word of a number the row cites that is no valid document, by why; two numbers refused for two reasons: "מספר
 # לא תקף"
 REF_SHORT = {"ref_not_in_books": "לא נמצא", "draft": "טיוטה", "ref_ambiguous": "מספר כפול", "negative": "סכום שלילי",
@@ -226,8 +226,8 @@ CANDIDATE_WHY = {
     "no_candidate": "אין בחשבשבת מסמך בשם של השורה, שאף שורה במאנדיי לא מפנה אליו",
     "amount_differs": "אין בחשבשבת מסמך בשם של השורה ובסכום ששולם בה",
     "date_far": "המסמכים בשם ובסכום של השורה רחוקים יותר מ-%d יום מהתאריך שלה" % fr_c2.FILL_WINDOW_DAYS,
-    "tax_invoice_waits": "בשם ובסכום של השורה יש בחשבשבת חשבונית מס, שאינה הוכחה שהכסף נכנס",
-    "two_candidates": "בשם ובסכום של השורה יש בחשבשבת יותר מחשבונית מס/קבלה אחת",
+    "tax_invoice_waits": "בחשבשבת יש חשבונית מס בשם ובסכום של השורה, שאינה הוכחה שהכסף נכנס",
+    "two_candidates": "בחשבשבת יש יותר מחשבונית מס/קבלה אחת בשם ובסכום של השורה",
     "number_ambiguous": "מספר החשבונית המתאימה לשורה אינו ייחודי בחשבשבת",
     "document_wanted_twice": "גם שורה אחרת מתאימה לאותה חשבונית",
     "other_document": "לשורה מתאימה חשבונית אחרת: %s",
@@ -434,7 +434,7 @@ def _receipt_unpaid(entry: dict, row: dict, idx: dict) -> Optional[dict]:
     status = status_word(row)
     long = MARK_WORDS[kind].replace("{doc}", ", ".join(receipts)).replace("{status}", status)
     days = sorted({str(_day(by_number[n][0].get("value_date")) or "") for n in receipts})
-    text = "בחשבשבת חשבונית מס/קבלה %s מ-%s על %s כולל מע\"מ, כלומר הכסף התקבל, וסטטוס התשלום בשורה %s." % (
+    text = "בחשבשבת יש חשבונית מס/קבלה %s מ-%s על %s כולל מע\"מ, כלומר הכסף התקבל, וסטטוס התשלום בשורה %s." % (
         ", ".join(receipts), ", ".join(_dmy(x) for x in days if x),
         money_text(sum((_money(by_number[n][0].get("total_incl")) or Decimal(0) for n in receipts), Decimal(0))), status)
     return {"kind": kind, "chip": _flag_text(kind), "long": long, "documents": receipts, "text": text}
@@ -506,7 +506,7 @@ def fill_mark(fill: dict, idx: dict) -> dict:
     if "number" in values:
         kind = FILLS[0]
         chip = _flag_text(kind).replace("{number}", values["number"])
-        text = ("בחשבשבת %s: היחידה בשם שבשורה, בסכום ששולם ובתוך %d יום מהתאריך שלה, ששום שורה לא מפנה אליה. רישום "
+        text = ("בחשבשבת יש %s: היחידה בשם שבשורה, בסכום ששולם ובתוך %d יום מהתאריך שלה, ששום שורה לא מפנה אליה. רישום "
                 "מחשבשבת מעדכן את המספר באסמכתת חשבונית%s." % (said, fr_c2.FILL_WINDOW_DAYS,
                                                            " ואת התאריך בתאריך תקבול" if "date" in values else ""))
     else:

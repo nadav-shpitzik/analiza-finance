@@ -494,7 +494,7 @@ def test_the_students_file_totals_what_the_page_counts_and_never_mondays_refund_
 
 
 def test_the_file_writes_what_the_page_writes_for_a_nameless_label_and_a_company_without_terms(desk, monkeypatch):  # noqa: F811
-    """QA 24.11: 2829373007's "ערוץ תשלום" holds a value whose label has no name - the page says "תווית בלי שם", the
+    """QA 24.11: 2829373007's "ערוץ תשלום" holds a value whose label has no name - the page says "תווית ללא שם במאנדיי", the
     file's cell was empty; and the ledger file of a company without terms ("משרד העבודה") had "תנאי תשלום" empty on every
     row, where the page says "אין תנאי תשלום". The file writes what the page writes, in every status column of both."""
     nameless = sc(1, st="5", paid="0", refund="0", lead=["L1"])

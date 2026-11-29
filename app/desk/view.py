@@ -305,7 +305,7 @@ _RELATIVE_DAYS = ("היום · בעוד · לפני", "ליד תאריך בפר�
 # what the page writes in a status cell that holds a value with no label (`unnamed_labels`), and what the Excel files write
 # there too (QA 24.11: the file's cell was empty); and beside a company whose "תנאי תשלום" is empty, on the page and in
 # the files alike
-UNNAMED_LABEL, NO_TERMS = "תווית בלי שם", "אין תנאי תשלום"
+UNNAMED_LABEL, NO_TERMS = "תווית ללא שם במאנדיי", "אין תנאי תשלום"
 _UNNAMED_WORD = (UNNAMED_LABEL, "ערך בעמודת סטטוס שאין לו תווית במאנדיי: התווית נמחקה, או שאין לה שם, ובמאנדיי הוא "
                                  "נראה כמו תא ריק. פותחים את השורה במאנדיי ובוחרים תווית.")
 
@@ -324,7 +324,7 @@ NAG_WORD, NAG_FILL_WORD, NAG_LIST_WORD, NAG_BACK_WORD = "לא פער", "לא ל�
 # what a candidate row says under its document once the proposal to write the number in it was hidden ("לא להציע"):
 # app/desk/dismissals.py `hide` (the review of 26.11: the proposal's line was gone and the row said nothing)
 NAG_FILL_WHY = "הוצע לרשום את המסמך בשורה הזו, וסומן \"%s\"" % NAG_FILL_WORD
-_NAG_KEPT = ("השולחן שומר מי הסתיר ומתי. לא מתבצע שינוי במאנדיי או בחשבשבת. כשמשהו מזה משתנה, הוא חוזר למסך, וכתוב לידו "
+_NAG_KEPT = ("השולחן שומר מי הסתיר ומתי. לא מתבצע שינוי במאנדיי או בחשבשבת. כשמשהו מזה משתנה, מה שהוסתר חוזר למסך, וכתוב לידו "
              "%s. %s, מתחת לרשימה, מראה מה הוסתר, על ידי מי ומתי, ורק מי שהסתיר יכול לבטל את ההסתרה. צופה במאנדיי לא יכול להסתיר."
              % ('"%s"' % NAG_BACK_WORD, '"%s (N)"' % NAG_LIST_WORD))
 # the list's columns: the document as the books hold it, and its total (the legend defines each)

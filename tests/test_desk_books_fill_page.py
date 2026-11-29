@@ -190,8 +190,9 @@ def test_the_list_says_each_proposal_with_its_button_and_offers_every_one_above_
     assert 'data-books-all="1">לרשום את כל ההצעות <span class="fin-subtle">(%s)</span></button>' % ALL_SAID in part
     assert part.index('data-books-all="1"') < part.index("<table")                     # above the list
     # and beside it, before the list, what a date alone is
-    said = ('<p class="fin-listnote">הצעה אחת היא תאריך תקבול בלבד: שורה שכבר מפנה לחשבונית שלה, וחסר בה רק תאריך תקבול. '
-            'היא ליד השורה שלה ברשימת התקבולים ולא כאן, ו&quot;לרשום את כל ההצעות&quot; מעדכן גם אותה.</p>')
+    # QA 29.11 (6b): a proposal is not "a date": in it, only the date is written
+    said = ('<p class="fin-listnote">בהצעה אחת נרשם תאריך תקבול בלבד: השורה כבר מפנה לחשבונית שלה, וחסר בה רק תאריך '
+            'התקבול. ההצעה מוצגת ליד השורה ברשימת התקבולים ולא כאן, ו&quot;לרשום את כל ההצעות&quot; מעדכן גם אותה.</p>')
     assert said in part and part.index(said) < part.index("<table")
     # a proposal is a candidate's, never called a match
     assert not re.search("התאמה|מותאם|קושר", h.unescape(part[part.index("<tbody>"):]))
@@ -266,7 +267,7 @@ def test_a_proposal_from_the_list_is_one_confirmation_one_write_of_exactly_what_
     assert plan["batch"]["items"] == [{"key": "sc:1", "verdict": "write", "why": "", "result": None}]
     page = h.unescape(plan["html"])
     assert 'יעודכן במאנדיי בשורה "נועה ברק", בשמך:' in page
-    assert ('<li><b>נועה ברק</b> · אסמכתת חשבונית: עכשיו ריק, ייכתב "62601" · תאריך תקבול: עכשיו ריק, ייכתב 12.11.26</li>'
+    assert ('<li><b>נועה ברק</b> · אסמכתת חשבונית: אין ערך כרגע, ייכתב "62601" · תאריך תקבול: אין ערך כרגע, ייכתב 12.11.26</li>'
             in page)
     assert DESK_AFTER in page and page.index('data-books="b2c"') < page.index("fin-pop")   # in the books' list
     # D4's review: the row is read with what its proposal rests on ("סטטוס תשלום", "סכום ששולם"), both times, and right
@@ -338,8 +339,8 @@ def test_every_proposal_at_once_writes_exactly_the_proposals_each_its_own():
                                            "b": [SC_BOARD]}
     page = h.unescape(plan["html"])
     assert "יעודכן במאנדיי בשמך, %s." % ALL_SAID in page                  # the button's words (QA 26.11, C)
-    assert '<li><b>יואב שטרן</b> · אסמכתת חשבונית: עכשיו ריק, ייכתב "62602"</li>' in page
-    assert '<li><b>מאיה גולן</b> · תאריך תקבול: עכשיו ריק, ייכתב 03.11.26</li>' in page
+    assert '<li><b>יואב שטרן</b> · אסמכתת חשבונית: אין ערך כרגע, ייכתב "62602"</li>' in page
+    assert '<li><b>מאיה גולן</b> · תאריך תקבול: אין ערך כרגע, ייכתב 03.11.26</li>' in page
     assert writes_of(got) == [(SC_BOARD, "4", {NUMBER_COL: "62604", DATE_COL: {"date": "2026-11-18"}}),
                               (SC_BOARD, "2", {NUMBER_COL: "62602"}),
                               (SC_BOARD, "1", {NUMBER_COL: "62601", DATE_COL: {"date": "2026-11-12"}}),
@@ -365,7 +366,7 @@ def test_every_proposal_at_once_writes_exactly_the_proposals_each_its_own():
     # the number the date alone rests on changed: the date is never written
     ({"3": {NUMBER_COL: "62699"}}, {"sc:3": 'השתנתה במאנדיי מאז הקריאה, ועכשיו אסמכתת חשבונית "62699"'}),
     # a row of the batch emptied of its typed date: not what the desk read
-    ({"2": {DATE_COL: ""}}, {"sc:2": "השתנתה במאנדיי מאז הקריאה, ועכשיו תאריך תקבול ריק"}),
+    ({"2": {DATE_COL: ""}}, {"sc:2": "השתנתה במאנדיי מאז הקריאה, ועכשיו אין ערך בתאריך תקבול"}),
 ])
 def test_a_row_not_as_the_desk_read_it_is_skipped_and_said_and_never_written_over(now, verdicts):
     got = run([{"show": TASKS}, {"click": [{"booksAll": "1"}]}, {"click": [{"batchGo": "1"}]}], monday=monday_of(**now))
@@ -501,8 +502,8 @@ def test_every_proposal_at_once_says_on_its_button_and_in_its_confirmation_what_
     assert "לרשום את כל ההצעות (%s)" % said in re.sub(r"<[^>]+>", "", shown)
     assert [i["verdict"] for i in got["steps"][1]["batch"]["items"]] == ["write"] * 20
     assert "יעודכן במאנדיי בשמך, %s." % said in plan
-    assert ("18 הצעות הן תאריך תקבול בלבד: שורות שכבר מפנות לחשבונית שלהן, וחסר בהן רק תאריך תקבול. הן ליד השורות שלהן "
-            "ברשימת התקבולים ולא כאן") in books_part(shown)
+    assert ("ב-18 הצעות נרשם תאריך תקבול בלבד: השורות כבר מפנות לחשבונית שלהן, וחסר בהן רק תאריך התקבול. ההצעות מוצגות "
+            "ליד השורות ברשימת התקבולים ולא כאן") in books_part(shown)
 
 
 def test_the_fills_usage_kind_is_one_closed_word_of_the_vocabulary_and_the_page():
@@ -629,9 +630,9 @@ def citing_reads(got: dict) -> list:
 
 @pytest.mark.parametrize("now, why", [
     ({STATUS_COL: PROBLEM}, 'השתנתה במאנדיי מאז הקריאה, ועכשיו סטטוס תשלום "יש בעיה"'),
-    ({STATUS_COL: ""}, "השתנתה במאנדיי מאז הקריאה, ועכשיו סטטוס תשלום ריק"),
+    ({STATUS_COL: ""}, "השתנתה במאנדיי מאז הקריאה, ועכשיו אין ערך בסטטוס תשלום"),
     ({PAID_COL: "4000"}, "השתנתה במאנדיי מאז הקריאה, ועכשיו סכום ששולם 4,000.00 ₪"),
-    ({PAID_COL: ""}, "השתנתה במאנדיי מאז הקריאה, ועכשיו סכום ששולם ריק"),
+    ({PAID_COL: ""}, "השתנתה במאנדיי מאז הקריאה, ועכשיו אין ערך בסכום ששולם"),
 ])
 def test_a_row_whose_status_or_amount_moved_since_the_reading_is_said_in_the_confirmation_and_not_written(now, why):
     got = run([{"show": TASKS}, {"click": [{"booksAll": "1"}]}, {"click": [{"batchGo": "1"}]}], monday=monday_of(**{"2": now}))

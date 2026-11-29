@@ -233,6 +233,20 @@ def test_money_filed_by_its_lead_that_no_student_holds_is_said_on_the_cohorts_li
     assert ch.UNLINKED_WORD not in quiet["cohort"]
 
 
+def test_payments_without_an_enrollment_that_hold_no_money_are_not_said_on_the_shut_line():
+    """QA 29.11 (6l): a line said "תקבולים בלי הרשמה ₪ 0" - payments filed by their lead with no money in them (a status
+    that brings none) leave no balance larger, so the shut line says nothing of them; the opened cohort still counts them."""
+    s = snap([sc(1, paid="0", lead=["L1"]), sc(2, paid="3950.5", lead=["L2"])],
+             cohorts=[coh(roster=["E1", "E2"])], enrollments=[enr("E1", voucher="1", lead=["L2"]), enr("E2", voucher="17")],
+             leads=[lead("L1", "C1"), lead("L2", "C1")])
+    v = real_view(s)
+    ln = v["b2c"]["cohorts"]["cohorts"][0]
+    assert ln["unlinked"]["count"] == 1 and ln["unlinked"]["money"] == 0
+    shut, opened = render([case(), case(cohorts={"C1": True})], v)
+    assert ch.UNLINKED_WORD not in cells_of(shut, "fin-rowbtn")[0]["cohort"]
+    assert "%s: תקבול אחד, 0.00 ₪" % ch.UNLINKED_WORD in opened
+
+
 def test_everything_that_came_in_is_the_cohorts_paid_the_money_no_student_holds_too():
     """QA 26.11 (3): A667 said "תקבולים בלי הרשמה 20,000 ₪" under its name and nothing in "שולם בפועל (כל מה שנכנס)". The
     line's "שולם בפועל" is everything that came in for it: its students' and the money filed under it that no student holds

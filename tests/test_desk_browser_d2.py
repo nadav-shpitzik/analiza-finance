@@ -293,7 +293,7 @@ def test_a_companys_billing_details_are_edited_from_the_browser_as_the_person(se
 """.replace("NAME", name), base, sdk(store, labels, B2_BOARD, scopes))
     steps, with_update = got["steps"], "updates:write" in scopes
     assert 'יעודכן בלוח החברות, בחברה "חברה ג", בשמך:' in steps["plan"]
-    assert 'ח.פ: עכשיו ריק, ייכתב "512345678"' in steps["plan"] and 'תנאי תשלום: עכשיו ריק, ייכתב "שוטף+30"' in steps["plan"]
+    assert 'ח.פ: אין ערך כרגע, ייכתב "512345678"' in steps["plan"] and 'תנאי תשלום: אין ערך כרגע, ייכתב "שוטף+30"' in steps["plan"]
     assert mutations(got) == [(ACCOUNTS, "7703", {VAT: "512345678", TERMS: {"ids": [2]}})]
     if with_update:
         assert "על החברה ייכתב גם עדכון בשמך: מה היה ומה נכתב." in steps["plan"]

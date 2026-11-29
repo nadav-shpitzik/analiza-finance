@@ -320,7 +320,7 @@ def test_a_marks_chip_is_short_its_whole_words_the_files_and_its_sentence_the_de
         assert len(m["chip"].split(": ", 1)[1].split()) <= 2 and m["long"] != m["chip"] and m["text"]
         assert re.fullmatch(re.escape(terms[m["kind"]]).replace(re.escape("{why}"), ".+"), m["chip"]), m["chip"]
     assert got[7]["long"].endswith("40000 לא נמצא; 70100 חשבונית זיכוי")
-    assert got[8]["long"] == 'בחשבשבת חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
+    assert got[8]["long"] == 'בחשבשבת יש חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
     assert got[9]["long"] == "בשורה 4,000.00 ₪, בחשבשבת 3,000.00 ₪"
     # the Excel file's "מה לבדוק" says the whole words, as before; the page's row carries all three
     merged = db.merge(view, dict(part, state="ok", reading_at=view["read_at"]))
@@ -440,7 +440,7 @@ def test_amount_differs_says_the_groups_two_sums_and_the_rounding_band_is_no_mar
 
 def test_an_invoice_receipt_on_a_row_whose_status_says_no_money_came_is_marked_the_case_of_23_11():
     """FR-L12: an invoice-receipt pays itself. On "לא שולם", "יש בעיה" or an empty status the books contradict the row:
-    "בחשבשבת חשבונית מס/קבלה N, והסטטוס {status}". Not on "מלגת אנליזה" (a scholarship: nothing is due) nor on a label the
+    "בחשבשבת יש חשבונית מס/קבלה N, והסטטוס {status}". Not on "מלגת אנליזה" (a scholarship: nothing is due) nor on a label the
     desk does not know (noise, the review of dfa967b). A tax invoice alone is a demand, so "לא שולם" beside it is no
     contradiction (A1: invoice_needs_receipt), and no mark."""
     docs = [doc(62502), doc(62503), doc(62504), doc(50401, doc_type=1), doc(62505), doc(62506)]
@@ -448,10 +448,10 @@ def test_an_invoice_receipt_on_a_row_whose_status_says_no_money_came_is_marked_t
             pay(5, "62505", st="7"), pay(6, "62506", st="")]
     part, _v, _r = run(rows, docs)
     by = {int(i): v for i, v in marks(part).items()}
-    assert by == {1: [("books_receipt_unpaid", 'בחשבשבת חשבונית מס/קבלה 62502, והסטטוס "לא שולם"')],
-                  2: [("books_receipt_unpaid", 'בחשבשבת חשבונית מס/קבלה 62503, והסטטוס "יש בעיה"')],
-                  6: [("books_receipt_unpaid", "בחשבשבת חשבונית מס/קבלה 62506, והסטטוס ריק")]}
-    assert part["marks"]["1"][0]["text"] == ('בחשבשבת חשבונית מס/קבלה 62502 מ-03.11.2026 על 4,000.00 ₪ כולל מע"מ, כלומר הכסף '
+    assert by == {1: [("books_receipt_unpaid", 'בחשבשבת יש חשבונית מס/קבלה 62502, והסטטוס "לא שולם"')],
+                  2: [("books_receipt_unpaid", 'בחשבשבת יש חשבונית מס/קבלה 62503, והסטטוס "יש בעיה"')],
+                  6: [("books_receipt_unpaid", "בחשבשבת יש חשבונית מס/קבלה 62506, והסטטוס ריק")]}
+    assert part["marks"]["1"][0]["text"] == ('בחשבשבת יש חשבונית מס/קבלה 62502 מ-03.11.2026 על 4,000.00 ₪ כולל מע"מ, כלומר הכסף '
                                              'התקבל, וסטטוס התשלום בשורה "לא שולם".')
 
 
@@ -476,9 +476,9 @@ def test_the_case_of_23_11_is_read_off_the_group_whatever_a1s_order_of_buckets()
     assert buckets == {1: "dates_differ", 2: "dates_differ", 3: "amount_mismatch", 4: "rounding_band",
                        5: "invoice_needs_receipt", 6: "out_of_window"}
     assert {int(i): [(m["kind"], m["long"]) for m in ms] for i, ms in part["marks"].items()} == {
-        1: [("books_receipt_unpaid", 'בחשבשבת חשבונית מס/קבלה 62502, 62503, והסטטוס "לא שולם"')],
+        1: [("books_receipt_unpaid", 'בחשבשבת יש חשבונית מס/קבלה 62502, 62503, והסטטוס "לא שולם"')],
         3: [("books_amount_differs", "בשורה 8,100.00 ₪, בחשבשבת 8,000.00 ₪")]}
-    assert part["marks"]["1"][0]["text"] == ('בחשבשבת חשבונית מס/קבלה 62502, 62503 מ-03.11.2026, 05.11.2026 על 8,000.00 ₪ '
+    assert part["marks"]["1"][0]["text"] == ('בחשבשבת יש חשבונית מס/קבלה 62502, 62503 מ-03.11.2026, 05.11.2026 על 8,000.00 ₪ '
                                              'כולל מע"מ, כלומר הכסף התקבל, וסטטוס התשלום בשורה "לא שולם".')
     assert part["marks"]["1"][0]["documents"] == ["62502", "62503"]
 
@@ -525,7 +525,7 @@ def test_an_unpaid_row_with_no_amount_citing_an_invoice_receipt_is_marked():
     part, _v, _r = run([pay(1, "62502", st="0", paid="", receipt="0")], [doc(62502), doc(62503)])
     assert part["buckets"]["1"] == "amount_unreadable"                     # A1's bucket, unchanged by the desk
     assert [m["kind"] for m in part["marks"].get("1", [])] == ["books_receipt_unpaid"], part["marks"]
-    assert part["marks"]["1"][0]["long"] == 'בחשבשבת חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
+    assert part["marks"]["1"][0]["long"] == 'בחשבשבת יש חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
 
 
 def test_and_its_document_is_shown_somewhere():
@@ -563,7 +563,7 @@ def test_a_mark_moves_no_row_changes_no_sum_and_joins_tasks_only_from_the_era():
     assert whole["tasks"] == 3 and sum(whole["states"][k]["count"] for k in fd.TASK_STATES) == 1
     assert {p["key"]: p["tasks"] for p in merged["b2c"]["periods"]}["2026-10"] == 1   # 1 (25.10); 3 is older, unmarked there
     # the Excel file's "מה לבדוק" says the mark in its own words, as the page's column does
-    assert fd.row_reasons("b2c", after["1"])[0] == 'בחשבשבת חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
+    assert fd.row_reasons("b2c", after["1"])[0] == 'בחשבשבת יש חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
 
 
 def test_a_marked_row_joins_tasks_and_stays_in_its_own_state_only():
@@ -1261,7 +1261,7 @@ def test_a_member_of_both_boards_sees_the_marks_both_lists_and_the_unclear_docum
     v = body["view"]
     assert v["books"]["state"] == "ok" and v["books"]["reasons"] == [] and v["books"]["as_of"] == "2026-11-25T08:00:00+00:00"
     rows = {r["id"]: r for r in v["b2c"]["rows"]}
-    assert rows["101"]["books"][0]["long"] == 'בחשבשבת חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
+    assert rows["101"]["books"][0]["long"] == 'בחשבשבת יש חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
     assert rows["101"]["books_task"] is True and "books_receipt_unpaid" in rows["101"]["flags"]
     assert rows["101"]["state"] == "no_money"                                 # in its own state, and in "לטיפול" too
     students = v["b2c"]["books"]["documents"]
@@ -1380,7 +1380,7 @@ def test_the_students_tasks_file_carries_the_marked_rows_and_its_list_and_the_un
     heads = [c.value for c in ws[1]]
     rows = {ws.cell(row=i, column=heads.index("מזהה במאנדיי") + 1).value: [c.value for c in ws[i]]
             for i in range(2, ws.max_row + 1) if ws.cell(row=i, column=heads.index("מזהה במאנדיי") + 1).value}
-    assert rows["101"][heads.index("מה לבדוק")] == 'בחשבשבת חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
+    assert rows["101"][heads.index("מה לבדוק")] == 'בחשבשבת יש חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
     assert rows["101"][heads.index("שיבוץ")] == "ללא תקבול"
     lst = wb["מסמכים בלי חיוב"]
     lheads = [c.value for c in lst[1]]

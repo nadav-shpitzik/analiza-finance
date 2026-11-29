@@ -1105,7 +1105,7 @@ def test_a_priced_cohort_on_another_track_is_not_shown_and_counted_nowhere():
     assert part["cohorts"] == [] and part["unpriced"] == [] and part["totals"]["count"] == 0
     assert part["totals"]["expected"] == 0 and ch.TRACK_SAID in part["about"]
     assert any(ch.TRACK_SAID in x["text"] for x in part["legend"]["items"])          # the legend says so, in one sentence
-    assert 'רק מחזורים שנוהל ההרשמה שלהם "שוברים משרד העבודה"' in ch.TRACK_SAID and "לא מוצג ולא נספר" in ch.TRACK_SAID
+    assert 'מוצגים רק מחזורים שנוהל ההרשמה שלהם "שוברים משרד העבודה"' in ch.TRACK_SAID and "לא מוצג ולא נספר" in ch.TRACK_SAID
     # in the reading: 404 is read for its payment's sake (the list's cohort code), never its students
     r = rd.read_desk(reader_of(track_world()))
     assert "404" in r["asked"]["cohorts"] and "209" in r["asked"]["enrollments"]
