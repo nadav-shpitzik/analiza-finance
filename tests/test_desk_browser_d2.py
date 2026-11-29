@@ -239,7 +239,7 @@ def test_a_search_finds_payments_outside_the_open_tile_and_says_where_each_is(se
   out.steps.where = await page.$$eval("tr[data-row]", (t) => t.map((x) => {
     const w = x.querySelector(".fin-where"); return w ? [x.dataset.row, w.innerText] : null; }).filter(Boolean));
   await shot("1.2-search-outside-the-open-tile");
-  await page.click('[data-export="b2c"]');
+  await page.click('[data-export-ids]');
   await page.waitForTimeout(300);
 """, base, sdk({}, {}, SC_BOARD, WRITE))
     steps = got["steps"]
@@ -248,8 +248,9 @@ def test_a_search_finds_payments_outside_the_open_tile_and_says_where_each_is(se
     assert "החיפוש עובר על כל התקבולים, לא רק על הרשימה הפתוחה (לטיפול · כל התקופה)." in steps["head"]
     assert sorted(steps["rows"]) == ["3101", "3102", "3103", "3104", "3105"]
     assert sorted(steps["where"]) == [["3101", "הושלם"], ["3105", "החזר בוצע"]]
-    link = [json.loads(x["body"]) for x in log if x["path"] == "/api/desk/export-link"]
-    assert [(x["state"], x["period"], x["q"]) for x in link] == [("", "", "תלמיד")]
+    # the list's one "ייצוא לאקסל" (Nadav 29.11) asks its file with the search's filter: every row it found
+    asked = [json.loads(x["body"]) for x in log if x["path"] == "/api/desk/export.json"]
+    assert [(x["tab"], x["state"], x["period"], x["q"]) for x in asked] == [("b2c", "", "", "תלמיד")]
 
 
 # --- 4: a company's billing details, with and without updates:write -----------------------------------------------------

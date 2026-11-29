@@ -209,7 +209,7 @@ def test_a_page_on_its_way_holds_the_next_and_a_second_press_starts_nothing():
     reading = got["steps"][-1]
     assert reading["idx"]["phase"] == "reading" and reading["idx"]["total"] == 253
     assert "טוען ממאנדיי, בשמך, ת.ז של 253 לידים..." in reading["html"]
-    assert re.search(r'<button class="fin-btn" type="button" data-export-ids="1" disabled[^>]*>מכין קובץ עם ת\.ז\.\.\.</button>',
+    assert re.search(r'<button class="fin-btn" type="button" data-export-ids="1" disabled[^>]*>מכין קובץ\.\.\.</button>',
                      reading["html"])
 
 
@@ -317,13 +317,16 @@ def test_a_table_the_writer_cannot_write_is_no_file_and_a_page_without_the_write
     assert run(body, table, leads=leads, noWriter=True)["steps"][-1]["idx"]["code"] == "file"
 
 
-def test_outside_monday_the_button_says_why_and_nothing_is_asked():
+def test_outside_monday_the_one_button_is_the_servers_file_and_says_so_and_no_number_is_asked():
+    """Nadav 29.11: one "ייצוא לאקסל". Outside monday no number can be read as the person, so the button is the server's
+    file without one, and its title says so; the page's own path refuses there too (the hook)."""
     s, leads = rule_snapshot()
     body, table = built(s)
     got = run(body, table, leads=leads, outside=True, steps=[ALL, {"hook": True}])
     shown = got["steps"][0]["html"]
-    assert re.search(r'data-export-ids="1" disabled title="מספרי ת\.ז נקראים ממאנדיי בשמך, ולכן רק כשהתצוגה פתוחה מתוך '
-                     r'מאנדיי">ייצוא לאקסל עם ת\.ז</button>', shown)
+    assert re.search(r'data-export="b2c" title="מחוץ למאנדיי הקובץ יוצא בלי ת\.ז: מספרי ת\.ז נקראים ממאנדיי בשמך, רק כשהתצוגה '
+                     r'פתוחה מתוך מאנדיי">ייצוא לאקסל</button>', shown)
+    assert "data-export-ids" not in shown and shown.count(">ייצוא לאקסל</button>") == 1
     assert got["posts"] == [] and got["saved"] == [] and got["steps"][-1]["idx"]["code"] == "outside"
 
 
@@ -336,9 +339,10 @@ def test_the_button_is_on_the_students_list_only_beside_its_export_and_follows_i
         ALL, {"show": {"query": "תלמיד/ה‏"}}, {"show": {"query": "", "sc": {"view": "cohorts"}}},
         {"show": {"tab": "b2b", "sc": {"view": "list"}}}])
     plain, odd, cohorts, companies = (x["html"] for x in got["steps"])
-    assert re.search(r'data-export="b2c"[^>]*>ייצוא לאקסל</button><button class="fin-btn" type="button" data-export-ids="1" '
-                     r'title="מספרי ת\.ז נטענים ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת של שולחן הכספים">ייצוא לאקסל עם ת\.ז</button>',
-                     plain)
+    # Nadav 29.11: one button, "ייצוא לאקסל", with the ID number - never a second one beside it
+    assert re.search(r'<button class="fin-btn" type="button" data-export-ids="1" title="הקובץ כולל ת\.ז\. מספרי ת\.ז נטענים '
+                     r'ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת של שולחן הכספים">ייצוא לאקסל</button>', plain)
+    assert 'data-export="b2c"' not in plain and plain.count(">ייצוא לאקסל</button>") == 1 and "עם ת.ז</button>" not in plain
     # a search outside the exportable alphabet: no file of the list, and none with the ID number
     assert re.search(r'data-export-ids="1" disabled title="בחיפוש יש תו מיוחד', odd)
     assert "data-export-ids" not in cohorts and "data-export-ids" not in companies
@@ -488,8 +492,7 @@ def test_in_a_browser_the_file_holds_the_screens_rows_with_their_numbers_and_the
     got = json.loads(run_.stdout.strip().splitlines()[-1])
     steps = got["steps"]
     assert got["errors"] == [], got["errors"]
-    assert steps["button"] == {"text": "ייצוא לאקסל עם ת.ז", "disabled": False,
-                               "title": "מספרי ת.ז נטענים ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת של שולחן הכספים"}
+    assert steps["button"] == {"text": "ייצוא לאקסל", "disabled": False, "title": "הקובץ כולל ת.ז. מספרי ת.ז נטענים ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת של שולחן הכספים"}
     # the file: the screen's rows in the screen's order, each with its number
     wb = openpyxl.load_workbook(file)
     ws = wb["תקבולים"]

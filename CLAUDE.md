@@ -176,8 +176,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   1280 and 1400 (tests/test_desk_books_page.py); the line over the queue, its split, is GET /api/desk/totals `receipts`
   (`receipts_split`: issued, not, later, unknown), counted once. Tests: `tests/test_desk_receipts.py`, the page's in test_desk_page.py. At
   the desk's foot, "חסר כאן משהו? פנייה לנדב" is back as analiza-metrics' desk had it (`ASK_URL`, usage `ask`; QA 26.11).
-  Until 24.12.2026 a closable "מה השתנה" of seven lines under the top bar (`WHATS_NEW`: the move's four, and since the UX
-  review of 26.11 "לא פער", the receipts' queue and the file with the ID number), closed for good in the browser
+  Until 24.12.2026 a closable "מה השתנה" of six lines under the top bar (`WHATS_NEW`: the move's four, and since the UX
+  review of 26.11 "לא פער" and the receipts' queue; the file with the ID number left on 29.11, not new to Chava), closed for good in the browser
   (localStorage, best effort; QA 26.11); the browser tests open the desk as one who closed it (`qa_visit(whats_new=False)`). A row's action in its details floats beside its control, as a batch
   does (`actPop`), so no row moves, and the whole box stays in the view below a table header stuck at its top
   (`stuckHeads`, QA 26.11: a box above a row near the top went under the header). One flash shows at a time: a new one takes the place of the one on the screen. The root
@@ -353,8 +353,9 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   right to left, the frozen header with its filter and the SUBTOTAL under the rows; a number or a date that is not one
   throws (`code` "file"), never an empty cell. Read back with openpyxl, its file is the server's of the same description,
   cell for cell, format for format (`tests/test_desk_xlsx.py`). The page (finance.js, its block "D4 ... with the ID
-  number"): "ייצוא לאקסל עם ת.ז" beside the students' list's "ייצוא לאקסל" only (not "לפי מחזור", not the companies),
-  disabled outside monday (`deps.monday`) and by the list's own rules; one press asks the table with the list's own filter
+  number"): since 29.11 (Nadav: one button, "two Excel buttons is silly") the students' list's one "ייצוא לאקסל" is this
+  file inside monday (`b2cExport`); outside monday (`deps.monday`) it is the server's file without the number, its title
+  saying so; not "לפי מחזור", not the companies; disabled by the list's own rules; one press asks the table with the list's own filter
   (`exportBody`, shared with `exportList`), reads the leads' numbers as the person through the one door (`readCells` with
   monday's limit, `READ_CELLS_N`: `items(ids:)` answers 25 without one; each lead once, `ID_PAGE` 100 a request, one request
   at a time, the board and column checked each time), fills the column by analiza-metrics' `with_id_numbers` (`idOf`: the

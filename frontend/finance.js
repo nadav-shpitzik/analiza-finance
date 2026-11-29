@@ -1102,8 +1102,7 @@
       "<div class=\"fin-subtle\">" + (found ? found.line : plural(rows.length, "תקבול אחד", "תקבולים") + sum) +
       "</div>" + (found ? found.about : aboutHtml("b2c", key)) +
       (key === "receipt_pending" && !q && rows.length ? receiptsLine(tot.body) : "") + "</div><div class=\"fin-actions\">" + scViews() +
-      "<button class=\"fin-btn\" type=\"button\" data-export=\"b2c\"" + (rows.length && VIEW.checks.b2c_ok && exportable() ? "" : " disabled") +
-      exportTitle(VIEW.checks.b2c_ok) + ">ייצוא לאקסל</button>" + idsButton(rows) + "</div></div>" + idsNote();
+      b2cExport(rows) + "</div></div>" + idsNote();
     /* the period's money; the period itself sits beside it, since it sets the tiles and the list as well */
     var figures = figs([["התקבלו", money(p.money_in)],
       /* the tile "החזר בוצע" leaves out a refund that sits under "חריג": say how much, from the server's figure */
@@ -1390,7 +1389,7 @@
     }).catch(function (e) { flash(errorText(e)); });
   }
 
-  /* ---------- D4 (26.11): the students' Excel file with the ID number ("ייצוא לאקסל עם ת.ז") ----------
+  /* ---------- D4 (26.11): the students' Excel file with the ID number (since 29.11 the list's one "ייצוא לאקסל", b2cExport) ----------
      Chava finds a student's card in Hashavshevet by the ID number, and analiza-metrics' file had a column of them, read
      live by that server (app/finance.py with_id_numbers). This service's server never reads one (NEVER_READ; ADR-0173 §1),
      so this file is made HERE, AS THE PERSON, the way the details show the number (readIdNumber). The server answers the
@@ -1413,7 +1412,8 @@
   var IDS_WORDS = { monday: "מספרי ת.ז לא נקראו ממאנדיי", file: "הקובץ לא נבנה בדפדפן",
     table: "רשימת התקבולים שהתקבלה אינה תקינה לייצוא", busy: "יותר מדי בקשות. אפשר לנסות שוב בעוד דקה",
     outside: "מספרי ת.ז נקראים ממאנדיי בשמך, ולכן רק כשהתצוגה פתוחה מתוך מאנדיי" };
-  var IDS_TITLE = "מספרי ת.ז נטענים ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת של שולחן הכספים";
+  var IDS_TITLE = "הקובץ כולל ת.ז. מספרי ת.ז נטענים ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת של שולחן הכספים";
+  var IDS_OUTSIDE_TITLE = "מחוץ למאנדיי הקובץ יוצא בלי ת.ז: מספרי ת.ז נקראים ממאנדיי בשמך, רק כשהתצוגה פתוחה מתוך מאנדיי";
   function idsWhy(e, code) {
     if (e && e.error) { return code === "rate_limited" ? IDS_WORDS.busy : errorText(e).replace(/\.$/, ""); }
     return (code !== "monday" && ID_ERRORS[code]) || IDS_WORDS[code] || IDS_WORDS.monday;
@@ -1499,12 +1499,19 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   }
-  function idsButton(rows) {
-    var on = !!IDX && IDX.phase === "reading", inside = !!(deps && deps.monday);
-    var ok = rows.length && VIEW.checks.b2c_ok && exportable() && inside && !on;
-    var title = !inside ? " title=\"" + esc(IDS_WORDS.outside) + "\"" : exportTitle(VIEW.checks.b2c_ok) || " title=\"" + esc(IDS_TITLE) + "\"";
-    return "<button class=\"fin-btn\" type=\"button\" data-export-ids=\"1\"" + (ok ? "" : " disabled") + title + ">" +
-      (on ? "מכין קובץ עם ת.ז..." : "ייצוא לאקסל עם ת.ז") + "</button>";
+  /* Nadav 29.11 ("עשית שני כפתורים של ייצוא לאקסל... זה מטופש"): the students' list has one button, "ייצוא לאקסל", and its
+     file has the ID number, as analiza-metrics' had. Inside monday it is made here (exportWithIds); outside monday, where no
+     number can be read as the person, it is the server's file without one, and its title says so. The file without the
+     number is otherwise offered only when the one with it could not be made (idsNote), so a failure never leaves none. */
+  function b2cExport(rows) {
+    var ready = rows.length && VIEW.checks.b2c_ok && exportable();
+    if (!(deps && deps.monday)) {
+      return "<button class=\"fin-btn\" type=\"button\" data-export=\"b2c\"" + (ready ? "" : " disabled") +
+        (exportTitle(VIEW.checks.b2c_ok) || " title=\"" + esc(IDS_OUTSIDE_TITLE) + "\"") + ">ייצוא לאקסל</button>";
+    }
+    var on = !!IDX && IDX.phase === "reading";
+    return "<button class=\"fin-btn\" type=\"button\" data-export-ids=\"1\"" + (ready && !on ? "" : " disabled") +
+      (exportTitle(VIEW.checks.b2c_ok) || " title=\"" + esc(IDS_TITLE) + "\"") + ">" + (on ? "מכין קובץ..." : "ייצוא לאקסל") + "</button>";
   }
   function idsReading(x) {
     return x.total ? "טוען ממאנדיי, בשמך, ת.ז של " + plural(x.total, "ליד אחד", "לידים") + (x.done ? ": " + NF.format(x.done) +
@@ -4058,8 +4065,7 @@
     "\"לפי מחזור\" בלשונית הסטודנטים: לכל מחזור שוברים צפי, שולם ויתרה לגבייה לפי סטטוס השובר.",
     /* the UX review of 26.11: what came with the move after these four, each where she meets it */
     "\"לא פער\" ליד סימון או מסמך של חשבשבת, ו\"לא להציע\" ליד הצעה: מסתירים לכולם, אחרי אישור, עד שמשהו בהם משתנה.",
-    "\"שולם, קבלה לטיפול\": הוותיק ראשון, ליד כל תקבול כמה ימים הוא ממתין, ולאילו מהם הקבלה כבר הופקה בחשבשבת.",
-    "\"ייצוא לאקסל עם ת.ז\" ליד \"ייצוא לאקסל\" ברשימת התקבולים: אותו קובץ, עם עמודת ת.ז."];
+    "\"שולם, קבלה לטיפול\": הוותיק ראשון, ליד כל תקבול כמה ימים הוא ממתין, ולאילו מהם הקבלה כבר הופקה בחשבשבת."];
   var whatsNewShut = false;
   function whatsNewClosed() {
     if (whatsNewShut) { return true; }

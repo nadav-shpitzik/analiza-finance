@@ -109,6 +109,16 @@ def stub_app(log: list, v: dict | None = None, refreshed: dict | None = None, op
     def export_link():
         return {"url": "/api/desk/export.xlsx?tab=b2b&exp=1&sig=stub", "expires_in": 120}
 
+    @app.post("/api/desk/export.json")
+    def export_table():
+        # Nadav 29.11: inside monday the students' one "ייצוא לאקסל" asks its file as data (export.py b2c_table's shape), to
+        # fill the ID number in the browser: an empty one, well formed
+        return {"name": "תקבולים-סטודנטים.xlsx", "sheets": [
+            {"title": "תקבולים", "columns": [{"head": "סטודנט/ית", "kind": "text", "width": 24},
+                                             {"head": "ת.ז", "kind": "text", "width": 12}],
+             "rows": [], "keys": [], "id_column": 1},
+            {"title": "פרטים", "pairs": [["ת.ז", "מספרי ת.ז נקראו ממאנדיי בדפדפן"]]}]}
+
     @app.get("/api/desk/export.xlsx")
     def export_file():
         return Response(b"PK-stub", media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
