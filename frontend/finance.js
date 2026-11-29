@@ -1409,7 +1409,7 @@
       return deps.post("/api/desk/export-link", exportBody(tab));
     }).then(function (res) {
       var url = new URL(res.url, window.location.href).href;
-      var said = function () { flash(exportSaid(tab, count), EXPORT_FLASH_MS, { label: "פתיחת הקובץ", href: url }); };
+      var said = function () { flash(exportSaid(tab, count), EXPORT_FLASH_MS, { label: "הורדת הקובץ", href: url, download: true }); };
       /* monday may sandbox the view against downloads: a new tab escapes it, and the file names itself. Its answer may never
          come, or come with no tab opened (QA 29.11): the flash comes in any case, with the link */
       if (deps.monday) {
@@ -4350,7 +4350,12 @@
     if (act && t.appendChild) {
       var b = document.createElement(act.href ? "a" : "button");
       b.className = "fin-toast-act";
-      if (act.href) { b.href = act.href; b.target = "_blank"; b.rel = "noopener"; } else { b.type = "button"; }
+      /* a file's link downloads in place (`download`): a download from inside monday's frame works (QA 29.11, the file with
+         the ID number), where a new tab may be refused with no sign; the server names the file (Content-Disposition) */
+      if (act.href) {
+        b.href = act.href; b.rel = "noopener";
+        if (act.download) { b.setAttribute("download", ""); } else { b.target = "_blank"; }
+      } else { b.type = "button"; }
       b.textContent = act.label;
       b.addEventListener("click", function () {
         if (act.run) { act.run(); }

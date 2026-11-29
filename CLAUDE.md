@@ -186,8 +186,9 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   the view: scrolled out of it, the box leaves with it, hidden with what it holds kept, and is back beside it when the page
   scrolls back (QA 29.11: kept at the view's edge it floated over other rows as if theirs). One flash shows at a time: a new one takes the place of the one on the screen.
   Every Excel file ends in a flash, whatever monday or the browser did (QA 29.11: "ייצוא לאקסל" once did nothing, no tab
-  and no word): the list's file says it is ready ("קובץ האקסל מוכן: ... לא נפתח?") with its signed link to open on a fresh
-  click (`flash`'s press; openLinkInTab is waited for at most `OPEN_TIMEOUT_MS`), and its button says "מכין קובץ..." while
+  and no word): the list's file says it is ready ("קובץ האקסל מוכן: ... לא נפתח?") with "הורדת הקובץ", its signed link
+  downloading in place on a fresh click (`flash`'s press, `download`: a download from monday's frame works, a new tab may be
+  refused with no sign; openLinkInTab is waited for at most `OPEN_TIMEOUT_MS`), and its button says "מכין קובץ..." while
   it is asked (`exportButton`, `EXPORTING`); the file with the ID number says it was made ("נוצר", never "יורד": that is not
   known) with "הורדה", which saves the same bytes again. The root
   keeps its scrollbar's room (desk.css `scrollbar-gutter: stable`), so the desk never moves sideways when the page gets

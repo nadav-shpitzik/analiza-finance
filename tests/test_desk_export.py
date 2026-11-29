@@ -172,7 +172,7 @@ def test_the_file_is_the_reading_the_page_showed_and_says_so_when_it_is_not(desk
         ws = wb["תקבולים"]
         idc = [x.value for x in ws[1]].index("מזהה במאנדיי") + 1
         ids = sorted(ws.cell(row=i, column=idc).value for i in range(2, ws.max_row + 1) if ws.cell(row=i, column=idc).value)
-        return ids, [r[1].value for r in wb["פרטים"].iter_rows() if r[0].value == "שימו לב"]
+        return ids, [r[1].value for r in wb["פרטים"].iter_rows() if r[0].value == "לתשומת לב"]
 
     on_screen = sorted(x["id"] for x in page["view"]["b2c"]["rows"] if x["state"] in fd.TASK_STATES)
     assert ids_and_notes(export_link(desk, state="tasks", taken=page["taken_at"]).json()["url"]) == (on_screen, [])
@@ -559,12 +559,12 @@ def test_the_companies_file_says_its_paid_totals_leave_out_a_partly_paid_charge_
     served(monkeypatch, snap([sc(1)], [b2(1, payment="0", amount="10000", paid="5000"), b2(2, payment="0", amount="2000")]))
     said = {r[0].value: r[1].value for r in book(desk, {"tab": "b2b", "state": "partial"})["פרטים"].iter_rows()}
     assert said['סה"כ יתרה לגבייה (כולל מע"מ)'] == 6800 and said['סה"כ סכום ששולם (כולל מע"מ)'] == 5000
-    assert said["שימו לב"].startswith('חיוב אחד ב"שולם חלקית" בלי סכום ששולם (כולל מע"מ)') and "בלעדיו" in said["שימו לב"]
+    assert said["לתשומת לב"].startswith('חיוב אחד ב"שולם חלקית" בלי סכום ששולם (כולל מע"מ)') and "בלעדיו" in said["לתשומת לב"]
 
     def notes(*charges):
         rows = fd.filter_b2b(fd.build_view(snap([sc(1)], list(charges)), TODAY)["b2b"], "partial", "", "")
         return [r[1].value for r in openpyxl.load_workbook(io.BytesIO(fx.b2b_workbook(rows, {})))["פרטים"].iter_rows()
-                if r[0].value == "שימו לב"]
+                if r[0].value == "לתשומת לב"]
     assert notes(b2(1, payment="0", amount="10000", paid="5000")) == []
     assert notes(b2(1, payment="0", amount="1"), b2(2, payment="0", amount="2"))[0].startswith('2 חיובים ב"שולם חלקית"')
 

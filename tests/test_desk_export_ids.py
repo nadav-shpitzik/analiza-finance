@@ -136,8 +136,8 @@ def test_the_table_carries_the_books_lists_and_the_lines_of_its_file():
     assert listed["title"] == "מסמכים בלי חיוב" and listed["lines"] == ["מסמכים בלי חיוב", "משפט מתחת"]
     assert listed["rows"] == [["0045", "חשבונית מס קבלה", date(2026, 10, 1), "=1+1"]]
     assert [x.value for x in wb["מסמכים בלי חיוב"][2]] == ["0045", "חשבונית מס קבלה", datetime(2026, 10, 1), "=1+1"]
-    said = [p[1] for p in got["sheets"][1]["pairs"] if p[0] == "שימו לב"]
-    assert len(said) == 3 and [r[1].value for r in wb["פרטים"].iter_rows() if r[0].value == "שימו לב"] == said
+    said = [p[1] for p in got["sheets"][1]["pairs"] if p[0] == "לתשומת לב"]
+    assert len(said) == 3 and [r[1].value for r in wb["פרטים"].iter_rows() if r[0].value == "לתשומת לב"] == said
 
 
 # --- the gate ---------------------------------------------------------------------------------------------------------

@@ -218,6 +218,14 @@ const [base, sdk, shot] = process.argv.slice(1);
   await page.click('[data-export="b2b"]');
   await page.waitForFunction(() => window.__executed.length > 0, null, { timeout: 15000 });
   out.steps.exported = await page.evaluate(() => window.__executed);
+  // QA 29.11 (1): the flash's link downloads the file in place - a download from inside monday's frame works, where a new
+  // tab may be refused with no sign - so a fresh click on it gives the file, and no new page opens
+  await page.waitForSelector(".fin-toast .fin-toast-act", { timeout: 15000 });
+  out.steps.link = await page.$eval(".fin-toast .fin-toast-act", (a) => ({ tag: a.tagName, text: a.innerText,
+    download: a.hasAttribute("download"), target: a.getAttribute("target") || "" }));
+  const [got] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), page.click(".fin-toast .fin-toast-act")]);
+  out.steps.link.downloaded = !!got;
+  out.steps.link.pages = page.context().pages().length;
 
   await page.click("[data-refresh]");
   await page.waitForFunction((n) => window.__monday.length > n, out.steps.ledger.monday, { timeout: 15000 });
@@ -313,6 +321,7 @@ def test_the_desk_in_a_browser_reads_what_the_server_never_sends_only_when_shown
     assert steps["ledger"]["monday"] == 3
     # the Excel file: the link this service signs, opened in a new tab through monday
     assert steps["exported"] == [{"what": "openLinkInTab", "args": {"url": base + "/api/desk/export.xlsx?tab=b2b&exp=1&sig=stub"}}]
+    assert steps["link"] == {"tag": "A", "text": "הורדת הקובץ", "download": True, "target": "", "downloaded": True, "pages": 1}
     # "רענון": a newer reading, and the ח.פ on the screen read again with it
     assert steps["refreshed"]["monday"][0]["variables"] == {"i": ["7703"], "c": ["text_mm3y3gm7"], "b": ["5089697343"]}
 
@@ -322,10 +331,13 @@ def test_the_desk_in_a_browser_reads_what_the_server_never_sends_only_when_shown
     # the server: only this service's desk routes, never a path under /api/finance, the token on every API request,
     # and never a value the page read from monday
     api = [x for x in log if x["path"].startswith("/api/")]
-    assert {x["path"] for x in api} <= {"/api/desk", "/api/desk/refresh", "/api/desk/totals", "/api/desk/export-link",
+    assert {x["path"] for x in api} <= {"/api/desk", "/api/desk/refresh", "/api/desk/totals", "/api/desk/export-link", "/api/desk/export.xlsx",
                                         "/api/usage"}
     assert not [x for x in log if x["path"].startswith("/api/finance")]
-    assert all(x["auth"] == "Bearer stub-session-token" for x in api)
+    # the token on every API request but the signed file's: a download carries no header, and that link is its own key
+    # (its signature and expiry, routes.py), opened on a fresh click from the flash since QA 29.11
+    assert all(x["auth"] == "Bearer stub-session-token" for x in api if x["path"] != "/api/desk/export.xlsx")
+    assert all("sig=" in x["query"] for x in api if x["path"] == "/api/desk/export.xlsx")
     # (the page's own files are asked by their content's hash, `?v=` and twelve hex digits: a bank code of two digits is in
     # one of them by chance - 19cb26cc1012 - so the hash is left out of what is searched, never a request the page makes)
     sent = json.dumps([dict(x, query=re.sub(r"(?:^|&)v=[0-9a-f]{12}(?=&|$)", "", x["query"])) for x in log],

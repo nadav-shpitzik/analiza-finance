@@ -696,7 +696,7 @@ def test_the_excel_file_says_on_the_page_that_it_is_on_its_way_with_the_number_o
             "קובץ האקסל מוכן: חיוב אחד. לא נפתח?", "קובץ האקסל מוכן: 3 חברות. לא נפתח?"]
     inside = exported(world())
     assert inside["toasts"] == said and len(inside["executed"]) == 4
-    assert [(a["label"], a["href"]) for a in inside["acts"]] == [("פתיחת הקובץ", "https://desk.test/api/desk/export.xlsx?x=1")] * 4
+    assert [(a["label"], a["href"]) for a in inside["acts"]] == [("הורדת הקובץ", "https://desk.test/api/desk/export.xlsx?x=1")] * 4
     outside = exported({"absent": True})
     assert outside["toasts"] == said and outside["executed"] == []
     # a link that was refused says why, and never that a file is on its way
@@ -717,7 +717,7 @@ def test_an_excel_file_always_ends_in_a_flash_with_its_link_and_its_button_is_bu
                                            "POST /api/desk/export-link": [{"body": {"url": "/api/desk/export.xlsx?x=1"}}]})
     assert got["executed"] == [{"what": "openLinkInTab", "args": {"url": "https://desk.test/api/desk/export.xlsx?x=1"}}]
     assert got["toasts"] == ["קובץ האקסל מוכן: 3 תקבולים. לא נפתח?"]
-    assert got["acts"][-1] == {"said": "קובץ האקסל מוכן: 3 תקבולים. לא נפתח?", "label": "פתיחת הקובץ",
+    assert got["acts"][-1] == {"said": "קובץ האקסל מוכן: 3 תקבולים. לא נפתח?", "label": "הורדת הקובץ",
                                "href": "https://desk.test/api/desk/export.xlsx?x=1"}
     # the link asked and not answered yet: the button says so, and is not pressed twice (the companies' list: the
     # students' in monday is the file with the ID number, whose own busy word is held in test_desk_export_ids_page)

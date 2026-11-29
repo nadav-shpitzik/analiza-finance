@@ -345,7 +345,7 @@ def b2b_workbook(rows: list[dict], about: dict[str, Any], sheets: list | None = 
     unknown = sum(1 for r in rows if r["state"] == "partial" and r["balance"] is None)
     which = ("חיוב אחד", "בלעדיו") if unknown == 1 else ("%d חיובים" % unknown, "בלעדיהם")
     return _workbook("חיובים", B2B_COLUMNS, rows, about, "חיובי לקוחות עסקיים מתוך \"פיננסים\"",
-                     ([("שימו לב", "%s ב\"%s\" בלי סכום ששולם (כולל מע\"מ), ולכן בלי יתרה לגבייה: בקובץ, הסה\"כ של סכום "
+                     ([("לתשומת לב", "%s ב\"%s\" בלי סכום ששולם (כולל מע\"מ), ולכן בלי יתרה לגבייה: בקובץ, הסה\"כ של סכום "
                                    "ששולם (כולל מע\"מ) ושל יתרה לגבייה (כולל מע\"מ) הוא %s, ובמסך אין לשתי העמודות סה\"כ"
                         % (which[0], B2B_STATES["partial"]["label"], which[1]))] if unknown else []) +
                      [("הסכומים", "סכום לחיוב (ללא מע\"מ), כמו בלוח B2B Charge; סכום ששולם (כולל מע\"מ) ויתרה "
@@ -411,12 +411,12 @@ def book(title: str, columns: list, rows: list[dict], about: dict[str, Any], wha
                 sums[c] += row[c]
     lines = []
     if not about.get("complete", True):
-        lines.append(("שימו לב", "הנתונים ממאנדיי חלקיים. אין להסתמך על הסכומים בקובץ. יש לרענן את \"פיננסים\" ולהפיק קובץ חדש."))
+        lines.append(("לתשומת לב", "הנתונים ממאנדיי חלקיים. אין להסתמך על הסכומים בקובץ. יש לרענן את \"פיננסים\" ולהפיק קובץ חדש."))
     if about.get("screen_taken_at"):   # set only when the page showed another reading
-        lines.append(("שימו לב", "הקובץ נבנה מקריאה של %s, והמסך הציג קריאה של %s: ייתכן שהשורות שונות מהמסך."
+        lines.append(("לתשומת לב", "הקובץ נבנה מקריאה של %s, והמסך הציג קריאה של %s: ייתכן שהשורות שונות מהמסך."
                       % (about.get("taken_at"), about.get("screen_taken_at"))))
     if about.get("books_other"):   # D3: set only when the page showed another part of the books
-        lines.append(("שימו לב", BOOKS_OTHER_SAID))
+        lines.append(("לתשומת לב", BOOKS_OTHER_SAID))
     lines += [
         ("הקובץ", what),
         *(head_lines or []),

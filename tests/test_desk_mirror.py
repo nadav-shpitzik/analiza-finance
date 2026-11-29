@@ -337,7 +337,7 @@ def test_an_excel_link_that_lands_on_a_cold_instance_is_built_from_the_stored_re
     assert f.status_code == 200
     assert [q for q, _v in stored.w.queries[before:] if "subscribers" not in q] == []
     wb = openpyxl.load_workbook(io.BytesIO(f.content))
-    assert [r[1].value for r in wb["פרטים"].iter_rows() if r[0].value == "שימו לב"] == []
+    assert [r[1].value for r in wb["פרטים"].iter_rows() if r[0].value == "לתשומת לב"] == []
     assert main.app.state.desk.reading.seeded is True
 
 

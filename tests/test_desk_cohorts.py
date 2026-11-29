@@ -586,7 +586,7 @@ def test_a_payment_the_view_loses_is_said_by_the_check_and_the_line_never_export
     url = desk.client.post("/api/desk/export-link", headers=_auth(), json={"tab": "b2c_cohorts"}).json()["url"]
     info = {row[0].value: row[1].value for row in openpyxl.load_workbook(
         io.BytesIO(desk.client.get(url).content))["פרטים"].iter_rows()}
-    assert "חלקיים" in info["שימו לב"]
+    assert "חלקיים" in info["לתשומת לב"]
 
 
 def test_the_cohorts_come_money_that_should_have_come_in_first_and_the_students_by_part():
@@ -980,7 +980,7 @@ def test_the_cohorts_file_is_the_view_as_filtered_its_students_sum_to_their_coho
     unpriced = wb["בלי מחיר"]
     assert [unpriced.cell(row=2, column=c).value for c in (1, 5)] == ["A703", "אין מחיר"]
     info = {row[0].value: row[1].value for row in wb["פרטים"].iter_rows()}
-    assert info["רשימה"] == ch.VIEW_WORD and info["שורות"] == 2 and "שימו לב" not in info
+    assert info["רשימה"] == ch.VIEW_WORD and info["שורות"] == 2 and "לתשומת לב" not in info
     assert "039482716" not in json.dumps([[c.value for c in row] for s in wb for row in s.iter_rows()], default=str)
     # a search: the cohorts the page shows for it, and the file's name says it
     f = desk.client.get(link(q="כהן").json()["url"])
@@ -1007,7 +1007,7 @@ def test_a_cohorts_line_that_does_not_tie_is_never_exported_as_complete(desk, mo
     url = desk.client.post("/api/desk/export-link", headers=_auth(), json={"tab": "b2c_cohorts"}).json()["url"]
     info = {row[0].value: row[1].value for row in openpyxl.load_workbook(
         io.BytesIO(desk.client.get(url).content))["פרטים"].iter_rows()}
-    assert "חלקיים" in info["שימו לב"]
+    assert "חלקיים" in info["לתשומת לב"]
 
 
 def test_a_cohorts_module_that_breaks_is_its_parts_alone_and_both_tabs_stand(desk, monkeypatch, caplog):  # noqa: F811
@@ -1035,7 +1035,7 @@ def test_a_cohorts_module_that_breaks_is_its_parts_alone_and_both_tabs_stand(des
     url = desk.client.post("/api/desk/export-link", headers=_auth(), json={"tab": "b2c_cohorts"}).json()["url"]
     info = {row[0].value: row[1].value for row in openpyxl.load_workbook(
         io.BytesIO(desk.client.get(url).content))["פרטים"].iter_rows()}
-    assert "חלקיים" in info["שימו לב"]
+    assert "חלקיים" in info["לתשומת לב"]
 
 
 # ---- the voucher track: only its cohorts, and every one of them, paid for or not ---------------------------------------
