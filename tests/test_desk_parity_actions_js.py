@@ -456,7 +456,7 @@ def test_the_desk_shows_even_when_monday_never_answers_whether_it_may_write():
     not answering, kept the whole desk on its loading screen."""
     out = run([{"show": {"tab": "b2c", "sc": {"state": "", "open": {}}}}], body_of([refund_row()]), {"1": sc_item("1")},
               context="never")
-    assert "<h1>כספים</h1>" in out["steps"][0]["html"] and out["steps"][0]["can"]["state"] == "unknown"
+    assert "<h1>פיננסים</h1>" in out["steps"][0]["html"] and out["steps"][0]["can"]["state"] == "unknown"
 
 
 def test_a_plan_shown_before_the_row_changed_in_monday_is_planned_again_and_never_written_over_unseen():

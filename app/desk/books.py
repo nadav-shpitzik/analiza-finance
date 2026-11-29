@@ -564,8 +564,10 @@ def receipt_laid(found: dict) -> dict:
                 "title": RECEIPT_HOW_SAID["not_yet"].format(number=found["number"])}
     if found:
         # Nadav 27.11: issuing does not send it, so the title says what is left (a green chip is not a receipt sent)
+        # QA 29.11 (5): and its own field, so the details say it whole beside the number (a hover is not read by all)
         return {"issued": True, "number": found["number"], "how": found["how"], "text": RECEIPT_ISSUED_SAID,
-                "title": RECEIPT_HOW_SAID[found["how"]].format(number=found["number"]) + ". " + RECEIPT_ISSUED_TODO}
+                "title": RECEIPT_HOW_SAID[found["how"]].format(number=found["number"]) + ". " + RECEIPT_ISSUED_TODO,
+                "todo": RECEIPT_ISSUED_TODO}
     return {"issued": False, "text": RECEIPT_UNSEEN_SAID, "title": RECEIPT_UNSEEN_WHY}
 
 

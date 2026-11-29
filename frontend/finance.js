@@ -622,11 +622,13 @@
     return b ? "<span class=\"fin-chip fin-rcpt" + (b.issued ? " fin-rcpt-issued" : "") + "\" title=\"" + esc(b.title || "") +
       "\">" + esc(b.text) + "</span>" : "";
   }
-  /* the details' line: the words with the number, its title the same */
+  /* the details' line: the words with the number, its title the same; QA 29.11 (5): an issued receipt says there, whole,
+     what is left - to send it and mark it (its `todo`, the server's words) - since a hover is not seen by all */
   function receiptSaid(r) {
     var b = receiptBooks(r);
     return b ? "<span class=\"fin-rcpt-said" + (b.issued ? " fin-rcpt-issued" : "") + "\" title=\"" + esc(b.title || "") + "\">" +
-      esc(b.text) + (b.number ? ": " + ltr(b.number) : "") + "</span>" : "";
+      esc(b.text) + (b.number ? ": " + ltr(b.number) : "") + "</span>" +
+      (b.issued && b.todo ? " <span class=\"fin-rcpt-todo\">" + esc(b.todo) + "</span>" : "") : "";
   }
   /* the queue's line under its sentence: of its rows, how many the books already hold a receipt of and how many none was
      identified of - every number the server's (GET /api/desk/totals `receipts`, counted once, app/desk/books.py
@@ -1412,7 +1414,7 @@
   var IDS_WORDS = { monday: "מספרי ת.ז לא נקראו ממאנדיי", file: "הקובץ לא נבנה בדפדפן",
     table: "רשימת התקבולים שהתקבלה אינה תקינה לייצוא", busy: "יותר מדי בקשות. אפשר לנסות שוב בעוד דקה",
     outside: "מספרי ת.ז נקראים ממאנדיי בשמך, ולכן רק כשהתצוגה פתוחה מתוך מאנדיי" };
-  var IDS_TITLE = "הקובץ כולל ת.ז. מספרי ת.ז נטענים ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת של שולחן הכספים";
+  var IDS_TITLE = "הקובץ כולל ת.ז. מספרי ת.ז נטענים ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת";
   var IDS_OUTSIDE_TITLE = "מחוץ למאנדיי הקובץ יוצא בלי ת.ז: מספרי ת.ז נקראים ממאנדיי בשמך, רק כשהתצוגה פתוחה מתוך מאנדיי";
   function idsWhy(e, code) {
     if (e && e.error) { return code === "rate_limited" ? IDS_WORDS.busy : errorText(e).replace(/\.$/, ""); }
@@ -3510,7 +3512,7 @@
      app/account_writer.py `clean` at da671b2: shapeOk's rules, the terms never cleared) and shows before and after;
      "שמירה" reads them again right before the write, writes only when monday still holds what was shown, through
      mondayWrite (the four columns are on the allowlist), and checks monday's answer. The old app's Update on the company
-     ("עדכון פרטי חיוב מתוך שולחן הכספים", before and after) is written only when monday's context says the app holds
+     ("עדכון פרטי חיוב מתוך "פיננסים"", before and after) is written only when monday's context says the app holds
      updates:write for this person (CAN_UPDATE); otherwise it is not tried, and the confirmation says the activity log keeps
      the before and the after. One refresh of the reading after a write, as after one action: the terms move due dates.
      The ח.פ read or written stays in this page's memory (VATS, BILL) and goes to monday only - never to the server, a
@@ -3662,7 +3664,7 @@
      HTML: every value escaped, and stripped of the marks the rules refuse */
   function billUpdateBody(plan) {
     var clean = function (t) { return esc(quotedOrEmpty(String(t || "").replace(CONTROL_ALL, ""))); };
-    return ["עדכון פרטי חיוב מתוך שולחן הכספים, בשם מי שכתב את העדכון הזה" + (USER_ID ? " (משתמש " + USER_ID + ")" : "") + "."]
+    return ["עדכון פרטי חיוב מתוך \"" + DESK_NAME + "\", בשם מי שכתב את העדכון הזה" + (USER_ID ? " (משתמש " + USER_ID + ")" : "") + "."]
       .concat(Object.keys(plan.fields).map(function (k) {
         var x = plan.fields[k];
         return esc(x.title) + ": היה " + clean(x.now) + ", נכתב " + clean(x.to) + ".";
@@ -4057,6 +4059,9 @@
   /* QA 26.11 (H): what changed with the move, in four lines, for its first weeks - the legend is about 17,000 characters,
      and this is the short way in. Closed, it stays closed in this browser (localStorage, best effort: where the browser
      keeps nothing, it stays closed for the visit); from WHATS_NEW_UNTIL on it is not shown at all */
+  /* QA 29.11 (2): the desk's own name, as the monday views on both charge boards are named since the switch (Nadav: "it is
+     not only a summary") - its title, never a money word of the legend */
+  var DESK_NAME = "פיננסים";
   var WHATS_NEW_KEY = "fin-whats-new-2026-11", WHATS_NEW_UNTIL = "2026-12-24";
   var WHATS_NEW = [
     "סימון אדום \"חשבשבת: ...\" ליד תקבול מציין פער בין מאנדיי לחשבשבת. הפירוט מופיע בהצבעה על הסימון ובפרטי התקבול.",
@@ -4082,7 +4087,7 @@
       WHATS_NEW.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></section>";
   }
   function paint() {
-    root.innerHTML = "<div class=\"fin-wrap\"><div class=\"fin-top\"><h1>כספים</h1><span class=\"fin-asof\">נכון ל-" + esc(asOf()) +
+    root.innerHTML = "<div class=\"fin-wrap\"><div class=\"fin-top\"><h1>" + DESK_NAME + "</h1><span class=\"fin-asof\">נכון ל-" + esc(asOf()) +
       (BODY && BODY.refreshing ? " <span class=\"fin-refreshing\">" + REFRESHING + "</span>"
         : REFRESH_FAILED ? " <span class=\"fin-refresh-failed\" role=\"status\">" + esc(REFRESH_FAILED) + "</span>" : "") + "</span>" +
       "<span class=\"fin-spacer\"></span><span class=\"fin-searchbox\">" + SEARCH_ICON +
@@ -4093,7 +4098,7 @@
       nagBox() + "</div>";
   }
   function message(text) {
-    root.innerHTML = "<div class=\"fin-wrap\"><div class=\"fin-top\"><h1>כספים</h1></div><div class=\"fin-panel fin-empty\"><p class=\"fin-msg\">" + esc(text) + "</p>" +
+    root.innerHTML = "<div class=\"fin-wrap\"><div class=\"fin-top\"><h1>" + DESK_NAME + "</h1></div><div class=\"fin-panel fin-empty\"><p class=\"fin-msg\">" + esc(text) + "</p>" +
       "<button class=\"fin-btn\" type=\"button\" data-retry=\"1\">ניסיון חוזר</button></div></div>";
   }
   /* D2: an answer with no view - the server has not read the boards yet (its first open, or an instance that has not
@@ -4101,17 +4106,17 @@
      WERE read but whose view could not be built (`view_error`, app/desk/routes.py _view_of: a crash in the build) is
      another thing: a refresh reads the boards again and crashes the same way, so it is said as the server's fault, with
      no refresh offered as its fix (the adversarial review of 62fd993) */
-  var VIEW_ERROR = "הנתונים נטענו ממאנדיי, אך תצוגת הכספים לא נוצרה. יש לפנות לנדב לבדיקת התקלה בשרת.";
-  var VIEW_ERROR_KEPT = "נתונים חדשים נטענו ממאנדיי, אך תצוגת הכספים לא נוצרה מהם, ולכן מוצגים הנתונים הקודמים. " +
+  var VIEW_ERROR = "הנתונים נטענו ממאנדיי, אך התצוגה לא נוצרה. יש לפנות לנדב לבדיקת התקלה בשרת.";
+  var VIEW_ERROR_KEPT = "נתונים חדשים נטענו ממאנדיי, אך התצוגה לא נוצרה מהם, ולכן מוצגים הנתונים הקודמים. " +
     "יש לפנות לנדב לבדיקת התקלה בשרת.";
   function noReading() {
     if (BODY && BODY.view_error) {
-      root.innerHTML = "<div class=\"fin-wrap\"><div class=\"fin-top\"><h1>כספים</h1></div><div class=\"fin-panel fin-empty\">" +
+      root.innerHTML = "<div class=\"fin-wrap\"><div class=\"fin-top\"><h1>" + DESK_NAME + "</h1></div><div class=\"fin-panel fin-empty\">" +
         "<p class=\"fin-msg\">" + esc(VIEW_ERROR) + "</p></div></div>";
       return;
     }
     var failed = BODY && BODY.last_attempt && BODY.last_attempt.ok === false;
-    root.innerHTML = "<div class=\"fin-wrap\"><div class=\"fin-top\"><h1>כספים</h1></div><div class=\"fin-panel fin-empty\"><p class=\"fin-msg\">הנתונים עוד לא נקראו</p>" +
+    root.innerHTML = "<div class=\"fin-wrap\"><div class=\"fin-top\"><h1>" + DESK_NAME + "</h1></div><div class=\"fin-panel fin-empty\"><p class=\"fin-msg\">הנתונים עוד לא נקראו</p>" +
       (failed ? "<p class=\"fin-msg\">עדכון הנתונים האחרון נכשל.</p>" : "") +
       "<button class=\"fin-btn\" type=\"button\" data-refresh=\"1\">רענון</button></div></div>";
   }

@@ -316,7 +316,7 @@ def b2c_table(rows: list[dict], about: dict[str, Any], sheets: list | None = Non
 
 def b2c_book(rows: list[dict], about: dict[str, Any], sheets: list | None = None, with_id: bool = False) -> dict:
     """The students' file as data (`book`): its rows, "פרטים" and the books' lists; `with_id` its "ת.ז" column, empty."""
-    return book("תקבולים", b2c_columns(with_id), rows, about, "תקבולי סטודנטים מתוך שולחן הכספים",
+    return book("תקבולים", b2c_columns(with_id), rows, about, "תקבולי סטודנטים מתוך \"פיננסים\"",
                      [("הסכומים", "כפי שהם בלוח Student Charge, כולל מע\"מ"),
                       ("תאריך תקבול", "כפי שהוקלד בלוח; כשלא הוקלד, היום שבו נוצרה השורה במאנדיי, ואז במקור "
                                       "התאריך כתוב \"תאריך יצירה\""),
@@ -344,7 +344,7 @@ def b2b_workbook(rows: list[dict], about: dict[str, Any], sheets: list | None = 
     the books' lists of "לטיפול" (D3, `books_sheet`)."""
     unknown = sum(1 for r in rows if r["state"] == "partial" and r["balance"] is None)
     which = ("חיוב אחד", "בלעדיו") if unknown == 1 else ("%d חיובים" % unknown, "בלעדיהם")
-    return _workbook("חיובים", B2B_COLUMNS, rows, about, "חיובי לקוחות עסקיים מתוך שולחן הכספים",
+    return _workbook("חיובים", B2B_COLUMNS, rows, about, "חיובי לקוחות עסקיים מתוך \"פיננסים\"",
                      ([("שימו לב", "%s ב\"%s\" בלי סכום ששולם (כולל מע\"מ), ולכן בלי יתרה לגבייה: בקובץ, הסה\"כ של סכום "
                                    "ששולם (כולל מע\"מ) ושל יתרה לגבייה (כולל מע\"מ) הוא %s, ובמסך אין לשתי העמודות סה\"כ"
                         % (which[0], B2B_STATES["partial"]["label"], which[1]))] if unknown else []) +
@@ -411,7 +411,7 @@ def book(title: str, columns: list, rows: list[dict], about: dict[str, Any], wha
                 sums[c] += row[c]
     lines = []
     if not about.get("complete", True):
-        lines.append(("שימו לב", "הנתונים ממאנדיי חלקיים. אין להסתמך על הסכומים בקובץ. יש לרענן את שולחן הכספים ולהפיק קובץ חדש."))
+        lines.append(("שימו לב", "הנתונים ממאנדיי חלקיים. אין להסתמך על הסכומים בקובץ. יש לרענן את \"פיננסים\" ולהפיק קובץ חדש."))
     if about.get("screen_taken_at"):   # set only when the page showed another reading
         lines.append(("שימו לב", "הקובץ נבנה מקריאה של %s, והמסך הציג קריאה של %s: ייתכן שהשורות שונות מהמסך."
                       % (about.get("taken_at"), about.get("screen_taken_at"))))
@@ -514,7 +514,7 @@ def download_headers(name: str, ascii_name: str) -> dict[str, str]:
 
 def customers_workbook(rows: list[dict], about: dict[str, Any]) -> bytes:
     """rows: the customers with something to do (view.b2b_customers), oldest arrears first."""
-    return _workbook("לפי לקוח", customer_columns(rows), rows, about, "לפי לקוח: כל חברה עם חיוב פתוח, מתוך שולחן הכספים",
+    return _workbook("לפי לקוח", customer_columns(rows), rows, about, "לפי לקוח: כל חברה עם חיוב פתוח, מתוך \"פיננסים\"",
                      [("הסכומים", "לחיוב החודש, סה\"כ יתרה פתוחה והעמודות שתחת \"לפי מועד פירעון\": סכום לחיוב (ללא "
                                   "מע\"מ), כמו בלוח B2B Charge. "
                                   "יתרה לגבייה בחיובים ששולמו חלקית: כולל מע\"מ (מחושבת לפי 18% מע\"מ), רק מחיובים שסכום "

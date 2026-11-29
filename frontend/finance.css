@@ -504,4 +504,6 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
    identified and the paid colour when it was issued; in the details' line, its words with the number (Nadav 26.11) */
 #screen-finance .fin-chip.fin-rcpt { color: var(--fin-muted); }
 #screen-finance .fin-chip.fin-rcpt-issued, #screen-finance .fin-rcpt-said.fin-rcpt-issued { color: var(--fin-paid); }
+/* QA 29.11 (5): what is left of an issued receipt, on its own line under the number in the details */
+#screen-finance .fin-rcpt-todo { display: block; margin-top: 2px; }
 #screen-finance .fin-rcpt-line { margin: 4px 0 0; font-size: 13px; }

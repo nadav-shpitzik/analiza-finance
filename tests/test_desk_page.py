@@ -1666,7 +1666,7 @@ def test_with_updates_write_the_old_apps_update_is_written_on_the_company_with_b
     assert "על החברה ייכתב גם עדכון בשמך: מה היה ומה נכתב." in h.unescape(plan["html"])
     assert [s["kind"] for s in got["sent"]][-2:] == ["mutation", "mutation"]             # the columns, then the Update
     assert got["updates"] == [{"i": "7703", "body": (
-        "עדכון פרטי חיוב מתוך שולחן הכספים, בשם מי שכתב את העדכון הזה (משתמש 1).<br>"
+        "עדכון פרטי חיוב מתוך \"פיננסים\", בשם מי שכתב את העדכון הזה (משתמש 1).<br>"
         "ח.פ: היה ריק, נכתב &quot;512345678&quot;.<br>תנאי תשלום: היה ריק, נכתב &quot;שוטף+30&quot;.<br>"
         "הכתיבה נעשתה מהדפדפן בשם מי שכתב, ויומן הפעילות של לוח החברות רושם אותה גם הוא.")}]
     assert done["bill"]["outcome"] == "posted"
@@ -1833,14 +1833,14 @@ def test_a_reading_whose_view_could_not_be_built_is_said_as_the_servers_fault_wi
     crashed = answer(None, view_error="crashed", taken_at="2026-11-24T08:00:00+00:00",
                      last_attempt={"taken_at": "2026-11-24T08:00:00+00:00", "ok": True, "error": None})
     first = drive(crashed, [], monday=world())["first"]
-    assert '<p class="fin-msg">הנתונים נטענו ממאנדיי, אך תצוגת הכספים לא נוצרה. יש לפנות לנדב לבדיקת התקלה בשרת.</p>' in first
+    assert '<p class="fin-msg">הנתונים נטענו ממאנדיי, אך התצוגה לא נוצרה. יש לפנות לנדב לבדיקת התקלה בשרת.</p>' in first
     assert "הנתונים עוד לא נקראו" not in first and "data-refresh" not in first and "<button" not in first
     assert "fin-tabs" not in first
     # a view on the screen: a refresh answered with a view that could not be built keeps it, and says why
     got = drive(steps=[{"click": [{"refresh": "1"}], "raw": True}], monday=world(),
                 answers={"GET /api/desk": [{"body": answer()}], "POST /api/desk/refresh": [{"body": crashed}]})
-    assert "fin-tabs" in got["steps"][0]["html"] and "תצוגת הכספים לא נוצרה" not in got["steps"][0]["html"]
-    assert got["toasts"] == ["נתונים חדשים נטענו ממאנדיי, אך תצוגת הכספים לא נוצרה מהם, ולכן מוצגים הנתונים הקודמים. "
+    assert "fin-tabs" in got["steps"][0]["html"] and "התצוגה לא נוצרה" not in got["steps"][0]["html"]
+    assert got["toasts"] == ["נתונים חדשים נטענו ממאנדיי, אך התצוגה לא נוצרה מהם, ולכן מוצגים הנתונים הקודמים. "
                              "יש לפנות לנדב לבדיקת התקלה בשרת."]
     # and an answer with no reading at all is still "not read yet", with its refresh
     assert "הנתונים עוד לא נקראו" in drive(answer(None), [], monday=world())["first"]
@@ -2094,7 +2094,7 @@ def test_without_a_context_the_desk_gets_no_monday_and_without_a_token_the_view_
     assert got["mounted"] == [] and got["shown"] == ["screen-blocked"]
     assert got["blocked"] == "יש לפתוח את התצוגה מתוך מאנדיי כדי להזדהות."
     got = glue(noDesk=True, context={"boardId": 1})
-    assert got["blocked"] == "תצוגת הכספים לא נטענה. אפשר לרענן את הדף."
+    assert got["blocked"] == "התצוגה לא נטענה. אפשר לרענן את הדף."
 
 
 def test_the_glue_asks_a_fresh_token_once_on_token_expired_and_carries_a_429_and_keepalive():
@@ -2197,6 +2197,18 @@ def test_a_pending_receipt_says_what_the_books_hold_of_it_under_its_state_and_in
     # nothing laid (the books not compared with this reading): nothing said, and no empty chips' box
     queue, _opened = _queue(None, None)
     assert "fin-rcpt" not in queue and "fin-books-chips" not in queue
+
+
+def test_an_issued_receipts_details_say_whole_what_is_left_to_do():
+    """QA 29.11 (5): the hover of the green chip says that issuing does not send it, but a hover is not read by all; the
+    details' line says it beside the number, in the server's words (`todo`). Not on a receipt none was identified of."""
+    todo = 'ההפקה בחשבשבת לא שולחת אותה: יש לשלוח אותה ולסמן "יצאה" בשליחת קבלה.'
+    _queue_, opened = _queue(dict(ISSUED, todo=todo), None)
+    detail = detail_of(opened, "3102")
+    assert ('הופקה בחשבשבת: <bdi dir="ltr">62601</bdi></span> <span class="fin-rcpt-todo">'
+            + todo.replace('"', "&quot;") + "</span>") in detail
+    _queue_, opened = _queue(dict(UNSEEN, todo=todo), None)
+    assert "fin-rcpt-todo" not in detail_of(opened, "3102")
 
 
 def test_the_queues_line_says_the_servers_split_in_words():

@@ -89,7 +89,8 @@ def test_merge_lays_it_on_the_queue_from_a_current_part_of_this_reading():
     rows = {r["id"]: r for r in db.merge(view, current(part, view))["b2c"]["rows"]}
     assert rows["1"]["receipt_books"] == {
         "issued": True, "number": "62701", "how": "cited", "text": "הופקה בחשבשבת",
-        "title": "חשבונית מס/קבלה 62701 תקפה בחשבשבת, המספר שבאסמכתת חשבונית, באותו שם ובאותו סכום. " + fd.RECEIPT_ISSUED_TODO}
+        "title": "חשבונית מס/קבלה 62701 תקפה בחשבשבת, המספר שבאסמכתת חשבונית, באותו שם ובאותו סכום. " + fd.RECEIPT_ISSUED_TODO,
+        "todo": fd.RECEIPT_ISSUED_TODO}
     assert rows["2"]["receipt_books"]["how"] == "found"
     assert rows["2"]["receipt_books"]["title"].startswith("חשבונית מס/קבלה 62702 תקפה בחשבשבת, אחת בלבד בשם ובסכום")
     assert "30 יום" in rows["2"]["receipt_books"]["title"]

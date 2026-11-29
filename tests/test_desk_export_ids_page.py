@@ -341,7 +341,7 @@ def test_the_button_is_on_the_students_list_only_beside_its_export_and_follows_i
     plain, odd, cohorts, companies = (x["html"] for x in got["steps"])
     # Nadav 29.11: one button, "ייצוא לאקסל", with the ID number - never a second one beside it
     assert re.search(r'<button class="fin-btn" type="button" data-export-ids="1" title="הקובץ כולל ת\.ז\. מספרי ת\.ז נטענים '
-                     r'ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת של שולחן הכספים">ייצוא לאקסל</button>', plain)
+                     r'ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת">ייצוא לאקסל</button>', plain)
     assert 'data-export="b2c"' not in plain and plain.count(">ייצוא לאקסל</button>") == 1 and "עם ת.ז</button>" not in plain
     # a search outside the exportable alphabet: no file of the list, and none with the ID number
     assert re.search(r'data-export-ids="1" disabled title="בחיפוש יש תו מיוחד', odd)
@@ -492,7 +492,7 @@ def test_in_a_browser_the_file_holds_the_screens_rows_with_their_numbers_and_the
     got = json.loads(run_.stdout.strip().splitlines()[-1])
     steps = got["steps"]
     assert got["errors"] == [], got["errors"]
-    assert steps["button"] == {"text": "ייצוא לאקסל", "disabled": False, "title": "הקובץ כולל ת.ז. מספרי ת.ז נטענים ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת של שולחן הכספים"}
+    assert steps["button"] == {"text": "ייצוא לאקסל", "disabled": False, "title": "הקובץ כולל ת.ז. מספרי ת.ז נטענים ממאנדיי בדפדפן, בשמך, ואינם נשלחים לשרת"}
     # the file: the screen's rows in the screen's order, each with its number
     wb = openpyxl.load_workbook(file)
     ws = wb["תקבולים"]

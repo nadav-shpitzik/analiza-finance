@@ -130,7 +130,7 @@
         blocked("יש לפתוח את התצוגה מתוך מאנדיי כדי להזדהות.");
         return null;
       }
-      if (!window.FinanceDesk) { blocked("תצוגת הכספים לא נטענה. אפשר לרענן את הדף."); return null; }
+      if (!window.FinanceDesk) { blocked("התצוגה לא נטענה. אפשר לרענן את הדף."); return null; }
       var board = boardOf(c);
       return window.FinanceDesk.mount(byId("fin-root"), {
         api: api,

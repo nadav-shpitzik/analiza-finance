@@ -295,7 +295,7 @@ def test_the_desk_in_a_browser_reads_what_the_server_never_sends_only_when_shown
     assert got["errors"] == []
 
     # the view's board is Student Charge: the students tab, the desk's own screen, and nothing read from monday yet
-    assert steps["opened"] == {"tab": "סטודנטים", "title": "כספים - אנליזה", "monday": 0, "shown": ["screen-finance"]}
+    assert steps["opened"] == {"tab": "סטודנטים", "title": "פיננסים - אנליזה", "monday": 0, "shown": ["screen-finance"]}
     # "החזר לביצוע" lists no bank account (D2), and choosing the list reads nothing
     assert "פרטי חשבון" not in steps["list"]["heads"] and steps["list"]["monday"] == 0
     # its details open: the bank account and the ID number, each read once, as the person, at the pinned version
