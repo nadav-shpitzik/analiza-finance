@@ -394,6 +394,7 @@ def test_in_a_browser_the_confirmation_stays_below_a_stuck_header_and_where_it_w
     const hit = document.elementFromPoint(first.left + first.width / 2, first.top + first.height / 2);
     const press = document.querySelector('.fin-dx-warn [data-nag="books_ref_invalid:8"]'), line = press && press.closest("li,p").getBoundingClientRect();
     return { top: p.top, bottom: p.bottom, h: p.height, page: p.top + window.scrollY, y: window.scrollY,
+      shown: getComputedStyle(box).visibility !== "hidden",
       head: heads.length ? heads[0].bottom : null, inView: p.top >= 0 && p.bottom <= window.innerHeight,
       firstSeen: !!hit && box.contains(hit), line: line ? [line.top + window.scrollY, line.bottom + window.scrollY] : null };
   });
@@ -419,10 +420,13 @@ def test_in_a_browser_the_confirmation_stays_below_a_stuck_header_and_where_it_w
   await page.waitForSelector(mark, { state: "detached" });
   await page.waitForTimeout(150);
   out.steps[at].gone = await look();
-  /* the page scrolls on, its spot now above the view */
+  /* the page scrolls on, its spot now above the view: the box leaves with it (QA 29.11, 3), and comes back with it */
   await page.evaluate(() => window.scrollBy(0, 400));
   await page.waitForTimeout(250);
   out.steps[at].scrolled = await look();
+  await page.evaluate(() => window.scrollBy(0, -400));
+  await page.waitForTimeout(250);
+  out.steps[at].back = await look();
 """, base, fake_sdk({}), sizes=((1280, 748), (1400, 748)))
     assert got["errors"] == [], got["errors"]
     for size, steps in got["steps"].items():
@@ -436,8 +440,11 @@ def test_in_a_browser_the_confirmation_stays_below_a_stuck_header_and_where_it_w
         assert gone["line"] is None and gone["y"] == top["y"], (size, top, gone)
         assert min(abs(gone["page"] - b) for b in beside) <= 1, (size, top, gone)
         assert gone["inView"] and gone["firstSeen"], (size, gone)
-        assert scrolled["head"] is None or scrolled["top"] >= scrolled["head"], (size, scrolled)
-        assert scrolled["inView"] and scrolled["firstSeen"], (size, scrolled)
+        # QA 29.11 (3): kept at the view's edge, it floated over other rows as if theirs - now it leaves with its spot,
+        # hidden (nothing it holds is lost), and is back beside it when the page scrolls back
+        assert not scrolled["shown"] and not scrolled["firstSeen"], (size, scrolled)
+        back = steps["back"]
+        assert back["shown"] and back["inView"] and back["firstSeen"] and abs(back["page"] - gone["page"]) <= 1, (size, back)
 
 
 def test_each_press_says_on_hover_what_it_does_in_the_confirmations_own_words():

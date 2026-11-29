@@ -4026,12 +4026,18 @@
       POP_AT = { owner: owner, v: onPage(a), h: onPage(x) };
     } else if (POP_AT && POP_AT.owner === owner) {
       a = inView(POP_AT.v); x = inView(POP_AT.h);
-    } else { pop.style.top = edge + "px"; pop.style.left = Math.round((vw - w) / 2) + "px"; return; }
+    } else { pop.style.visibility = ""; pop.style.top = edge + "px"; pop.style.left = Math.round((vw - w) / 2) + "px"; return; }
+    /* QA 29.11 (3): what it floats beside has left the view - scrolled under the header stuck at the top, above it, or
+       below the view - so the box leaves with it: hidden, what it holds kept (a typed amount, a batch's report), and back
+       beside it when the page scrolls back. Kept at the view's edge, it floated over other rows as if theirs */
+    var away = a.bottom <= edge || a.top >= vh;
+    pop.style.visibility = away ? "hidden" : "";
+    if (away) { return; }
     var above = a.top - POP_GAP - edge, below = vh - POP_EDGE - a.bottom - POP_GAP;
     var up = h <= above || (h > below && above >= below);
     if (h > (up ? above : below)) { h = Math.max(up ? above : below, 60); pop.style.maxHeight = h + "px"; }
-    /* never cut off at the view's edge, nor under a header stuck at its top: what it floats beside may have been scrolled
-       out of the view, or under that header */
+    /* never cut off at the view's edge, nor under a header stuck at its top: what it floats beside may sit partly under
+       that header or at the view's edge */
     var top = Math.min(Math.max(up ? a.top - POP_GAP - h : a.bottom + POP_GAP, edge), Math.max(edge, vh - POP_EDGE - h));
     pop.style.top = Math.round(top) + "px";
     pop.style.left = Math.round(Math.min(Math.max(POP_EDGE, x.left + x.width / 2 - w / 2), vw - w - POP_EDGE)) + "px";
