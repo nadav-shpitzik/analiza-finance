@@ -101,7 +101,11 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   transactions, where the balance cannot see it (October 2026 came back whole at 902 rows, 26.11: no fixed cap is under
   902); every row readable and inside its cut (`unreadable`, `outside`, `columns`; a month of October's size is read in
   parts now, so the first run tries the narrower sort-code cut, and a vendor that ignores it refuses the month); the month
-  balanced (`unbalanced`: a row lost inside a transaction); an empty answer for a month held with rows is `emptied`, never
+  balanced (`unbalanced`: a row lost inside a transaction; a month refused so says why in counts and closed words,
+  `balance`: how far it is off as a `GAP_WORDS` word, its transactions by "מספר תנועה" that do not balance and how many
+  of them are one-sided, rows finer than an agora, counter-accounts ("חשבון נגדי") that are no row's account, and in the
+  dry listing `elsewhere`; never an amount, a key or a number: the first live dry listing, 29.11, refused August to
+  October so); an empty answer for a month held with rows is `emptied`, never
   trusted. Routes behind the sync key: `POST /api/books/ledger/run` (`{"months": [...], "dry": false}`, 1 to 12, default the
   previous and the current month in Israel time; boxed like a tick, always 200, counts and closed `reasons` only;
   `"dry": true` is the dry listing the salary codes are chosen from: per code its name and its distinct accounts in those

@@ -64,7 +64,16 @@ A month is replaced only when it was read whole:
    column the totals read (`columns`).
 3. the month balances: its debits equal its credits (`unbalanced`). Every transaction balances and the date cut takes
    whole transactions, so this catches a row lost or misread inside a transaction; it is no guard against a cut between
-   two whole transactions (rule 1 is).
+   two whole transactions (rule 1 is). A month refused so says why, in counts and closed words (`balance`,
+   `_Month.balance_facts`; the first dry listing on the live books, 29.11, refused August to October so and said
+   nothing more): how far the month is from balancing (GAP_WORDS: under an agora is a float's tail, under a shekel a
+   rounding, more is a line the answer does not carry); how many of its transactions ("מספר תנועה") do not balance on
+   their own, and how far, and how many of those have rows on one side only; how many rows carry an amount finer than an
+   agora; and how many counter-accounts ("חשבון נגדי") are no row's account in the month, which a transaction's line
+   can only be when the report leaves that account out (an inactive card, a card no sort code covers), and how many of
+   them the map could not keep (a person's card). The dry listing adds how many of the unbalanced transactions appear
+   in another month it read (`elsewhere`: the date cut took part of one). Never an amount, a key or a transaction's
+   number: the two columns are read for these counts only, in memory.
 4. an answer of no rows ("data not found") for a month the store holds rows of is doubted, not trusted (`emptied`).
 
 **The dry listing** (`listing`) reads the same months the same way and stores nothing: per sort code its name and its
@@ -98,6 +107,10 @@ KEY_CAPTION = "מפתח חשבון"
 SORT_NAME_CAPTION = "שם קוד מיון"
 BATCH_CAPTION = "מספר מנה"
 NEEDED = (DATE_CAPTION, KEY_CAPTION, SORT_CAPTION, DEBIT_CAPTION, CREDIT_CAPTION, BATCH_CAPTION)
+# Read only to say why a month does not balance (`_Month.balance_facts`), in memory: never kept, logged or said.
+TRANS_CAPTION = "מספר תנועה"
+COUNTER_CAPTION = "חשבון נגדי"
+OPTIONAL = (SORT_NAME_CAPTION, TRANS_CAPTION, COUNTER_CAPTION)
 TRANSFER_BATCH = 9998
 MIN_ACCOUNTS = 3  # a line, or a side of one, filled by fewer accounts never stands alone (the owner, 26.11)
 REST_SHARE = Decimal("0.1")  # a side's total one or two accounts hold to within this share of it is theirs: thin (b)
@@ -105,6 +118,11 @@ MERGED_CODE = -1  # the merged line's sort code: never a real one (a row that ca
 MERGED_NAME = "שכר ונלווים וקודים קטנים"
 MERGE_WHY = ("salary", "small", "side", "balance")  # why a line went into the merged line, in the order they are asked
 MERGED_STATES = ("none", "kept", "withheld")  # "withheld": no line of the month is kept
+# How far a month, or one transaction, is from balancing (`gap_of`): under an agora is a float's tail, under a shekel a
+# rounding, more is a line the answer does not carry. A closed word, never the amount.
+GAP_WORDS = ("under_agora", "under_shekel", "shekel_or_more")
+AGORA = Decimal("0.01")
+SHEKEL = Decimal(1)
 KEY_DIGITS_MAX = 5  # a key with more digits is never stored, whatever shape the cleaning gave it
 MAX_KEY = 64
 MAX_NAME = 200
@@ -200,6 +218,18 @@ def money_of(value: Any) -> Optional[Decimal]:
     return None
 
 
+def gap_of(difference: Decimal) -> str:
+    """How far from balancing a difference is, as a closed word (GAP_WORDS), never the amount."""
+    size = abs(difference)
+    return GAP_WORDS[0] if size < AGORA else GAP_WORDS[1] if size < SHEKEL else GAP_WORDS[2]
+
+
+def finer_than_agora(amount: Decimal) -> bool:
+    """Whether an amount carries more than agorot: a float's tail (1935.4700000000003), or a third decimal."""
+    exponent = amount.normalize().as_tuple().exponent
+    return isinstance(exponent, int) and exponent < -2
+
+
 def key_text(value: Any) -> Optional[str]:
     """An account key as text - as it came, or a whole number's digits - or None when there is none."""
     if _empty(value) or isinstance(value, bool):
@@ -293,6 +323,11 @@ class MonthResult:
     keys: dict = field(default_factory=dict)  # storable key -> sort code
     batch: Batch = field(default_factory=Batch)
     computed: bool = False
+    balance: Optional[dict] = None  # why the month does not balance: counts and closed words (`_Month.balance_facts`)
+    # The month's transaction numbers, and those that do not balance, for the dry listing's `elsewhere`: in memory only,
+    # never said (the class's repr says none of them)
+    numbers_seen: frozenset = frozenset()
+    numbers_unbalanced: frozenset = frozenset()
 
     def __repr__(self) -> str:
         return f"MonthResult({self.month}, stored={self.stored}, reason={self.reason}, parts={self.parts})"
@@ -311,8 +346,9 @@ class MonthResult:
         return self
 
     def drop(self) -> None:
-        """Forget what was computed (the totals, names and keys): the answer keeps its counts."""
+        """Forget what was computed (the totals, names, keys and transaction numbers): the answer keeps its counts."""
         self.lines, self.names, self.keys, self.batch = [], {}, {}, Batch(rows=self.batch.rows)
+        self.numbers_seen = self.numbers_unbalanced = frozenset()
 
     def answer(self) -> dict:
         out = {"stored": self.stored, "reason": self.reason, "cut": self.cut, "parts": self.parts, "rows": self.rows,
@@ -329,6 +365,8 @@ class MonthResult:
             out["outside"] = self.outside
         if self.key_conflicts:
             out["key_conflicts"] = self.key_conflicts
+        if self.balance is not None:
+            out["balance"] = self.balance
         return out
 
 
@@ -339,7 +377,7 @@ class _Reader:
     def __init__(self, rows: list, definition: Definition):
         table = _Table(rows, definition)
         self.read: dict = {}
-        for caption in NEEDED + (SORT_NAME_CAPTION,):
+        for caption in NEEDED + OPTIONAL:
             column = table.by_caption.get(caption)
             self.read[caption] = table.reader(column) if column is not None else None
 
@@ -422,6 +460,14 @@ class _Month:
         self.outside = 0
         self._storable: dict = {}  # raw key -> storable key or None: the cleaning runs once a key
         self._names: dict = {}
+        # Why a month does not balance (`balance_facts`), in memory only: never an amount, a key or a number said
+        self.trans: dict = {}  # transaction number -> [debit, credit]
+        self.no_number = 0  # summed rows without a transaction number
+        self.fine_rows = 0  # rows with an amount finer than an agora
+        self.seen: set = set()  # every summed row's account, batch 9998's too
+        self.counters: Counter = Counter()  # counter-account -> rows naming it
+        self.no_counter = 0
+        self.carried = dict.fromkeys((TRANS_CAPTION, COUNTER_CAPTION), False)  # in some part's rows
 
     @staticmethod
     def codes_in(rows: list, reader: _Reader, low: int, high: int) -> list:
@@ -431,6 +477,8 @@ class _Month:
 
     def add(self, rows: list, reader: _Reader, low: int, high: int) -> Optional[str]:
         """Sum one part's rows; a reason (MONTH_REASONS) when the month cannot be stored."""
+        for caption in self.carried:
+            self.carried[caption] = self.carried[caption] or reader.read[caption] is not None
         for row in rows:
             self.rows += 1
             when = reader.get(DATE_CAPTION, row)
@@ -464,6 +512,7 @@ class _Month:
             self._storable[raw] = storable_key(raw)
         kept = self._storable[raw]
         who = identity(raw)
+        self._trace(row, reader, who, debit, credit)
         if kept is None:
             self.masked.add(who)
         else:
@@ -486,8 +535,54 @@ class _Month:
         sums[0] += debit
         sums[1] += credit
 
+    def _trace(self, row: Any, reader: _Reader, who: str, debit: Decimal, credit: Decimal) -> None:
+        """What `balance_facts` counts of a summed row: its account, an amount finer than an agora, its transaction's sums
+        and its counter-account. In memory only."""
+        self.seen.add(who)
+        if finer_than_agora(debit) or finer_than_agora(credit):
+            self.fine_rows += 1
+        number = key_text(reader.get(TRANS_CAPTION, row))
+        if number is None:
+            self.no_number += 1
+        else:
+            sums = self.trans.setdefault(identity(number), [Decimal(0), Decimal(0)])
+            sums[0] += debit
+            sums[1] += credit
+        counter = key_text(reader.get(COUNTER_CAPTION, row))
+        if counter is None:
+            self.no_counter += 1
+        else:
+            self.counters[identity(counter)] += 1
+
     def balanced(self) -> bool:
         return self.debit == self.credit
+
+    def numbers(self) -> tuple:
+        """(the month's transaction numbers, those that do not balance on their own): the dry listing's `elsewhere`."""
+        return frozenset(self.trans), frozenset(number for number, (d, c) in self.trans.items() if d != c)
+
+    def balance_facts(self) -> dict:
+        """Why the month does not balance, in counts and closed words (the module's docstring, rule 3). A count is None when
+        the rows carry no column to count it by. Never an amount, a key or a transaction's number."""
+        facts: dict = {"gap": gap_of(self.debit - self.credit), "fine_rows": self.fine_rows}
+        if self.carried[TRANS_CAPTION]:
+            off = [(d, c) for d, c in self.trans.values() if d != c]
+            gaps = Counter(gap_of(d - c) for d, c in off)
+            facts.update(transactions=len(self.trans), no_number=self.no_number,
+                         unbalanced={word: gaps[word] for word in GAP_WORDS},
+                         one_sided=sum(1 for d, c in off if not d or not c))
+        else:
+            facts.update(transactions=None, no_number=None, unbalanced=None, one_sided=None)
+        if self.carried[COUNTER_CAPTION]:
+            unseen = [who for who in self.counters if who not in self.seen]
+            facts.update(counter_rows=sum(self.counters.values()), no_counter=self.no_counter,
+                         counter_rows_unseen=sum(self.counters[who] for who in unseen),
+                         counter_accounts_unseen=len(unseen),
+                         counter_accounts_unseen_masked=sum(1 for who in unseen if storable_key(who) is None))
+        else:
+            facts.update(counter_rows=None, no_counter=None, counter_rows_unseen=None, counter_accounts_unseen=None,
+                         counter_accounts_unseen_masked=None)
+        return facts
 
     def counts(self, result: MonthResult) -> MonthResult:
         """What the month says whatever the salary list: its rows, its codes, its masked keys, batch 9998's rows."""
@@ -608,7 +703,9 @@ def read_month(call: Call, definition: Definition, month: str, deadline: float,
         if problem:
             return result.refuse(problem, unreadable=dict(acc.unreadable), outside=acc.outside, rows=acc.rows), None
     if not acc.balanced():
-        return result.refuse("unbalanced", rows=acc.rows), None
+        seen, off = acc.numbers()
+        return result.refuse("unbalanced", rows=acc.rows, balance=acc.balance_facts(), numbers_seen=seen,
+                             numbers_unbalanced=off), None
     return result, acc
 
 
@@ -699,22 +796,33 @@ def listing(client, months: list, text: Optional[str], deadline: float, clock: C
         return {**refused, "dry": True}
     state, salary = salary_codes(salary_text)
     seen: dict = {}  # sort code -> [identities, masked identities, Counter of names]
+    numbers: dict = {}  # month -> its transaction numbers; and the unbalanced months' own: `elsewhere`, in memory only
+    unbalanced: dict = {}
     out: dict = {}
     with client.connection():
         for month in months:
             result, acc = read_month(_caller(client, definition), definition, month, deadline, clock)
             if acc is not None:
                 acc.counts(result)
+                numbers[month] = acc.numbers()[0]
                 for code, (_rows, accounts) in acc.lines.items():
                     entry = seen.setdefault(code, [set(), set(), Counter()])
                     entry[0].update(accounts)
                     entry[1].update(who for who in accounts if who in acc.masked)
                     entry[2].update(acc.names.get(code, {}))
+            elif result.balance is not None and result.balance["transactions"] is not None:
+                numbers[month], unbalanced[month] = result.numbers_seen, result.numbers_unbalanced
             del acc
             answer = result.answer()
             out[month] = {"read": result.reason is None, "reason": result.reason, "cut": result.cut, "parts": result.parts,
                           "rows": result.rows, "sort_codes": result.sort_codes,
-                          **{k: answer[k] for k in ("kind", "vendor", "unreadable", "outside") if k in answer}}
+                          **{k: answer[k] for k in ("kind", "vendor", "unreadable", "outside", "balance") if k in answer}}
+            result.drop()
+    for month, off in unbalanced.items():  # a transaction the date cut split shows unbalanced in each month it is in
+        others = set().union(*(held for other, held in numbers.items() if other != month))
+        out[month]["balance"]["elsewhere"] = sum(1 for number in off if number in others)
+    numbers.clear()
+    unbalanced.clear()
     codes = []
     for code in sorted(seen):
         who, masked, names = seen[code]

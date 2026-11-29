@@ -202,12 +202,15 @@ PRIVATE = targets([{k: v for k, v in r.items() if k not in ("קוד מיון", "
 EVERYTHING = targets(ROWS) - {"9998"}  # the transfer batch's number is a constant the answers name ("batch_9998_rows")
 TOTALS = {format(v, "f") for _, lines in MONTHS.values() for line in lines.values() for v in line[:2] if v} | {
     format(OCTOBER_BATCH[1], "f")}
+# Why a month does not balance: the counts a refused month says (`_Month.balance_facts`), and the dry listing's `elsewhere`
+BALANCE_KEYS = ("gap", "fine_rows", "transactions", "no_number", "unbalanced", "one_sided", "counter_rows", "no_counter",
+                "counter_rows_unseen", "counter_accounts_unseen", "counter_accounts_unseen_masked")
 # What an answer may say: closed words, captions, field names, the merged line's name. No fixture value may be a piece of one.
 LEGIT = " ".join(CAPTIONS + list(ledger_totals.RUN_REASONS) + list(ledger_totals.FIELDS) + list(ledger_totals.MERGE_WHY)
                  + list(ledger_totals.MERGED_STATES) + list(ledger_totals.SALARY_STATES) + [MERGED_NAME] + [
     "batch_9998_rows", "batch_9998_debit", "batch_9998_credit", "merged_codes", "merged_by", "masked_keys", "kept_lines",
     "sort_codes", "key_conflicts", "computed_at", "salary_codes_unseen", "accounts", "2026-10", "2026-09", "demo", "skipped",
-    "request_s", "dry", "codes"])
+    "request_s", "dry", "codes"] + list(ledger_totals.GAP_WORDS) + list(BALANCE_KEYS))
 # What the totals route says by design: the codes, their names, the merged line's, and the kept totals.
 SAID = {str(c) for c in NAMES} | set(NAMES.values()) | {MERGED_NAME, str(MERGED_CODE)} | TOTALS
 
@@ -796,6 +799,119 @@ def test_a_month_the_dry_listing_cannot_read_whole_is_said_and_lists_nothing(pg)
     assert out["months"]["2026-10"]["read"] is False and out["months"]["2026-10"]["reason"] == "unbalanced"
     assert [c["sort_code"] for c in out["codes"]] == [300, 942, 951]  # September's only
     assert dry(Books(), ["2026-10"], text=None)["reasons"] == ["not_set"]
+
+
+# ---- why a month does not balance (the first dry listing on the live books, 29.11: August to October all refused) -------
+
+
+def gaps(under_agora=0, under_shekel=0, shekel_or_more=0) -> dict:
+    return {"under_agora": under_agora, "under_shekel": under_shekel, "shekel_or_more": shekel_or_more}
+
+
+def why(gap, unbalanced, one_sided=0, transactions=15, counter_rows=42, unseen_rows=0, unseen=0, masked=0, fine=0,
+        elsewhere=0) -> dict:
+    return {"gap": gap, "fine_rows": fine, "transactions": transactions, "no_number": 0, "unbalanced": unbalanced,
+            "one_sided": one_sided, "counter_rows": counter_rows, "no_counter": 0, "counter_rows_unseen": unseen_rows,
+            "counter_accounts_unseen": unseen, "counter_accounts_unseen_masked": masked, "elsewhere": elsewhere}
+
+
+def changed(number, key, **cells) -> list:
+    """The fixture with one row's cells changed: the row of `key` in transaction `number`."""
+    out = []
+    for r in ROWS:
+        if r["מספר תנועה"] == number and r["מפתח חשבון"] == key:
+            r = {**r, **cells}
+        out.append(r)
+    return out
+
+
+TAIL = Decimal(repr(1935.47 + 2 ** -42))  # 1935.4700000000003: what a float the vendor computed would send
+
+
+def said_nothing_of_a_row(out: dict) -> None:
+    text = dump_answer(out)
+    assert scan(text, PRIVATE - SAID) == [] and [t for t in TOTALS if t in text] == []
+    assert not re.search(r"\d\.\d", text)  # every number it says is a count: no amount, and no gap's size
+
+
+@pytest.mark.parametrize("rows, october", [
+    # the bank's card is left out of the report (an inactive card, a card no sort code covers): seven transactions
+    # lose their bank line and keep one side only, and the bank is the counter-account of seven rows no row's account is
+    ([r for r in ROWS if not (r["תאריך"].startswith("2026-10") and r["מפתח חשבון"] == "60231")],
+     why("shekel_or_more", gaps(shekel_or_more=7), one_sided=7, counter_rows=35, unseen_rows=7, unseen=1)),
+    # a student's card is left out: a person's card, which the map could never keep
+    ([r for r in ROWS if r["מפתח חשבון"] != "123456782"],
+     why("shekel_or_more", gaps(shekel_or_more=1), one_sided=1, counter_rows=41, unseen_rows=2, unseen=1, masked=1)),
+    # a float's tail on one amount: the month is off by less than an agora, and no line is missing
+    (changed(88401, "50120", **{"חובה שקל": TAIL}), why("under_agora", gaps(under_agora=1), fine=1)),
+    # an agora's rounding: off by less than a shekel
+    (changed(88402, "72005", **{"זכות שקל": D("2210.18")}), why("under_shekel", gaps(under_shekel=1))),
+    # VAT's line of one invoice is missing, and VAT is still another row's account: off by more than a shekel, no side
+    # left empty, no counter-account unseen
+    ([r for r in ROWS if not (r["מספר תנועה"] == 88405 and r["מפתח חשבון"] == "70010")],
+     why("shekel_or_more", gaps(shekel_or_more=1), counter_rows=41)),
+])
+def test_a_month_that_does_not_balance_says_why_in_counts_only(rows, october):
+    assert TAIL != D("1935.47") and ledger_totals.finer_than_agora(TAIL)
+    out = dry(Books(rows), ["2026-09", "2026-10"])
+    assert (out["ok"], out["reasons"]) == (False, ["unbalanced"])
+    assert out["months"]["2026-10"] == {"read": False, "reason": "unbalanced", "cut": False, "parts": 1,
+                                        "rows": october["counter_rows"], "sort_codes": None, "balance": october}
+    assert "balance" not in out["months"]["2026-09"]  # a month that balances says nothing of it
+    said_nothing_of_a_row(out)
+
+
+def test_a_transaction_the_date_cut_splits_is_said_in_both_months():
+    """Every transaction balances and the date cut takes whole ones (the module's docstring, rule 3): were a transaction's
+    rows dated in two months, each month would hold half of it, and the listing says so in each."""
+    rows = changed(88301, "71884", **{"תאריך": "2026-10-01T00:00:00", "תאריך ערך": "2026-10-01T00:00:00"})
+    out = dry(Books(rows), ["2026-09", "2026-10"])
+    assert out["reasons"] == ["unbalanced"] and out["codes"] == []
+    september, october = (out["months"][m]["balance"] for m in ("2026-09", "2026-10"))
+    assert september == why("shekel_or_more", gaps(shekel_or_more=1), one_sided=1, transactions=6, counter_rows=11,
+                            elsewhere=1)
+    assert october == why("shekel_or_more", gaps(shekel_or_more=1), one_sided=1, transactions=16, counter_rows=43,
+                          elsewhere=1)
+    # asked alone, a month cannot see the other half: none elsewhere
+    assert dry(Books(rows), ["2026-10"])["months"]["2026-10"]["balance"]["elsewhere"] == 0
+    said_nothing_of_a_row(out)
+
+
+def test_without_the_two_columns_the_counts_they_give_are_none():
+    rows = [{k: v for k, v in r.items() if k not in ("מספר תנועה", "חשבון נגדי")} for r in ROWS
+            if not (r["מספר תנועה"] == 88405 and r["מפתח חשבון"] == "70010")]
+    out = dry(Books(rows), ["2026-10"])
+    balance = out["months"]["2026-10"]["balance"]
+    assert balance == {"gap": "shekel_or_more", "fine_rows": 0, **dict.fromkeys(BALANCE_KEYS[2:])}
+    assert "elsewhere" not in balance  # no transaction number to tell one by
+    said_nothing_of_a_row(out)
+
+
+@needs_pg
+def test_a_run_says_why_a_month_does_not_balance_and_stores_nothing(pg):
+    rows = [r for r in ROWS if not (r["תאריך"].startswith("2026-10") and r["מפתח חשבון"] == "60231")]
+    out = run(Books(rows), pg, ["2026-10"])
+    month = out["months"]["2026-10"]
+    assert (out["ok"], month["reason"], month["stored"]) == (False, "unbalanced", False)
+    expected = why("shekel_or_more", gaps(shekel_or_more=7), one_sided=7, counter_rows=35, unseen_rows=7, unseen=1)
+    del expected["elsewhere"]  # the run reads a month at a time: only the dry listing compares months
+    assert month["balance"] == expected
+    assert counts(pg, *LEDGER_TABLES)["ledger_totals"] == 0
+    said_nothing_of_a_row(out)
+
+
+@pytest.mark.parametrize("difference, word", [
+    (D("0"), "under_agora"), (D("0.0099"), "under_agora"), (D("-0.0099"), "under_agora"), (D("0.01"), "under_shekel"),
+    (D("-0.99"), "under_shekel"), (D("1"), "shekel_or_more"), (D("-31000.29"), "shekel_or_more")])
+def test_a_gap_is_one_closed_word(difference, word):
+    assert ledger_totals.gap_of(difference) == word
+
+
+@pytest.mark.parametrize("amount, finer", [
+    (D("1935.47"), False), (D("1935.470"), False), (D("1935.4"), False), (D("0"), False), (D("-250.25"), False),
+    (D("1E+3"), False), (TAIL, True), (D("12.345"), True), (D("-0.001"), True)])
+def test_an_amount_finer_than_an_agora(amount, finer):
+    assert ledger_totals.finer_than_agora(amount) is finer
 
 
 # ---- a month, replaced -------------------------------------------------------------------------------------------------
