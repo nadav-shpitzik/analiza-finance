@@ -861,7 +861,7 @@ def reading_whole(reading: dict) -> bool:
 HIDDEN = object()   # `alerts_of`: an alert the part holds hidden
 # what a press of "לא פער" and of "החזרה" may be answered (app/desk/routes.py says each with its status)
 DISMISS_ERRORS = ("dismissals_unavailable", "busy", "other_reading", "not_shown", "already_hidden", "evidence_changed")
-UNDO_ERRORS = ("dismissals_unavailable", "busy", "not_shown", "not_live", "not_yours")
+UNDO_ERRORS = ("dismissals_unavailable", "busy", "not_shown", "not_live")
 
 
 def alerts_of(part: dict, read_at: Any) -> dict:
@@ -1232,8 +1232,8 @@ class DeskBooks:
 
     def undo(self, cfg: Any, kind: str, subject: str, dismissal_id: int, read_at: Any, user_id: int) -> dict:
         """A press of "החזרה" in the hidden list: {"ok": True} or {"error": a word of UNDO_ERRORS}. Only a dismissal the
-        part shown now holds hidden (`not_shown`), and only by its own dismisser (`not_yours`, the store's rule: ADR-0190
-        §6's norm, and there is no admin); `not_live` when it ended since. This instance then shows the part by the
+        part shown now holds hidden (`not_shown`), by anyone the routes' gate admits, not only its dismisser (Nadav 29.11);
+        `not_live` when it ended since. This instance then shows the part by the
         dismissals read again at once."""
         if self.make_dismissals is None or not getattr(cfg, "database_url", ""):
             return {"error": "dismissals_unavailable"}

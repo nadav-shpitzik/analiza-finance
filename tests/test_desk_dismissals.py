@@ -5,7 +5,7 @@ computation and hides by them (app/desk/books.py); the routes POST /api/alerts/n
 The table and its store: tests/test_desk_dismissals_store.py.
 
 Each rule with its test: each kind hidden and returned by each of its fields and by nothing else, membership per kind, the
-evidence recomputed on the server (a forged hash refused), an alert the part does not show refused, undo by its dismisser
+evidence recomputed on the server (a forged hash refused), an alert the part does not show refused, undo by any member
 only, one live dismissal per subject through the route. Fixtures are synthetic: the rows and documents of
 tests/test_desk_books_fill.py (every mark and proposal of D3 and D4) and one unclear document."""
 from __future__ import annotations
@@ -543,14 +543,14 @@ def test_a_press_is_against_the_part_shown_now_and_keeps_the_servers_evidence():
     now = b.current()
     assert now["key"] != part["key"] and ("books_amount_differs", "9") not in alerts(now) and store.snapshots == 1
     assert press(key=now["key"]) == {"error": "already_hidden"}
-    # its undo: only by whoever dismissed it, only of one the part holds hidden
-    assert b.undo(CFG, "books_amount_differs", "9", 1, reading["read_at"], 8) == {"error": "not_yours"}
-    assert b.undo(CFG, "books_amount_differs", "9", 2, reading["read_at"], 7) == {"error": "not_shown"}
-    assert b.undo(CFG, "books_ref_invalid", "8", 1, reading["read_at"], 7) == {"error": "not_shown"}
-    assert b.undo(CFG, "books_amount_differs", "9", 1, reading["read_at"], 7) == {"ok": True}
+    # its undo: only of one the part holds hidden, and by any member, not only whoever dismissed it (Nadav 29.11)
+    assert b.undo(CFG, "books_amount_differs", "9", 2, reading["read_at"], 8) == {"error": "not_shown"}
+    assert b.undo(CFG, "books_ref_invalid", "8", 1, reading["read_at"], 8) == {"error": "not_shown"}
+    assert b.undo(CFG, "books_amount_differs", "9", 1, reading["read_at"], 8) == {"ok": True}
+    assert (mem.rows[0]["by"], mem.rows[0]["undone_by"]) == (7, 8)
     back = b.current()
     assert alerts(back)[("books_amount_differs", "9")] == ev and back["hidden"]["b2c"] == []
-    assert mem.rows[0]["undone_by"] == 7 and len(mem.rows) == 1
+    assert mem.rows[0]["undone_by"] == 8 and len(mem.rows) == 1
 
 
 def test_a_proposal_is_pressed_only_where_it_is_laid_and_a_press_that_came_back_replaces_the_old_one():
@@ -697,6 +697,17 @@ def test_a_press_is_a_member_of_each_of_its_alerts_boards(nag, user, kind, statu
         assert [(r["kind"], r["by"]) for r in nag.mem.rows] == [(kind, user)]
 
 
+def test_a_non_member_of_the_alerts_board_may_not_undo_it(nag):
+    """Nadav 29.11 opened the undo to the members, not beyond: a reader who is no member of the alert's board (user 3,
+    B2B Charge's only) is refused before anything is looked up, and the dismissal stays live."""
+    first = nag.get(1)
+    done = nag.post(NAG, body_of(first, "books_ref_fill", "103"), 1).json()
+    undo = {"kind": "books_ref_fill", "subject": "103", "id": done["dismissed"]["id"]}
+    resp = nag.post(UNDO, undo, 3)
+    assert (resp.status_code, resp.json()) == (403, {"error": "not_a_board_member"})
+    assert nag.mem.rows[0]["undone_at"] is None
+
+
 def test_a_board_whose_members_could_not_be_read_is_no_membership_of_it(nag):
     """Fail closed (app/desk/gate.py): a reader on both boards whose Student Charge's members could not be read passes the
     gate by B2B Charge - and may press only B2B Charge's alerts, never one of the students' or an unclear document."""
@@ -760,20 +771,20 @@ def test_a_viewer_may_not_press_nor_undo(nag):
     assert (resp.status_code, resp.json()) == (403, {"error": "view_only"}) and nag.mem.rows[0]["undone_at"] is None
 
 
-def test_undo_is_the_dismissers_own_and_the_alert_comes_back(nag):
+def test_any_member_undoes_it_and_the_alert_comes_back(nag):
+    """Nadav 29.11: a member who did not hide it brings it back (the same gate as a press), and the row says who."""
     first = nag.get(1)
     done = nag.post(NAG, body_of(first, "books_ref_fill", "103"), 2).json()
     undo = {"kind": "books_ref_fill", "subject": "103", "id": done["dismissed"]["id"]}
-    resp = nag.post(UNDO, undo, 1)
-    assert (resp.status_code, resp.json()) == (403, {"error": "not_yours"}) and nag.mem.rows[0]["undone_at"] is None
     for wrong, word in (({"id": 99}, "not_shown"), ({"subject": "101"}, "not_shown")):
-        resp = nag.post(UNDO, dict(undo, **wrong), 2)
+        resp = nag.post(UNDO, dict(undo, **wrong), 1)
         assert (resp.status_code, resp.json()) == (409, {"error": word})
-    resp = nag.post(UNDO, undo, 2)
+    resp = nag.post(UNDO, undo, 1)                                          # user 1 did not hide it; user 2 did
     assert resp.status_code == 200 and resp.json()["undone"] == undo
+    assert (nag.mem.rows[0]["by"], nag.mem.rows[0]["undone_by"]) == (2, 1)
     row = next(r for r in resp.json()["view"]["b2c"]["rows"] if r["id"] == "103")
     assert row["books_fill"] == {"number": "62503", "date": "2026-11-03"} and resp.json()["view"]["b2c"]["books"]["hidden"] == []
-    assert (nag.mem.rows[0]["undone_by"], len(nag.mem.rows)) == (2, 1)       # kept, not deleted
+    assert (nag.mem.rows[0]["undone_by"], len(nag.mem.rows)) == (1, 1)       # kept, not deleted
     resp = nag.post(UNDO, undo, 2)
     assert (resp.status_code, resp.json()) == (409, {"error": "not_shown"})
 

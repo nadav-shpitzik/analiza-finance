@@ -234,7 +234,7 @@
  * R5 (26.11, "לא פער", the spec §6.1 item 4): an alert of the books hidden for everyone while its evidence is the same -
  *      its press beside each mark's sentence in a row's details, on each document of the books' lists, and ("לא להציע")
  *      beside each proposal; a confirmation floating beside it, as a batch's does; what is hidden under each list, by whom
- *      and when, with "החזרה" on one's own; "חזר" on an alert that came back. Nothing written to monday. Its block "R5".
+ *      and when, with "החזרה" for any member (Nadav 29.11, not only the hider's own); "חזר" on an alert that came back. Nothing written to monday. Its block "R5".
  *      Merged with the QA of 26.11: the confirmation and the list of what is hidden say a mark in its whole words (`long`,
  *      the row's chip being short, D), and its box is placed as every box (A, 1), its remembered spot owned by `NAG`.
  *
@@ -1123,7 +1123,11 @@
     /* the books' list first: a batch pressed there floats in its panel, and the list's own box then draws none (D4) */
     POP_IN_BOOKS = false;
     var books = key === "tasks" && !q ? booksHtml("b2c") : "";
-    return figures + statesHtml(p) + panel(head + batchHtml(rows) + list) + books;
+    /* QA 29.11 (4): the marks hidden as "לא פער" are listed right under the list they were in, "לטיפול" - not at the
+       foot of the books' documents, where the QA could not find them */
+    var part = VIEW.b2c && VIEW.b2c.books, marksHidden = key === "tasks" && !q && part && VIEW.books && VIEW.books.state !== "off"
+      ? nagListHtml("marks", part, function (x) { return !!NAG_MARKS[x.kind]; }) : "";
+    return figures + statesHtml(p) + panel(head + batchHtml(rows) + list + marksHidden) + books;
   }
   /* ---------- D4: the students by cohort ("לפי מחזור", knowledge backlog 0313; Chava 26.11) ----------
      A view of the students' tab beside its list, as "לפי לקוח" is of the companies': for each cohort with a price, what its
@@ -1686,7 +1690,8 @@
     var pop = kind === "b2c" && popInBooks(BATCH) ? batchBox(BATCH) : "";
     if (pop) { POP_IN_BOOKS = true; }
     return "<div class=\"fin-panel fin-books\" data-books=\"" + kind + "\">" + head + body +
-      (part.vouchers_said ? "<p class=\"fin-listnote\">" + esc(part.vouchers_said) + "</p>" : "") + nagListHtml(kind, part) +
+      (part.vouchers_said ? "<p class=\"fin-listnote\">" + esc(part.vouchers_said) + "</p>" : "") +
+      nagListHtml(kind, part, function (x) { return !NAG_MARKS[x.kind]; }) +
       pop + "</div>";
   }
   /* under "לטיפול" of a tab: its list, and the unclear documents when the server sent them (a member of both boards) */
@@ -1707,7 +1712,7 @@
      (the page's is only compared: one that is not the server's is refused) and answers the desk as it is after the press,
      which is drawn as any answer is: the alert is gone from the screen, and every count is the server's. Under each list,
      "הוסתרו כלא פער (N)" opens what is hidden of it - what, by whom ("על ידך", or the monday user id: the page holds no other
-     person's name, and none is kept), when - and "החזרה" on one's own (the server refuses anyone else's). An alert whose
+     person's name, and none is kept), when - and "החזרה" on each for anyone who may press (Nadav 29.11; the same gate as a press). An alert whose
      evidence changed since it was hidden is shown again, and says so ("חזר"). Nothing is written to monday or the books.
      A viewer (the server's `user.view_only`) is shown no press: the server refuses one. */
   var NAG_WORD = { gap: "לא פער", fill: "לא להציע" };
@@ -1720,7 +1725,7 @@
     doc: "המסמך יוסתר מהרשימה לכולם כ\"לא פער\", כל עוד הוא נשאר בחשבשבת כמו עכשיו: הסוג, הסכום, התאריך, השם בכרטיס, " +
       "והרשימה שהוא בה. כשמשהו מהם משתנה, המסמך חוזר לרשימה.",
     fill: "ההצעה תוסתר לכל המשתמשים כל עוד המספר והתאריך המוצעים לשורה לא השתנו. הצעה חדשה תוצג.",
-    kept: "השולחן שומר מי הסתיר ומתי. לא מתבצע שינוי במאנדיי או בחשבשבת. רק מי שהסתיר יכול לבטל את ההסתרה מתחת לרשימה."
+    kept: "השולחן שומר מי הסתיר ומתי. לא מתבצע שינוי במאנדיי או בחשבשבת. חברי הלוח יכולים להחזיר את מה שהוסתר, מתחת לרשימה."
   };
   var NAG_ERRORS = {
     other_reading: "המסך התעדכן מאז שנלחץ, ולכן לא הוסתר. המסך נטען מחדש: אפשר ללחוץ שוב.",
@@ -1731,7 +1736,6 @@
     busy: "ההשוואה לחשבשבת עדיין מתבצעת. לא הוסתר דבר. אפשר לנסות שוב עוד מעט.",
     view_only: "לצופה במאנדיי אין אפשרות להסתיר התראה.",
     not_a_board_member: "ההתראה שייכת ללוח שאינך חבר/ה בו.",
-    not_yours: "רק מי שהסתיר יכול להחזיר.",
     not_live: "ההסתרה כבר הוחזרה או הוחלפה. המסך נטען מחדש."
   };
   /* a refusal in the page's words; one it has none for is said as what did not happen, with the server's word */
@@ -1837,9 +1841,11 @@
       "<div class=\"fin-act-go\"><button type=\"button\" class=\"fin-btn fin-primary\" data-nag-go=\"1\">הסתרה</button>" +
       "<button type=\"button\" class=\"fin-btn\" data-nag-close=\"1\">ביטול</button></div></div>";
   }
-  /* under a list: "הוסתרו כלא פער (N)" and, open, what is hidden of it - what, by whom, when - and "החזרה" on one's own */
-  function nagListHtml(kind, part) {
-    var hidden = part.hidden || [];
+  /* under a list: "הוסתרו כלא פער (N)" and, open, what is hidden of it - what, by whom, when - and "החזרה" on each */
+  /* QA 29.11 (4): `pick` chooses which of the part's hidden it lists - the marks under the "לטיפול" rows they were on
+     (key "marks"), the documents and proposals under the books' tables - so each is listed where it was hidden */
+  function nagListHtml(kind, part, pick) {
+    var hidden = (part.hidden || []).filter(pick || function () { return true; });
     if (!hidden.length) { return ""; }
     var open = !!NAG_OPEN[kind];
     return "<div class=\"fin-nag-hidden\"><button type=\"button\" class=\"fin-linkbtn\" data-nag-list=\"" + kind + "\" aria-expanded=\"" +
@@ -1848,9 +1854,10 @@
         var what = x.number ? "<bdi dir=\"ltr\">" + esc(x.number) + "</bdi> " + esc([x.type_name, d(x.date), x.card].filter(Boolean).join(" · ")) +
           (x.total_incl != null ? " · " + money2(x.total_incl) : "")
           : "<b>" + esc(x.name) + "</b> · " + esc(x.chip);
-        var key = x.kind + ":" + x.subject + ":" + x.id, mine = nagMine(x.by);
+        /* Nadav 29.11: "החזרה" on every hidden item for anyone who may press (a member, never a viewer), not only on one's own */
+        var key = x.kind + ":" + x.subject + ":" + x.id;
         return "<li>" + what + " <span class=\"fin-subtle\">" + esc(x.word + " · " + nagBy(x.by) + " · " + nagWhen(x.at)) + "</span>" +
-          (mine && mayNag() ? " <button type=\"button\" class=\"fin-linkbtn\" data-nag-undo=\"" + esc(key) + "\"" +
+          (mayNag() ? " <button type=\"button\" class=\"fin-linkbtn\" data-nag-undo=\"" + esc(key) + "\"" +
             (UNDOING || busy() ? " disabled" : "") + ">" + (UNDOING === key ? "מחזיר..." : "החזרה") + "</button>" : "") + "</li>";
       }).join("") + "</ul>" : "") + "</div>";
   }

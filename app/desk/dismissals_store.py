@@ -7,8 +7,10 @@ user id) and when; and once it ends, when and by whom. Never a name, an amount, 
 THE RULES, each held by the table as well as here:
 1. One live dismissal per (company, kind, subject) - the partial unique index `alert_dismissals_live`. Two presses at once
    are one dismissal: the second is `already_hidden`, by the index, whatever this code read first.
-2. Nothing is deleted or edited. An undo sets `undone_at` and `undone_by` on its row, and only its own dismisser may
-   (ADR-0190 §6, the same norm: a check made by mistake is undone only by whoever made it; the repo has no admin).
+2. Nothing is deleted or edited. An undo sets `undone_at` and `undone_by` on its row, by anyone who may dismiss it
+   (Nadav 29.11, on the QA's note that a hider away leaves no one to undo a mistake: "תפתח את זה לכל מי שיש הרשאה שם").
+   Who may is the routes' gate, the same as a press's: a member of each of the kind's boards, never a viewer. `undone_by`
+   says who undid it, and may differ from `user_id`; migration 008 ties them by no CHECK.
 3. An alert that came back with other evidence ("חזר": its live dismissal no longer matches) may be dismissed again, by
    anyone who may dismiss it: the old row is closed (`undone_at`, `undone_by` the new dismisser) and `replaced_by` names the
    new one, in one transaction, so the history says it was replaced and not undone.
@@ -44,7 +46,7 @@ STORE_KINDS = (
     "store_error",         # any other database error
 )
 # What the rules refuse (the routes answer each by its word)
-REFUSALS = ("already_hidden", "not_live", "not_yours")
+REFUSALS = ("already_hidden", "not_live")
 
 _LIVE = (f"SELECT id, kind, subject, evidence, user_id, created_at FROM {TABLE} "
          "WHERE company = %s AND undone_at IS NULL ORDER BY id")
@@ -155,12 +157,11 @@ class DismissalStore:
         return {"id": int(new_id), "at": _utc(at), "replaced": None if old is None else int(old[0])}
 
     def undo(self, company: str, kind: str, subject: str, dismissal_id: int, user_id: int) -> None:
-        """End one live dismissal, by its own dismisser only. DismissalRefused("not_live") when it is not the live one of
-        that kind and subject (undone, replaced, or never), ("not_yours") when someone else dismissed it."""
+        """End one live dismissal, by `user_id`, whoever dismissed it (the routes' gate decided who may), recorded in
+        `undone_by`. DismissalRefused("not_live") when it is not the live one of that kind and subject (undone, replaced,
+        or never)."""
         with self._transaction() as conn:
             row = conn.execute(_ONE, (int(dismissal_id), company, kind, subject)).fetchone()
             if row is None:
                 raise DismissalRefused("not_live")
-            if int(row[0]) != int(user_id):
-                raise DismissalRefused("not_yours")
             conn.execute(_CLOSE, (int(user_id), int(dismissal_id)))

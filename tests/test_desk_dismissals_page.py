@@ -154,39 +154,45 @@ def test_a_refused_press_says_why_hides_nothing_and_asks_the_desk_again_when_the
     assert ("not_a_gap", {"alert": "books_doc_unclear", "phase": "failed", "code": word}) in events
 
 
-def test_the_hidden_list_says_what_by_whom_and_when_and_offers_the_undo_only_on_ones_own():
+def test_the_hidden_lists_say_what_by_whom_and_when_each_where_it_was_hidden_and_any_member_may_undo():
+    """QA 29.11 (4): a mark hidden as "לא פער" is listed right under the "לטיפול" rows it was on ("marks"), a document
+    under its own table ("b2c"). Nadav 29.11: "החזרה" on every hidden item for a member, not only on one's own; the list
+    still says who hid it ("על ידך", or the monday user id) and when."""
     raw = computed()[0]
     live = [live_row("books_ref_invalid", "8", alerts(raw)[("books_ref_invalid", "8")], 1, by=1),
             live_row("books_doc_students", "62606", alerts(raw)[("books_doc_students", "62606")], 2, by=9)]
     v = nag_view(live)
     shut = draw(body(v), [TASKS])[0]
-    assert 'data-nag-list="b2c" aria-expanded="false">הוסתרו כלא פער (2)</button>' in shut and "fin-nag-list" not in shut
-    got = run([{"show": TASKS}, {"click": [{"nagList": "b2c"}]},
-               {"click": [{"nagUndo": "books_ref_invalid:8:1"}]}], v,
-              undo={"body": dict(body(nag_view()), undone={"kind": "books_ref_invalid", "subject": "8", "id": 1})})
-    open_ = got["steps"][1]["html"]
-    items = re.findall(r"<li>(.*?)</li>", open_[open_.index('<ul class="fin-nag-list">'):open_.index("</ul>", open_.index("fin-nag-list"))])
-    assert len(items) == 2
-    mine, theirs = items
+    marks_at = shut.index('data-nag-list="marks" aria-expanded="false">הוסתרו כלא פער (1)</button>')
+    docs_at = shut.index('data-nag-list="b2c" aria-expanded="false">הוסתרו כלא פער (1)</button>')
+    assert shut.index("</table>") < marks_at < shut.index('data-books="b2c"') < docs_at and "fin-nag-list" not in shut
+    got = run([{"show": TASKS}, {"click": [{"nagList": "marks"}]}, {"click": [{"nagList": "b2c"}]},
+               {"click": [{"nagUndo": "books_doc_students:62606:2"}]}], v,
+              undo={"body": dict(body(nag_view()), undone={"kind": "books_doc_students", "subject": "62606", "id": 2})})
+    open_ = got["steps"][2]["html"]
+    lists = re.findall(r'<ul class="fin-nag-list">(.*?)</ul>', open_)
+    assert len(lists) == 2
+    mine, theirs = (re.findall(r"<li>(.*?)</li>", x)[0] for x in lists)
     assert "<b>אורי פז</b> · מספר החשבונית שבשורה לא נמצא בחשבשבת כמסמך תקף: 40000 לא נמצא" in mine
     assert "לא פער · על ידך · " in mine and 'data-nag-undo="books_ref_invalid:8:1">החזרה</button>' in mine
-    assert '<bdi dir="ltr">62606</bdi> חשבונית מס/קבלה' in theirs and "על ידי משתמש/ת 9" in theirs and "data-nag-undo" not in theirs
-    assert got["posts"] == [[UNDO, {"kind": "books_ref_invalid", "subject": "8", "id": 1}]]
-    back = got["steps"][2]["html"]
-    assert "הוסתרו כלא פער" not in back and any("הוחזר" in t for t in got["steps"][2]["showing"])
+    assert '<bdi dir="ltr">62606</bdi> חשבונית מס/קבלה' in theirs and "על ידי משתמש/ת 9" in theirs
+    assert 'data-nag-undo="books_doc_students:62606:2">החזרה</button>' in theirs      # another's, undone by this member
+    assert got["posts"] == [[UNDO, {"kind": "books_doc_students", "subject": "62606", "id": 2}]]
+    back = got["steps"][3]["html"]
+    assert "הוסתרו כלא פער" not in back and any("הוחזר" in t for t in got["steps"][3]["showing"])
     events = [(e["k"], e.get("d")) for b in got["usage"] for e in b["body"]["events"]]
-    assert ("not_a_gap_list", {"open": True, "list": "b2c"}) in events
-    assert ("not_a_gap_undo", {"alert": "books_ref_invalid", "phase": "done"}) in events
+    assert ("not_a_gap_list", {"open": True, "list": "marks"}) in events and ("not_a_gap_list", {"open": True, "list": "b2c"}) in events
+    assert ("not_a_gap_undo", {"alert": "books_doc_students", "phase": "done"}) in events
 
 
 def test_an_undo_refused_says_why():
     raw = computed()[0]
     v = nag_view([live_row("books_ref_invalid", "8", alerts(raw)[("books_ref_invalid", "8")], 1, by=1)])
-    got = run([{"show": TASKS}, {"click": [{"nagList": "b2c"}]}, {"click": [{"nagUndo": "books_ref_invalid:8:1"}]}], v,
-              undo={"reject": {"error": "not_yours", "status": 403, "body": {"error": "not_yours"}}})
-    assert "רק מי שהסתיר יכול להחזיר." in got["steps"][2]["showing"]
+    got = run([{"show": TASKS}, {"click": [{"nagList": "marks"}]}, {"click": [{"nagUndo": "books_ref_invalid:8:1"}]}], v,
+              undo={"reject": {"error": "not_live", "status": 409, "body": {"error": "not_live"}}})
+    assert "ההסתרה כבר הוחזרה או הוחלפה. המסך נטען מחדש." in got["steps"][2]["showing"]
     events = [(e["k"], e.get("d")) for b in got["usage"] for e in b["body"]["events"]]
-    assert ("not_a_gap_undo", {"alert": "books_ref_invalid", "phase": "failed", "code": "not_yours"}) in events
+    assert ("not_a_gap_undo", {"alert": "books_ref_invalid", "phase": "failed", "code": "not_live"}) in events
 
 
 def test_an_alert_that_came_back_says_so_beside_it():

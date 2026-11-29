@@ -325,7 +325,8 @@ NAG_WORD, NAG_FILL_WORD, NAG_LIST_WORD, NAG_BACK_WORD = "לא פער", "לא ל�
 # app/desk/dismissals.py `hide` (the review of 26.11: the proposal's line was gone and the row said nothing)
 NAG_FILL_WHY = "הוצע לרשום את המסמך בשורה הזו, וסומן \"%s\"" % NAG_FILL_WORD
 _NAG_KEPT = ("השולחן שומר מי הסתיר ומתי. לא מתבצע שינוי במאנדיי או בחשבשבת. כשמשהו מזה משתנה, מה שהוסתר חוזר למסך, וכתוב לידו "
-             "%s. %s, מתחת לרשימה, מראה מה הוסתר, על ידי מי ומתי, ורק מי שהסתיר יכול לבטל את ההסתרה. צופה במאנדיי לא יכול להסתיר."
+             "%s. %s, מתחת לרשימה, מראה מה הוסתר, על ידי מי ומתי, וחברי הלוח יכולים להחזיר אותו. צופה במאנדיי לא יכול להסתיר או "
+             "להחזיר."
              % ('"%s"' % NAG_BACK_WORD, '"%s (N)"' % NAG_LIST_WORD))
 # the list's columns: the document as the books hold it, and its total (the legend defines each)
 BOOKS_DOC_HEADS = ("מספר מסמך", "סוג מסמך", "תאריך מסמך", "שם בכרטיס")

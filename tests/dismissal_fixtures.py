@@ -54,9 +54,7 @@ class MemoryDismissals:
         row = self._live_one(company, kind, subject)
         if row is None or row["id"] != int(dismissal_id):
             raise DismissalRefused("not_live")
-        if row["by"] != int(user_id):
-            raise DismissalRefused("not_yours")
-        row.update(undone_at=self._at(), undone_by=int(user_id))
+        row.update(undone_at=self._at(), undone_by=int(user_id))          # whoever the gate admitted (29.11)
 
 
 def failing(kind: str = "store_schema", detail: str = "42P01") -> DismissalStoreError:

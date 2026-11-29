@@ -28,7 +28,7 @@
 - POST /api/usage: what the reader did on the page, as closed words and counts (app/desk/usage.py), kept in `desk_events`
   (app/desk/usage_store.py, migrations/005). Behind the sessionToken only, with a limit of its own.
 - POST /api/alerts/not-a-gap, POST /api/alerts/not-a-gap/undo (R5, the spec §2.4 and §6.1 item 4): "לא פער" on one alert
-  of the books, and its undo by its own dismisser, kept in `alert_dismissals` (app/desk/dismissals_store.py, migrations/
+  of the books, and its undo by any member the gate admits (Nadav 29.11), kept in `alert_dismissals` (app/desk/dismissals_store.py, migrations/
   008) - the service's own database, never monday or the books. The whole gate, then a member of the alert's own boards
   (app/desk/dismissals.py BOARDS), never a viewer; the evidence is the server's (app/desk/books.py DeskBooks.dismiss).
   Answered with the desk as it is after the press, as /api/desk answers it.
@@ -948,7 +948,7 @@ def _keep_usage(cfg: config.Config, us: Any, identity: Any, body: UsageBody) -> 
 # What a press is answered, past the gate: each word of DeskBooks' with its status, and the route's own (a body of another
 # shape, a reader who may not press)
 DISMISS_STATUS = {"dismissals_unavailable": 503, "busy": 503, "other_reading": 409, "not_shown": 409,
-                  "already_hidden": 409, "evidence_changed": 409, "not_live": 409, "not_yours": 403}
+                  "already_hidden": 409, "evidence_changed": 409, "not_live": 409}
 EVIDENCE_CHARS = 64
 
 

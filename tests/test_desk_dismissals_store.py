@@ -1,6 +1,6 @@
 """R5 (Analiza-Monday backlog 0301): the table of "לא פער" - `alert_dismissals` (migrations/008) and its store
 (app/desk/dismissals_store.py). One live dismissal per (company, kind, subject), held by the table itself; nothing deleted
-or edited - an undo ends its row, and only its own dismisser may (ADR-0190 §6's norm); a dismissal that came back with
+or edited - an undo ends its row, by any member (Nadav 29.11), and says who; a dismissal that came back with
 other evidence is replaced in one transaction, the old row naming the new; every value of a closed shape; the table in
 /health and never made at runtime. The store's contract is held on the real table and on the tests' double
 (tests/dismissal_fixtures.py) by the same tests, so the double cannot drift."""
@@ -78,17 +78,17 @@ def test_other_evidence_replaces_the_live_one_and_the_old_row_says_by_whom_and_w
     assert [(d["id"], d["evidence"], d["by"]) for d in s.live(COMPANY)] == [(second["id"], EVIDENCE_B, 8)]
 
 
-def test_only_the_dismisser_undoes_and_an_undone_row_is_kept_not_deleted(store):
+def test_any_member_undoes_it_the_row_says_who_and_an_undone_row_is_kept_not_deleted(store):
+    """Nadav 29.11: anyone the routes' gate admits brings a "לא פער" back, not only whoever hid it; `undone_by` is who
+    did, which may differ from `user_id`."""
     s, rows = store
     mine = s.dismiss(COMPANY, "books_ref_fill", "50934486772", EVIDENCE_A, 7)
-    with pytest.raises(ds.DismissalRefused) as other:
-        s.undo(COMPANY, "books_ref_fill", "50934486772", mine["id"], 8)
-    assert other.value.code == "not_yours" and rows() == [(mine["id"], False, None, None)]
     with pytest.raises(ds.DismissalRefused) as wrong:                        # its id, under another kind or subject
-        s.undo(COMPANY, "books_date_fill", "50934486772", mine["id"], 7)
-    assert wrong.value.code == "not_live"
-    s.undo(COMPANY, "books_ref_fill", "50934486772", mine["id"], 7)
-    assert rows() == [(mine["id"], True, 7, None)] and s.live(COMPANY) == []
+        s.undo(COMPANY, "books_date_fill", "50934486772", mine["id"], 8)
+    assert wrong.value.code == "not_live" and rows() == [(mine["id"], False, None, None)]
+    s.undo(COMPANY, "books_ref_fill", "50934486772", mine["id"], 8)          # another member's undo
+    assert rows() == [(mine["id"], True, 8, None)] and s.live(COMPANY) == []
+    assert "not_yours" not in ds.REFUSALS
     with pytest.raises(ds.DismissalRefused) as twice:
         s.undo(COMPANY, "books_ref_fill", "50934486772", mine["id"], 7)
     assert twice.value.code == "not_live"
