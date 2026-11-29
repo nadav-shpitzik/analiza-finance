@@ -74,7 +74,14 @@ A month is replaced only when it was read whole:
    can only be when the report leaves that account out (an inactive card, a card no sort code covers), and how many of
    them the map could not keep (a person's card). The dry listing adds how many of the unbalanced transactions appear
    in another month it read (`elsewhere`: the date cut took part of one). Never an amount, a key or a transaction's
-   number: the two columns are read for these counts only, in memory.
+   number: the two columns are read for these counts only, in memory. The second listing (29.11, after that deploy)
+   found every row its own transaction number - 1,344 rows, 1,344 numbers in August - so a transaction's rows never
+   met under one number, and the counts say more since: which columns carry the amounts and how many are below zero
+   (`rows_by_side`, `negative`), whether the month balances were the two columns one signed amount
+   (`gap_columns_signed`: a credit written as a negative number), how many rows carry no batch and whether the month
+   balances without them (`no_batch`, `gap_without_no_batch`: an opening balance carries none), how many numbers more
+   than one row carries (`transactions_shared`), and the rows grouped by what one transaction's rows share, its date,
+   batch and reference ("אסמכתא 1"): how many groups, of one row, and unbalanced (`groups`).
 4. an answer of no rows ("data not found") for a month the store holds rows of is doubted, not trusted (`emptied`).
 
 **The dry listing** (`listing`) reads the same months the same way and stores nothing: per sort code its name and its
@@ -111,7 +118,9 @@ NEEDED = (DATE_CAPTION, KEY_CAPTION, SORT_CAPTION, DEBIT_CAPTION, CREDIT_CAPTION
 # Read only to say why a month does not balance (`_Month.balance_facts`), in memory: never kept, logged or said.
 TRANS_CAPTION = "מספר תנועה"
 COUNTER_CAPTION = "חשבון נגדי"
-OPTIONAL = (SORT_NAME_CAPTION, TRANS_CAPTION, COUNTER_CAPTION)
+REF_CAPTIONS = ("אסמכתא 1", "אסמכתא")  # the first one a row carries
+OPTIONAL = (SORT_NAME_CAPTION, TRANS_CAPTION, COUNTER_CAPTION) + REF_CAPTIONS
+SIDE_WORDS = ("debit", "credit", "both", "neither")  # which of a row's two columns carry an amount (`rows_by_side`)
 TRANSFER_BATCH = 9998
 MIN_ACCOUNTS = 3  # a line, or a side of one, filled by fewer accounts never stands alone (the owner, 26.11)
 REST_SHARE = Decimal("0.1")  # a side's total one or two accounts hold to within this share of it is theirs: thin (b)
@@ -239,6 +248,13 @@ def key_text(value: Any) -> Optional[str]:
         return value
     number = whole_of(value)
     return None if number is None else str(number)
+
+
+def _text_of(value: Any) -> Optional[str]:
+    """A cell as text, to group rows by in memory only (`_Month._trace`): None when it is empty."""
+    if _empty(value):
+        return None
+    return value.strip() if isinstance(value, str) else str(value)
 
 
 def identity(text: str) -> str:
@@ -462,13 +478,20 @@ class _Month:
         self._storable: dict = {}  # raw key -> storable key or None: the cleaning runs once a key
         self._names: dict = {}
         # Why a month does not balance (`balance_facts`), in memory only: never an amount, a key or a number said
-        self.trans: dict = {}  # transaction number -> [debit, credit]
+        self.trans: dict = {}  # transaction number -> [debit, credit, rows]
         self.no_number = 0  # summed rows without a transaction number
         self.fine_rows = 0  # rows with an amount finer than an agora
         self.seen: set = set()  # every summed row's account, batch 9998's too
         self.counters: Counter = Counter()  # counter-account -> rows naming it
         self.no_counter = 0
         self.carried = dict.fromkeys((TRANS_CAPTION, COUNTER_CAPTION), False)  # in some part's rows
+        self.ref_carried = False
+        self.sides: Counter = Counter()  # SIDE_WORDS -> rows
+        self.negative: Counter = Counter()  # "debit" / "credit" -> rows whose amount there is below zero
+        self.groups: dict = {}  # (date, batch, reference) -> [debit, credit, rows]: one transaction's rows share all three
+        self.no_batch = 0
+        self.no_reference = 0
+        self.batchless = [Decimal(0), Decimal(0)]  # the debit and credit of the rows that carry no batch
 
     @staticmethod
     def codes_in(rows: list, reader: _Reader, low: int, high: int) -> list:
@@ -480,6 +503,7 @@ class _Month:
         """Sum one part's rows; a reason (MONTH_REASONS) when the month cannot be stored."""
         for caption in self.carried:
             self.carried[caption] = self.carried[caption] or reader.read[caption] is not None
+        self.ref_carried = self.ref_carried or any(reader.read[caption] is not None for caption in REF_CAPTIONS)
         for row in rows:
             self.rows += 1
             when = reader.get(DATE_CAPTION, row)
@@ -537,43 +561,77 @@ class _Month:
         sums[1] += credit
 
     def _trace(self, row: Any, reader: _Reader, who: str, debit: Decimal, credit: Decimal) -> None:
-        """What `balance_facts` counts of a summed row: its account, an amount finer than an agora, its transaction's sums
-        and its counter-account. In memory only."""
+        """What `balance_facts` counts of a summed row: its account, an amount finer than an agora, which columns carry an
+        amount and its sign, its transaction's sums, its counter-account, and its group by date, batch and reference. In
+        memory only."""
         self.seen.add(who)
         if finer_than_agora(debit) or finer_than_agora(credit):
             self.fine_rows += 1
+        self.sides["both" if debit and credit else "debit" if debit else "credit" if credit else "neither"] += 1
+        if debit < 0:
+            self.negative["debit"] += 1
+        if credit < 0:
+            self.negative["credit"] += 1
         number = key_text(reader.get(TRANS_CAPTION, row))
         if number is None:
             self.no_number += 1
         else:
-            sums = self.trans.setdefault(identity(number), [Decimal(0), Decimal(0)])
+            sums = self.trans.setdefault(identity(number), [Decimal(0), Decimal(0), 0])
             sums[0] += debit
             sums[1] += credit
+            sums[2] += 1
         counter = key_text(reader.get(COUNTER_CAPTION, row))
         if counter is None:
             self.no_counter += 1
         else:
             self.counters[identity(counter)] += 1
+        batch = _text_of(reader.get(BATCH_CAPTION, row))
+        if batch is None:
+            self.no_batch += 1
+            self.batchless[0] += debit
+            self.batchless[1] += credit
+        reference = next((text for text in (_text_of(reader.get(caption, row)) for caption in REF_CAPTIONS) if text),
+                         None)
+        if reference is None:
+            self.no_reference += 1
+        group = self.groups.setdefault((_text_of(reader.get(DATE_CAPTION, row)), batch, reference),
+                                       [Decimal(0), Decimal(0), 0])
+        group[0] += debit
+        group[1] += credit
+        group[2] += 1
 
     def balanced(self) -> bool:
         return self.debit == self.credit
 
     def numbers(self) -> tuple:
         """(the month's transaction numbers, those that do not balance on their own): the dry listing's `elsewhere`."""
-        return frozenset(self.trans), frozenset(number for number, (d, c) in self.trans.items() if d != c)
+        return frozenset(self.trans), frozenset(number for number, (d, c, _n) in self.trans.items() if d != c)
 
     def balance_facts(self) -> dict:
         """Why the month does not balance, in counts and closed words (the module's docstring, rule 3). A count is None when
         the rows carry no column to count it by. Never an amount, a key or a transaction's number."""
         facts: dict = {"gap": gap_of(self.debit - self.credit), "fine_rows": self.fine_rows}
         if self.carried[TRANS_CAPTION]:
-            off = [(d, c) for d, c in self.trans.values() if d != c]
+            off = [(d, c) for d, c, _n in self.trans.values() if d != c]
             gaps = Counter(gap_of(d - c) for d, c in off)
             facts.update(transactions=len(self.trans), no_number=self.no_number,
                          unbalanced={word: gaps[word] for word in GAP_WORDS},
-                         one_sided=sum(1 for d, c in off if not d or not c))
+                         one_sided=sum(1 for d, c in off if not d or not c),
+                         transactions_shared=sum(1 for _d, _c, n in self.trans.values() if n > 1))
         else:
-            facts.update(transactions=None, no_number=None, unbalanced=None, one_sided=None)
+            facts.update(transactions=None, no_number=None, unbalanced=None, one_sided=None, transactions_shared=None)
+        # The second round (the listing of 29.11 found every row its own transaction number): which columns carry the
+        # amounts and with which sign, whether the month balances were the two columns one signed amount (a credit
+        # written as a negative number), the rows with no batch (an opening balance carries none) and the month without
+        # them, and the rows grouped by what one transaction's rows share: its date, its batch and its reference.
+        facts.update(rows_by_side={word: self.sides[word] for word in SIDE_WORDS},
+                     negative={"debit": self.negative["debit"], "credit": self.negative["credit"]},
+                     gap_columns_signed=gap_of(self.debit + self.credit),
+                     no_batch=self.no_batch,
+                     gap_without_no_batch=gap_of((self.debit - self.batchless[0]) - (self.credit - self.batchless[1])),
+                     no_reference=self.no_reference if self.ref_carried else None,
+                     groups={"count": len(self.groups), "one_row": sum(1 for g in self.groups.values() if g[2] == 1),
+                             "unbalanced": sum(1 for g in self.groups.values() if g[0] != g[1])})
         if self.carried[COUNTER_CAPTION]:
             unseen = [who for who in self.counters if who not in self.seen]
             facts.update(counter_rows=sum(self.counters.values()), no_counter=self.no_counter,

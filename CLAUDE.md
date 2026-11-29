@@ -105,7 +105,9 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `balance`: how far it is off as a `GAP_WORDS` word, its transactions by "מספר תנועה" that do not balance and how many
   of them are one-sided, rows finer than an agora, counter-accounts ("חשבון נגדי") that are no row's account, and in the
   dry listing `elsewhere`; never an amount, a key or a number: the first live dry listing, 29.11, refused August to
-  October so); an empty answer for a month held with rows is `emptied`, never
+  October so; the second found every row its own transaction number, so the counts say more since: `rows_by_side`,
+  `negative`, `gap_columns_signed` for a credit written below zero, `no_batch` and `gap_without_no_batch`,
+  `transactions_shared`, and `groups` by date, batch and reference); an empty answer for a month held with rows is `emptied`, never
   trusted. Routes behind the sync key: `POST /api/books/ledger/run` (`{"months": [...], "dry": false}`, 1 to 12, default the
   previous and the current month in Israel time; boxed like a tick, always 200, counts and closed `reasons` only;
   `"dry": true` is the dry listing the salary codes are chosen from: per code its name and its distinct accounts in those

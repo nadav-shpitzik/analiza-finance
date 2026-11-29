@@ -12,6 +12,8 @@ import json
 import logging
 import re
 import time
+import unicodedata
+from collections import Counter
 from decimal import Decimal
 
 import httpx
@@ -203,8 +205,12 @@ EVERYTHING = targets(ROWS) - {"9998"}  # the transfer batch's number is a consta
 TOTALS = {format(v, "f") for _, lines in MONTHS.values() for line in lines.values() for v in line[:2] if v} | {
     format(OCTOBER_BATCH[1], "f")}
 # Why a month does not balance: the counts a refused month says (`_Month.balance_facts`), and the dry listing's `elsewhere`
-BALANCE_KEYS = ("gap", "fine_rows", "transactions", "no_number", "unbalanced", "one_sided", "counter_rows", "no_counter",
-                "counter_rows_unseen", "counter_accounts_unseen", "counter_accounts_unseen_masked")
+BY_NUMBER = ("transactions", "no_number", "unbalanced", "one_sided", "transactions_shared")  # None without the column
+BY_COUNTER = ("counter_rows", "no_counter", "counter_rows_unseen", "counter_accounts_unseen",
+              "counter_accounts_unseen_masked")  # None without the column
+BALANCE_KEYS = ("gap", "fine_rows") + BY_NUMBER + BY_COUNTER + (
+    "rows_by_side", "negative", "gap_columns_signed", "no_batch", "gap_without_no_batch", "no_reference", "groups",
+    "elsewhere", "count", "one_row", "debit", "credit", "both", "neither")
 # What an answer may say: closed words, captions, field names, the merged line's name. No fixture value may be a piece of one.
 LEGIT = " ".join(CAPTIONS + list(ledger_totals.RUN_REASONS) + list(ledger_totals.FIELDS) + list(ledger_totals.MERGE_WHY)
                  + list(ledger_totals.MERGED_STATES) + list(ledger_totals.SALARY_STATES) + [MERGED_NAME] + [
@@ -815,6 +821,10 @@ def why(gap, unbalanced, one_sided=0, transactions=15, counter_rows=42, unseen_r
             "counter_accounts_unseen": unseen, "counter_accounts_unseen_masked": masked, "elsewhere": elsewhere}
 
 
+def subset(balance: dict, expected: dict) -> dict:
+    return {key: balance.get(key) for key in expected}
+
+
 def changed(number, key, **cells) -> list:
     """The fixture with one row's cells changed: the row of `key` in transaction `number`."""
     out = []
@@ -823,6 +833,73 @@ def changed(number, key, **cells) -> list:
             r = {**r, **cells}
         out.append(r)
     return out
+
+
+def month_rows(rows: list, month: str) -> list:
+    return [r for r in rows if str(r["תאריך"]).startswith(month)]
+
+
+def reference_facts(rows: list) -> dict:
+    """Every count `balance_facts` says of one month, all but `elsewhere`, recomputed by brute force from the rows the fake
+    serves, read as the client reads them: a Decimal through a float (the fake's `default=float`), an empty cell zero."""
+
+    def money(value):
+        return D(0) if value is None else D(repr(float(value)))
+
+    def ident(value):
+        return unicodedata.normalize("NFKC", str(value)).strip().casefold()
+
+    def text(value):
+        return None if value is None or (isinstance(value, str) and not value.strip()) else str(value).strip()
+
+    def gap(value):
+        size = abs(value)
+        return "under_agora" if size < D("0.01") else "under_shekel" if size < 1 else "shekel_or_more"
+
+    debit = credit = D(0)
+    by_number, groups, sides, negative, counters, accounts = {}, {}, Counter(), Counter(), Counter(), set()
+    no_number = no_counter = no_batch = no_reference = fine = 0
+    batchless = [D(0), D(0)]
+    for r in rows:
+        d, c = money(r.get("חובה שקל")), money(r.get("זכות שקל"))
+        debit, credit = debit + d, credit + c
+        accounts.add(ident(r["מפתח חשבון"]))
+        fine += any(x != x.quantize(D("0.01")) for x in (d, c))
+        sides["both" if d and c else "debit" if d else "credit" if c else "neither"] += 1
+        negative["debit"] += d < 0
+        negative["credit"] += c < 0
+        if r.get("מספר תנועה") is None:
+            no_number += 1
+        else:
+            held = by_number.setdefault(ident(r["מספר תנועה"]), [D(0), D(0), 0])
+            held[0], held[1], held[2] = held[0] + d, held[1] + c, held[2] + 1
+        if text(r.get("חשבון נגדי")) is None:
+            no_counter += 1
+        else:
+            counters[ident(r["חשבון נגדי"])] += 1
+        batch, reference = text(r.get("מספר מנה")), text(r.get("אסמכתא 1"))
+        if batch is None:
+            no_batch += 1
+            batchless = [batchless[0] + d, batchless[1] + c]
+        no_reference += reference is None
+        group = groups.setdefault((text(r["תאריך"]), batch, reference), [D(0), D(0), 0])
+        group[0], group[1], group[2] = group[0] + d, group[1] + c, group[2] + 1
+    off = [(d, c) for d, c, _ in by_number.values() if d != c]
+    unseen = [who for who in counters if who not in accounts]
+    return {
+        "gap": gap(debit - credit), "fine_rows": fine, "transactions": len(by_number), "no_number": no_number,
+        "unbalanced": {word: sum(1 for d, c in off if gap(d - c) == word) for word in ledger_totals.GAP_WORDS},
+        "one_sided": sum(1 for d, c in off if not d or not c),
+        "transactions_shared": sum(1 for _d, _c, n in by_number.values() if n > 1),
+        "counter_rows": sum(counters.values()), "no_counter": no_counter,
+        "counter_rows_unseen": sum(counters[who] for who in unseen), "counter_accounts_unseen": len(unseen),
+        "counter_accounts_unseen_masked": sum(1 for who in unseen if sum(ch.isdigit() for ch in who) > 5),
+        "rows_by_side": {word: sides[word] for word in ("debit", "credit", "both", "neither")},
+        "negative": {"debit": negative["debit"], "credit": negative["credit"]},
+        "gap_columns_signed": gap(debit + credit), "no_batch": no_batch,
+        "gap_without_no_batch": gap((debit - batchless[0]) - (credit - batchless[1])), "no_reference": no_reference,
+        "groups": {"count": len(groups), "one_row": sum(1 for g in groups.values() if g[2] == 1),
+                   "unbalanced": sum(1 for g in groups.values() if g[0] != g[1])}}
 
 
 TAIL = Decimal(repr(1935.47 + 2 ** -42))  # 1935.4700000000003: what a float the vendor computed would send
@@ -855,8 +932,11 @@ def test_a_month_that_does_not_balance_says_why_in_counts_only(rows, october):
     assert TAIL != D("1935.47") and ledger_totals.finer_than_agora(TAIL)
     out = dry(Books(rows), ["2026-09", "2026-10"])
     assert (out["ok"], out["reasons"]) == (False, ["unbalanced"])
-    assert out["months"]["2026-10"] == {"read": False, "reason": "unbalanced", "cut": False, "parts": 1,
-                                        "rows": october["counter_rows"], "sort_codes": None, "balance": october}
+    month = out["months"]["2026-10"]
+    assert {k: v for k, v in month.items() if k != "balance"} == {
+        "read": False, "reason": "unbalanced", "cut": False, "parts": 1, "rows": october["counter_rows"], "sort_codes": None}
+    assert subset(month["balance"], october) == october  # by hand
+    assert month["balance"] == {**reference_facts(month_rows(rows, "2026-10")), "elsewhere": 0}  # every count, by force
     assert "balance" not in out["months"]["2026-09"]  # a month that balances says nothing of it
     said_nothing_of_a_row(out)
 
@@ -868,10 +948,12 @@ def test_a_transaction_the_date_cut_splits_is_said_in_both_months():
     out = dry(Books(rows), ["2026-09", "2026-10"])
     assert out["reasons"] == ["unbalanced"] and out["codes"] == []
     september, october = (out["months"][m]["balance"] for m in ("2026-09", "2026-10"))
-    assert september == why("shekel_or_more", gaps(shekel_or_more=1), one_sided=1, transactions=6, counter_rows=11,
-                            elsewhere=1)
-    assert october == why("shekel_or_more", gaps(shekel_or_more=1), one_sided=1, transactions=16, counter_rows=43,
-                          elsewhere=1)
+    expected = why("shekel_or_more", gaps(shekel_or_more=1), one_sided=1, transactions=6, counter_rows=11, elsewhere=1)
+    assert subset(september, expected) == expected
+    expected = why("shekel_or_more", gaps(shekel_or_more=1), one_sided=1, transactions=16, counter_rows=43, elsewhere=1)
+    assert subset(october, expected) == expected
+    assert september == {**reference_facts(month_rows(rows, "2026-09")), "elsewhere": 1}
+    assert october == {**reference_facts(month_rows(rows, "2026-10")), "elsewhere": 1}
     # asked alone, a month cannot see the other half: none elsewhere
     assert dry(Books(rows), ["2026-10"])["months"]["2026-10"]["balance"]["elsewhere"] == 0
     said_nothing_of_a_row(out)
@@ -882,8 +964,11 @@ def test_without_the_two_columns_the_counts_they_give_are_none():
             if not (r["מספר תנועה"] == 88405 and r["מפתח חשבון"] == "70010")]
     out = dry(Books(rows), ["2026-10"])
     balance = out["months"]["2026-10"]["balance"]
-    assert balance == {"gap": "shekel_or_more", "fine_rows": 0, **dict.fromkeys(BALANCE_KEYS[2:])}
+    assert {key: balance[key] for key in BY_NUMBER + BY_COUNTER} == dict.fromkeys(BY_NUMBER + BY_COUNTER)
     assert "elsewhere" not in balance  # no transaction number to tell one by
+    reference = reference_facts(month_rows(rows, "2026-10"))
+    assert {k: v for k, v in balance.items() if k not in BY_NUMBER + BY_COUNTER} == {
+        k: v for k, v in reference.items() if k not in BY_NUMBER + BY_COUNTER}  # the rest is said all the same
     said_nothing_of_a_row(out)
 
 
@@ -895,8 +980,88 @@ def test_a_run_says_why_a_month_does_not_balance_and_stores_nothing(pg):
     assert (out["ok"], month["reason"], month["stored"]) == (False, "unbalanced", False)
     expected = why("shekel_or_more", gaps(shekel_or_more=7), one_sided=7, counter_rows=35, unseen_rows=7, unseen=1)
     del expected["elsewhere"]  # the run reads a month at a time: only the dry listing compares months
-    assert month["balance"] == expected
+    assert subset(month["balance"], expected) == expected and "elsewhere" not in month["balance"]
+    assert month["balance"] == reference_facts(month_rows(rows, "2026-10"))
     assert counts(pg, *LEDGER_TABLES)["ledger_totals"] == 0
+    said_nothing_of_a_row(out)
+
+
+def october_only(transform) -> list:
+    """The fixture with every October row passed through `transform` (None drops it), the other months as they are."""
+    out = []
+    for r in ROWS:
+        if str(r["תאריך"]).startswith("2026-10"):
+            r = transform(dict(r))
+        if r is not None:
+            out.append(r)
+    return out
+
+
+def credit_negative(r):
+    if r["זכות שקל"] is not None:
+        r["זכות שקל"] = -r["זכות שקל"]
+    return r
+
+
+OPENING = [  # three cards' balances brought forward on the 1st, as a ledger card shows them: no batch, number or counter
+    dict(zip(CAPTIONS, ["2026-10-01T00:00:00", "2026-10-01T00:00:00", key, ACCOUNTS[key][0], ACCOUNTS[key][1],
+                        ACCOUNTS[key][2], "", "יתרת פתיחה", "", "", debit, credit, None, None, "", None]))
+    for key, debit, credit in (("60231", D("8123.45"), None), ("71884", None, D("2300.10")), ("40001", None, D("5100.02")))]
+
+
+def test_the_second_round_tells_a_credit_written_below_zero_from_a_missing_line():
+    """The listing of 29.11 found every row its own transaction number. What tells the causes apart then: a credit the
+    vendor writes as a negative number balances the month as one signed column, every transaction's rows still meeting
+    by date, batch and reference; a line the answer does not carry leaves its group unbalanced."""
+    out = dry(Books(october_only(credit_negative)), ["2026-10"])
+    balance = out["months"]["2026-10"]["balance"]
+    credits = sum(1 for r in month_rows(ROWS, "2026-10") if r["זכות שקל"] is not None)
+    assert (balance["gap"], balance["gap_columns_signed"], balance["negative"]["credit"]) == (
+        "shekel_or_more", "under_agora", credits)
+    # 88409 and 88410 share a date, a batch and a reference: 15 transactions in 14 groups, each off by twice its credit
+    assert balance["groups"]["unbalanced"] == balance["groups"]["count"] == 14
+    assert balance == {**reference_facts(month_rows(october_only(credit_negative), "2026-10")), "elsewhere": 0}
+    said_nothing_of_a_row(out)
+
+
+def test_rows_with_no_batch_are_counted_and_the_month_without_them_says_whether_they_are_the_gap():
+    rows = ROWS + OPENING
+    out = dry(Books(rows), ["2026-10"])
+    balance = out["months"]["2026-10"]["balance"]
+    assert (balance["gap"], balance["no_batch"], balance["gap_without_no_batch"]) == ("shekel_or_more", 3, "under_agora")
+    assert (balance["no_number"], balance["no_counter"], balance["groups"]["unbalanced"]) == (3, 3, 1)  # the 1st's group
+    assert balance == {**reference_facts(month_rows(rows, "2026-10")), "elsewhere": 0}
+    said_nothing_of_a_row(out)
+
+
+def test_two_transactions_of_one_date_and_batch_with_other_references_are_two_groups():
+    def moved(r):  # the receipt 88406 on the invoice's day, in the same batch, with its own reference; one VAT line lost
+        if r["מספר תנועה"] == 88406:
+            r["תאריך"] = r["תאריך ערך"] = "2026-10-06T00:00:00"
+        return None if (r["מספר תנועה"] == 88405 and r["מפתח חשבון"] == "70010") else r
+
+    rows = october_only(moved)
+    balance = dry(Books(rows), ["2026-10"])["months"]["2026-10"]["balance"]
+    assert balance["groups"] == {"count": 14, "one_row": 0, "unbalanced": 1}  # 88405 and 88406 apart: only 88405 is off
+    assert balance == {**reference_facts(month_rows(rows, "2026-10")), "elsewhere": 0}
+
+
+def test_a_report_of_one_row_per_transaction_leaves_every_group_of_one_row_and_unbalanced():
+    first = set()
+
+    def one_row(r):
+        if r["מספר תנועה"] in first:
+            return None
+        first.add(r["מספר תנועה"])
+        return r
+
+    rows = october_only(one_row)
+    out = dry(Books(rows), ["2026-10"])
+    balance = out["months"]["2026-10"]["balance"]
+    assert (balance["transactions"], balance["transactions_shared"]) == (15, 0)
+    assert balance["groups"] == {"count": 14, "one_row": 13, "unbalanced": 14}  # 88409 and 88410 share one
+    assert balance["gap_columns_signed"] == "shekel_or_more"  # nor is it a sign: each row is a whole side alone
+    assert balance == {**reference_facts(month_rows(rows, "2026-10")), "elsewhere": 0}
     said_nothing_of_a_row(out)
 
 
