@@ -157,12 +157,16 @@ def _order(e: dict) -> tuple:
 SUMMED = ("count", "credits") + tuple(k + b for b in BASES for k in ("total_", "credits_", "no_total_"))
 
 
-def by_month(documents: list, sides: dict, keys: dict, today: date) -> dict:
+def by_month(documents: list, sides: dict, keys: dict, today: date, b2b_cited: Optional[set] = None) -> dict:
     """{"months": [one per month of `months_back(today)`, newest first: its sums (rule 1-5), `net_excl`, its companies'
     documents newest first, and the vouchers' sums], "totals": the same summed over the months - the companies' tab's, as
     before; "students": the same of the students' cards (30.11, Chava: "תוכל לעשות אותו דבר בי טו סי?"); "unclear": {month:
     sums} and its "totals"} - the unclear apart, so a reader who may not see the unclear documents is answered without them.
-    Every sum on both bases (`total_excl`, `total_incl`, ...): each tab reads its own (BASIS)."""
+    Every sum on both bases (`total_excl`, `total_incl`, ...): each tab reads its own (BASIS). `b2b_cited`: the numbers
+    B2B Charge's rows cite - a document one of them cites is a company's, whatever its card says, so it is never counted
+    as a student's: on a card no Account names it is unclear (the review of 30.11: a company's invoice-receipt on a card
+    keyed by a masked ח.פ reached a member of Student Charge alone, its number, name and amount)."""
+    b2b_cited = b2b_cited or set()
     months = months_back(today)
     parts = {p: {m: dict(_sums(), month=m, label=label_of(m), documents=[]) for m in months} for p in BASIS}
     vouchers = {m: _sums() for m in months}
@@ -176,6 +180,8 @@ def by_month(documents: list, sides: dict, keys: dict, today: date) -> dict:
         if kind is None:
             continue
         where = where_of(d, sides)
+        if where == "students" and number_of(d) in b2b_cited:
+            where = "unclear"
         day = day_of(d.get("value_date"))
         m = month_of(day) if day else None
         if m not in vouchers:

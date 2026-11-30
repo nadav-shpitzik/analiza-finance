@@ -876,14 +876,17 @@
     var tasks = VIEW.b2c.states.filter(function (s) { return s.task; }), rest = VIEW.b2c.states.filter(function (s) { return !s.task; });
     /* D3: the server counts "לטיפול" itself (its task states and the rows the books mark from 25.10.2026 on) */
     var open = p.tasks != null ? p.tasks : tasks.reduce(function (a, s) { return a + p.states[s.key].count; }, 0);
+    /* a tile is the current one only under the list: over "חשבוניות לפי חודש" none is (the review of 30.11, as the
+       companies' tab: b2Tiles), and pressing one shows its list */
+    var cur = state.sc.view === "invoices" ? null : undefined;
     return "<div class=\"fin-states\" role=\"group\" aria-label=\"שיבוץ התקבולים\"><div class=\"fin-stategroup\">" +
-      tile("tasks", "לטיפול", open, null, true) +
-      tasks.map(function (s) { var x = p.states[s.key]; return tile(s.key, s.label, x.count, money(x.money), true); }).join("") +
+      tile("tasks", "לטיפול", open, null, true, undefined, cur) +
+      tasks.map(function (s) { var x = p.states[s.key]; return tile(s.key, s.label, x.count, money(x.money), true, undefined, cur); }).join("") +
       /* QA 5 (24.11): every state, an empty one with its 0 - as a task's tile is - so it is clear the state exists and
          holds nothing ("החזר ממתין לאישור" went missing when empty) */
       "</div><div class=\"fin-stategroup rest\">" +
       rest.map(function (s) {
-        var x = p.states[s.key]; return tile(s.key, s.label, x.count, s.key === "no_money" ? null : money(x.money), false);
+        var x = p.states[s.key]; return tile(s.key, s.label, x.count, s.key === "no_money" ? null : money(x.money), false, undefined, cur);
       }).join("") + tile("", "הכל", p.count, null, false) + "</div></div>";
   }
   function periodSelect() {
@@ -3285,7 +3288,11 @@
   /* QA 26.11 (1): the batch's box is the one report of it - the box said "נשמר במאנדיי בשמך..." and a flash at the bottom
      said it again. The box is drawn with the students' list (batchHtml, booksPanel), so a flash says it only while that
      list is not on the screen (the companies' tab, "לפי מחזור") */
-  function batchShown() { return state.tab === "b2c" && !(state.sc.view === "cohorts" && cohortsPart()); }
+  /* where a batch's box is drawn: the students' list on the screen - not "לפי מחזור", not "חשבוניות לפי חודש" (the review
+     of 30.11: a batch that landed while that view was open was said nowhere), where a flash says it */
+  function batchShown() {
+    return state.tab === "b2c" && !(state.sc.view === "cohorts" && cohortsPart()) && !(state.sc.view === "invoices" && invOffered("b2c"));
+  }
   function failBatch(batch, e) {
     if (e && e.code === "no_scope") { CAN = { state: "no", why: "no_scope" }; }
     use("act", { action: batch.action, phase: "batch_failed", code: useWord(e && e.code) || "monday" });
@@ -4781,7 +4788,12 @@
       use("export", { list: el.dataset.export }); exportList(el.dataset.export); return;
     }
     if (el.dataset.exportIds) { exportWithIds(); return; }
-    if (el.dataset.bstate !== undefined) { state.sc.state = el.dataset.bstate; state.sc.open = {}; use("state"); redraw(); return; }
+    if (el.dataset.bstate !== undefined) {
+      /* a tile shows its list: from "חשבוניות לפי חודש" too (the review of 30.11) */
+      state.sc.state = el.dataset.bstate; state.sc.open = {};
+      if (state.sc.view === "invoices") { state.sc.view = "list"; }
+      use("state"); redraw(); return;
+    }
     if (el.dataset.b2state !== undefined) {
       state.b2.state = el.dataset.b2state; state.b2.view = "list"; state.b2.open = {};
       use("state");

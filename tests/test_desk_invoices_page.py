@@ -82,8 +82,8 @@ def test_the_view_is_the_servers_twelve_months_with_their_sums_and_total_and_wha
     page = text_of(html)
     assert "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון), מחוץ לטבלה: חשבונית אחת, 3,000.00 ₪." in page
     assert "בכרטיסים שלא ברור אם הם של סטודנט/ית או של חברה, מחוץ לטבלה: חשבונית אחת, 4,000.00 ₪." in page
-    # no tile is the current one outside the list
-    assert 'class="fin-tile on' not in html and "fin-tile on" not in html
+    # no tile is the current one outside the list (a tile is "fin-state"; the current one "fin-state on", aria-pressed)
+    assert 'class="fin-state' in html and 'class="fin-state on' not in html and 'aria-pressed="true" data-b2state' not in html
 
 
 def test_a_month_opened_lists_its_documents_a_credit_under_credits_and_what_it_counted_apart():

@@ -640,12 +640,12 @@ def _newest(entries: list) -> list:
     return sorted(entries, key=lambda e: (e["date"], int(e["number"]) if e["number"].isdigit() else 0), reverse=True)
 
 
-def invoices_of(documents: list, sides: dict, keys: dict, today: Any) -> dict:
+def invoices_of(documents: list, sides: dict, keys: dict, today: Any, b2b_cited: Optional[set] = None) -> dict:
     """What the books say was invoiced to the companies, by month (app/desk/invoices.py, Chava and Pini 30.11), on the same
     copy and the same sides as the lists - or {"error": its class} when it cannot be computed: the marks and the lists are
     shown all the same (an exception there never takes the part down), and the page says it is missing."""
     try:
-        return inv.by_month(documents, sides, keys, date.fromisoformat(str(today)))
+        return inv.by_month(documents, sides, keys, date.fromisoformat(str(today)), b2b_cited)
     except Exception as exc:  # noqa: BLE001 - said by class: no document, name or amount reaches the log
         logger.error("desk books: the invoices by month were not computed (%s)", type(exc).__name__)
         return {"error": type(exc).__name__}
@@ -696,7 +696,7 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
 
     cited = cited_numbers(sc_raw, a1.REF_COLUMN) | cited_numbers(b2_raw, B2["invoice"])
     sides = card_sides(documents, keys)
-    invoices = invoices_of(documents, sides, keys, view.get("today"))
+    invoices = invoices_of(documents, sides, keys, view.get("today"), cited_numbers(b2_raw, B2["invoice"]))
     by_words: dict = defaultdict(list)
     for r in view_rows:
         words = name_words(person_name(r.get("name")))  # "X | השלמת תשלום" is X's row; its full name is shown
