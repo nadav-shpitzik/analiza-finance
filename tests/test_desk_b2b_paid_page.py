@@ -14,7 +14,8 @@ from app.desk import dismissals as dz
 from app.desk import view as fd
 from tests.desk_fixtures import b2
 from tests.desk_page_view import answer
-from tests.test_desk_books import doc, run
+from tests.test_desk_b2b_paid import run
+from tests.test_desk_books import doc
 from tests.test_desk_page import NODE, drive
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
@@ -32,7 +33,8 @@ def rcpt(number, total, names, day="2026-11-05"):
 ROWS = [b2(1, billing="6", payment="2", amount="10000", invoice="50600", due="2026-11-09"),    # "חויב, ממתין לפירעון"
         b2(2, billing="6", payment="2", amount="5000", invoice="50601", due="2026-10-01"),     # "בפיגור"
         b2(3, billing="6", payment="2", amount="7000", invoice="50602", due="2026-10-01")]     # overdue, not paid
-DOCS = [inv(50600), rcpt(80600, "11800", ["50600"]), inv(50601), rcpt(80601, "11800", ["50601"]), inv(50602)]
+DOCS = [inv(50600), rcpt(80600, "11800", ["50600"]), inv(50601, total="5900"), rcpt(80601, "5900", ["50601"]),
+        inv(50602, total="8260")]
 
 
 def served(live=(), b2c=True, b2b=True) -> dict:

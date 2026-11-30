@@ -1756,6 +1756,9 @@
     doc: "המסמך יוסתר מהרשימה לכולם כ\"לא פער\", כל עוד הוא נשאר בחשבשבת כמו עכשיו: הסוג, הסכום, התאריך, השם בכרטיס, " +
       "והרשימה שהוא בה. כשמשהו מהם משתנה, המסמך חוזר לרשימה.",
     fill: "ההצעה תוסתר לכל המשתמשים כל עוד המספר והתאריך המוצעים לשורה לא השתנו. הצעה חדשה תוצג.",
+    /* FR-D3 as a mark (30.11): what its evidence holds (app/desk/b2b_paid.py `evidence`), and nothing else (the review) */
+    b2_mark: "הסימון יוסתר לכולם כ\"לא פער\", כל עוד החיוב והמסמכים שלו בחשבשבת נשארים כמו עכשיו: המספרים באסמכתת חשבונית, " +
+      "מצב חיוב, סטטוס תשלום, החשבוניות והקבלות ששילמו אותן. כשמשהו מהם משתנה, הסימון חוזר.",
     kept: "השולחן שומר מי הסתיר ומתי. לא מתבצע שינוי במאנדיי או בחשבשבת. חברי הלוח יכולים להחזיר את מה שהוסתר, מתחת לרשימה."
   };
   var NAG_ERRORS = {
@@ -1780,7 +1783,9 @@
   var NAG_OPEN = {};     /* the lists of what is hidden that are open: b2c, b2b, unclear */
   var UNDOING = "";      /* "kind:subject:id" of the "החזרה" on its way */
   function nagWord(kind) { return NAG_FILLS[kind] ? NAG_WORD.fill : NAG_WORD.gap; }
-  function nagSaid(kind) { return NAG_FILLS[kind] ? NAG_SAID.fill : NAG_MARKS[kind] ? NAG_SAID.mark : NAG_SAID.doc; }
+  function nagSaid(kind) {
+    return NAG_FILLS[kind] ? NAG_SAID.fill : NAG_ROW_BOARD[kind] === "b2" ? NAG_SAID.b2_mark : NAG_MARKS[kind] ? NAG_SAID.mark : NAG_SAID.doc;
+  }
   function mayNag() { return !(BODY && BODY.user && BODY.user.view_only === true); }
   function busyNag() { return !!NAG && NAG.phase === "saving"; }
   function nagKey(kind, subject) { return kind + ":" + subject; }

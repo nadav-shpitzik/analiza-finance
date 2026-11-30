@@ -11,11 +11,21 @@ from app.desk import b2b_paid as bp
 from app.desk import books as db
 from app.desk import dismissals as dz
 from app.desk import view as fd
-from tests.desk_fixtures import b2
-from tests.test_desk_books import doc, run
+from tests.desk_fixtures import TODAY, b2, reading_of, snap
+from tests.test_desk_books import copy, doc
 
 D = Decimal
 KEYS = {"30001": ["חברה בדויה"], "30002": ["חברה בדויה"], "30003": ["חברה אחרת"]}
+# the charges' Account as the desk's reading holds it (tests/desk_fixtures.b2's "A1"): its "מפתח חשבשבת" names two cards
+# (MON-43: a cell may name more than one); 30003 is another Account's
+ACCOUNTS = [{"id": "A1", "name": "לקוח A1", fd.AC["terms"]: "", fd.AC["hash_key"]: "30001, 30002"}]
+
+
+def run(sc_rows, docs, b2_rows=(), keys=None, accounts=None):
+    """(the part, the view, the reading) for these rows and this copy, the charges' Account with its keys."""
+    reading = reading_of(snap(list(sc_rows), list(b2_rows), accounts=list(accounts or ACCOUNTS)))
+    view = fd.build_view(reading, TODAY)
+    return db.compute(reading, view, copy(list(docs)), keys or {}), view, reading
 
 
 def inv(number, total="11800", card="30001", day="2026-11-03", doc_type=1, **kw) -> dict:
@@ -81,7 +91,7 @@ def test_only_the_same_customer_a_card_or_two_cards_one_account_names():
 
 
 def test_a_receipt_that_names_several_pays_them_only_when_its_amount_is_theirs_together_fr_l11():
-    rows = [unpaid(1, "50600"), unpaid(2, "50601")]
+    rows = [unpaid(1, "50600"), unpaid(2, "50601", amount="5000")]
     docs = [inv(50600, total="11800"), inv(50601, total="5900")]
     assert ids(docs + [rcpt(80600, "17700.50", ["50600", "50601"])], rows) == sorted([row_id(rows, 0), row_id(rows, 1)])
     # its amount is not theirs together: how it was split is the bookkeeper's, and it pays neither here
@@ -90,16 +100,18 @@ def test_a_receipt_that_names_several_pays_them_only_when_its_amount_is_theirs_t
     assert ids(docs + [rcpt(80600, "17700", ["50600-50601"])], rows) == sorted([row_id(rows, 0), row_id(rows, 1)])
 
 
-def test_every_number_a_row_cites_or_no_mark_and_only_a_billed_row_not_marked_paid():
-    paid_docs = [inv(50600), rcpt(80600, "11800", ["50600"]), inv(50601)]
-    rows = [unpaid(1, "50600, 50601"),                 # one of its two is not paid
-            unpaid(2, "50600", payment="1"),           # "שולם" already
-            unpaid(3, "50600", billing="1"),           # "מאושר לחיוב": not billed
-            unpaid(4, "50600", payment="0"),           # "שולם חלקית": the books say in full
-            unpaid(5, "50600", payment=""),            # empty status
-            unpaid(6, "50600 or so"),                  # an unreadable cell
-            unpaid(7, "")]                             # no number
-    assert ids(paid_docs, rows) == sorted([row_id(rows, 3), row_id(rows, 4)])
+def test_every_number_a_row_cites_or_no_mark_and_only_a_billed_row_whose_status_claims_it_unpaid():
+    paid = [n for k in range(2, 9) for n in (inv(50600 + k), rcpt(80600 + k, "11800", [str(50600 + k)]))]
+    docs = [inv(50600), rcpt(80600, "11800", ["50600"]), inv(50601)] + paid
+    rows = [unpaid(1, "50600, 50601", amount="20000"),  # one of its two is not paid
+            unpaid(2, "50602", payment="1"),            # "שולם" already
+            unpaid(3, "50603", billing="1"),            # "מאושר לחיוב": not billed
+            unpaid(4, "50604", payment="0"),            # "שולם חלקית": the books say in full
+            unpaid(5, "50605", payment=""),             # empty status
+            unpaid(6, "50606 or so"),                   # an unreadable cell
+            unpaid(7, ""),                              # no number
+            unpaid(8, "50608", payment="5")]            # a label the desk does not know: no claim it is unpaid
+    assert ids(docs, rows) == sorted([row_id(rows, 3), row_id(rows, 4)])
 
 
 def test_a_number_two_valid_documents_carry_or_a_draft_pays_nothing_fr_3_fr_2():
@@ -134,8 +146,8 @@ def test_what_of_the_open_balance_the_books_say_was_paid_and_tasks_beyond_its_st
     rows = [unpaid(1, "50600", amount="10000", due="2026-11-09"),        # due today: "חויב, ממתין לפירעון", no task
             unpaid(2, "50601", amount="5000", due="2026-10-01"),         # overdue: a task already
             unpaid(3, "50602", amount="7000", payment="0", paid="1000")]  # partly paid: no open money
-    docs = [inv(50600), rcpt(80600, "11800", ["50600"]), inv(50601), rcpt(80601, "11800", ["50601"]),
-            inv(50602), rcpt(80602, "11800", ["50602"])]
+    docs = [inv(50600), rcpt(80600, "11800", ["50600"]), inv(50601, total="5900"), rcpt(80601, "5900", ["50601"]),
+            inv(50602, total="8260"), rcpt(80602, "8260", ["50602"])]
     merged, _v = laid(docs, rows)
     states = {r["id"]: r["state"] for r in merged["b2b"]["rows"]}
     assert [states[row_id(rows, i)] for i in range(3)] == ["open", "overdue", "partial"]
@@ -158,8 +170,8 @@ def test_not_a_gap_hides_it_under_the_companies_tab_and_it_comes_back_when_its_e
     assert "books_b2b_paid" not in row["flags"] and not row.get("books")
     assert [(x["kind"], x["subject"]) for x in hidden["b2b"]["books"]["hidden"]] == [(bp.KIND, row_id(rows, 0))]
     assert hidden["b2b"]["books"]["open_paid"]["count"] == 0
-    # another receipt came in: the evidence moved, the mark is back, and says it was hidden
-    back, _v = laid(docs + [rcpt(80601, "100", ["50600"])], rows, live=live)
+    # its status moved ("שולם חלקית"): the evidence moved, the mark is back, and says it was hidden
+    back, _v = laid(docs, [unpaid(1, "50600", payment="0")], live=live)
     row = {r["id"]: r for r in back["b2b"]["rows"]}[row_id(rows, 0)]
     assert row["books"][0]["returned"]["by"] == 7
 
@@ -167,6 +179,48 @@ def test_not_a_gap_hides_it_under_the_companies_tab_and_it_comes_back_when_its_e
 def test_the_kind_is_the_companies_and_its_evidence_is_its_list():
     assert dz.BOARDS[bp.KIND] == ("b2b",) and dz.TAB[bp.KIND] == "b2b" and dz.WORD[bp.KIND] == fd.NAG_WORD
     rows = [unpaid(1, "50600")]
-    paid = bp.paid_invoices([inv(50600), rcpt(80600, "11800", ["50600"])], KEYS)
+    paid = bp.paid_in_full(bp.Books([inv(50600), rcpt(80600, "11800", ["50600"])]), {"30001"})
     view_row = {"id": row_id(rows, 0), "billing_idx": "6", "payment_idx": "2"}
     assert tuple(bp.evidence(row_id(rows, 0), view_row, ["50600"], paid)) == dz.EVIDENCE[bp.KIND]
+
+
+
+# ---- the rules the hostile review of 30.11 added, each with the case it proved (tests/test_review_b2b_paid.py) ---------
+def test_the_customer_is_the_charges_own_account_by_its_id_never_a_name():
+    """The cards are the charge's own Account's "מפתח חשבשבת", read with the desk's reading by the Account's id: an invoice
+    and its receipt on another Account's card pay nothing of this charge, whatever the Accounts are named."""
+    rows = [unpaid(1, "50600")]
+    other = [{"id": "A1", "name": "לקוח A1", fd.AC["terms"]: "", fd.AC["hash_key"]: "30001"},
+             {"id": "A9", "name": "לקוח A1", fd.AC["terms"]: "", fd.AC["hash_key"]: "30003"}]
+    part, _v, _r = run([], [inv(50600, card="30003"), rcpt(80600, "11800", ["50600"], card="30003")], rows, accounts=other)
+    assert part["marks"] == {}
+    # an Account with no key names no card: nothing is certain
+    part, _v, _r = run([], [inv(50600), rcpt(80600, "11800", ["50600"])], rows,
+                       accounts=[{"id": "A1", "name": "לקוח A1", fd.AC["hash_key"]: ""}])
+    assert part["marks"] == {}
+
+
+def test_more_than_the_invoice_or_one_payment_recorded_twice_is_not_certain():
+    rows = [unpaid(1, "50600")]
+    assert ids([inv(50600), rcpt(80600, "11800", ["50600"]), rcpt(80601, "50", ["50600"])], rows) == []
+    # FR-A2: two receipts of one amount on one day, each half: a payment recorded twice, or two halves - not certain
+    assert ids([inv(50600), rcpt(80600, "5900", ["50600"]), rcpt(80601, "5900", ["50600"])], rows) == []
+    assert ids([inv(50600), rcpt(80600, "5900", ["50600"]), rcpt(80601, "5900", ["50600"], day="2026-11-21")], rows) == [
+        row_id(rows, 0)]
+
+
+def test_before_the_window_of_b2b_charge_nothing_counts_fr_7():
+    rows = [unpaid(1, "50600")]
+    assert ids([inv(50600, day="2025-11-26"), rcpt(80600, "11800", ["50600"])], rows) == []
+    assert ids([inv(50600, day="2025-11-27"), rcpt(80600, "11800", ["50600"], day="2025-12-01")], rows) == [row_id(rows, 0)]
+
+
+def test_a_receipt_that_names_a_number_of_another_kind_pays_nothing():
+    """A receipt that names a proforma, a credit or another receipt beside the invoice: what it pays is not certain."""
+    rows = [unpaid(1, "50600")]
+    for other in (doc(40520, doc_type=78, card="30001", name="חברה בדויה"),
+                  doc(80599, doc_type=31, card="30001", name="חברה בדויה")):
+        n = other["doc_number"]
+        assert ids([inv(50600), other, rcpt(80600, "11800", ["50600", n])], rows) == [], n
+    # a number no document of the copy carries (a cheque's, a bank's) is not a document: it is not read
+    assert ids([inv(50600), rcpt(80600, "11800", ["50600", "77777"])], rows) == [row_id(rows, 0)]

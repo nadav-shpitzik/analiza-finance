@@ -51,9 +51,13 @@ from tests.desk_fixtures import b2 as b2_row  # noqa: E402
 B2B = B2B + [b2_row(70, billing="6", payment="2", amount="10000", invoice="50502")]
 
 
+# the charges' Account as the desk's reading holds it, with its "מפתח חשבשבת": FR-D3's mark reads the cards there
+ACCOUNTS = [{"id": "A1", "name": "לקוח A1", fd.AC["terms"]: "", fd.AC["hash_key"]: "30001"}]
+
+
 def computed(rows=ROWS, docs=ALL_DOCS, b2b=B2B, keys=KEYS) -> tuple:
     """(the part compute gives - nothing hidden - the view, the reading)."""
-    reading = reading_of(snap(list(rows), list(b2b)))
+    reading = reading_of(snap(list(rows), list(b2b), accounts=ACCOUNTS))
     view = fd.build_view(reading, TODAY)
     return db.compute(reading, view, copy(list(docs)), keys), view, reading
 
@@ -445,7 +449,7 @@ def desk_books(mem: MemoryDismissals, docs=WHOLE_DOCS, **over) -> tuple:
 
 
 def a_reading(rows=ROWS, n: int = 1) -> tuple:
-    reading = reading_of(snap(list(rows), list(B2B)), n)
+    reading = reading_of(snap(list(rows), list(B2B), accounts=ACCOUNTS), n)
     return reading, fd.build_view(reading, TODAY)
 
 

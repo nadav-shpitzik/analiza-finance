@@ -677,7 +677,9 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
                 m["kind"], item_id, entry, rows_by_id[item_id], held, not_yet=late_numbers(entry, idx))))
     # FR-D3 as a mark (30.11, app/desk/b2b_paid.py): a company charge the books say was paid in full while monday says it
     # was not. Kept with the marks, by its row's id (a B2B Charge item; monday's ids are one space), its kind its own
-    for item_id, m in b2b_paid.marks(b2_raw, (view.get("b2b") or {}).get("rows") or [], documents, keys).items():
+    # (the customer's cards are the charge's own Account's "מפתח חשבשבת", read with the desk's reading - never by a name)
+    for item_id, m in b2b_paid.marks(b2_raw, (view.get("b2b") or {}).get("rows") or [], documents,
+                                     reading.get("accounts") or []).items():
         name = next((r.get("name", "") for r in (view.get("b2b") or {}).get("rows") or [] if r["id"] == item_id), "")
         marks[item_id] = [dict(m, name=name)]
     fills = proposals(sc_raw, b2_raw, documents, keys, rows_by_id, c2)
@@ -858,7 +860,9 @@ def merge(view: dict, part: dict) -> dict:
         b2rows, open_paid, extra = [], {"count": 0, "money": Decimal("0")}, Counter()
         tasks = set(B2B_TASK_STATES)
         for r in view["b2b"]["rows"]:
-            mine = [m for m in marks.get(r["id"]) or () if m["kind"] in dz.B2B_MARK_KINDS]
+            # laid only on a row that still reads as the mark was judged on: a held part's mark on a newer reading of a
+            # charge marked paid since, or citing other numbers, says nothing (the review of 30.11)
+            mine = [m for m in marks.get(r["id"]) or () if m["kind"] in dz.B2B_MARK_KINDS and b2b_paid.still_judged(m, r)]
             if mine:
                 r = dict(r, flags=list(r["flags"]) + [m["kind"] for m in mine if m["kind"] not in r["flags"]],
                          books=[_laid(m) for m in mine], books_task=any((m.get("on") or "") >= era for m in mine))
@@ -870,7 +874,9 @@ def merge(view: dict, part: dict) -> dict:
             b2rows.append(r)
         came_back = [b for x in b2rows for b in x.get("books") or [] if b.get("returned")] + [
             e for e in documents if e.get("returned")]
-        out["b2b"] = dict(view["b2b"], rows=b2rows, books={
+        # one count of "לטיפול": a company's line in "לפי לקוח" (the page, its total and its file) counts what its list holds
+        customers = [dict(c, tasks=c["tasks"] + extra.get(c["id"], 0)) for c in view["b2b"].get("customers") or []]
+        out["b2b"] = dict(view["b2b"], rows=b2rows, customers=customers, books={
             "title": BOOKS_LIST_TITLE, "about": COMPANIES_ABOUT, "documents": documents,
             "vouchers": n, "vouchers_said": (VOUCHERS_SAID % (VOUCHER_CARD, "מסמך אחד" if n == 1 else "%d מסמכים" % n))
             if n else "", "hidden": hidden, "hidden_counts": _by_kind(hidden),
