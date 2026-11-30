@@ -85,12 +85,12 @@ import logging
 import threading
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
-from ..books.doctypes import DRAFT_STATUS, INFERRED, role
+from ..books.doctypes import DRAFT_STATUS, role
 from ..books.store import BooksStoreError, not_ready, summarize_series
 from ..monday.client import MondayError, MondayReader
 from ..recon import receipt_dates as a1
@@ -100,12 +100,13 @@ from ..recon import ref_fill as fr_c2
 from ..recon.cards import (ERA_FROM, INVOICE, INVOICE_RECEIPT, KEY_MASK, LISTED_ROLES, NAME_CARD, PLACES,  # noqa: F401
                            PROFORMA, STUDENT_WINDOW_YEAR, VOUCHER_CARD, account_keys_of, card_of, card_sides,
                            cited_numbers, name_words, no_card_why, norm_key, norm_name, person_name, place_of, side_card,
-                           side_of)
+                           side_of, type_name)
 from ..recon.cards import day_of as _day
 from ..recon.cards import money_of as _money
 from ..recon.cards import number_of as _number
 from ..recon.reading import Board, check_board
 from . import dismissals as dz
+from . import invoices as inv
 from .dismissals_store import DismissalRefused
 from .reading import AC, ACCOUNTS_BOARD, B2, masked
 from .view import (BOOKS_FILL_BUTTON, BOOKS_LIST_TITLE, BOOKS_UNCLEAR_TITLE, DESK_TZ, LEGEND_FLAGS, P_PROBLEM, P_UNPAID,
@@ -263,13 +264,6 @@ WAIT_S = 30
 def money_text(v: Decimal) -> str:
     """An amount as the desk's rows and files write one: agorot, thousands with a comma, the shekel after it."""
     return "{:,.2f} ₪".format(v)
-
-
-def type_name(doc_type: Any) -> str:
-    try:
-        return INFERRED[int(doc_type)][1]
-    except (KeyError, TypeError, ValueError):
-        return "סוג %s" % doc_type
 
 
 # ---- the marks -------------------------------------------------------------------------------------------------------
@@ -644,6 +638,17 @@ def _newest(entries: list) -> list:
     return sorted(entries, key=lambda e: (e["date"], int(e["number"]) if e["number"].isdigit() else 0), reverse=True)
 
 
+def invoices_of(documents: list, sides: dict, keys: dict, today: Any) -> dict:
+    """What the books say was invoiced to the companies, by month (app/desk/invoices.py, Chava and Pini 30.11), on the same
+    copy and the same sides as the lists - or {"error": its class} when it cannot be computed: the marks and the lists are
+    shown all the same (an exception there never takes the part down), and the page says it is missing."""
+    try:
+        return inv.by_month(documents, sides, keys, date.fromisoformat(str(today)))
+    except Exception as exc:  # noqa: BLE001 - said by class: no document, name or amount reaches the log
+        logger.error("desk books: the invoices by month were not computed (%s)", type(exc).__name__)
+        return {"error": type(exc).__name__}
+
+
 def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
     """The books part of one reading and one whole copy: the marks, the proposals (D4: `fills`, {item id: {"values",
     "documents", "mark"}}, and on each students' document proposed, its `proposal`), the three lists and the vouchers'
@@ -682,6 +687,7 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
 
     cited = cited_numbers(sc_raw, a1.REF_COLUMN) | cited_numbers(b2_raw, B2["invoice"])
     sides = card_sides(documents, keys)
+    invoices = invoices_of(documents, sides, keys, view.get("today"))
     by_words: dict = defaultdict(list)
     for r in view_rows:
         words = name_words(person_name(r.get("name")))  # "X | השלמת תשלום" is X's row; its full name is shown
@@ -722,7 +728,7 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
                 e.pop("evidence", None)
     return {"marks": marks, "notes": notes, "fills": fills, "receipts": receipts, "reading_at": reading.get("read_at"),
             "students": _newest(lists["students"]), "companies": _newest(lists["companies"]),
-            "unclear": _newest(lists["unclear"]), "vouchers": vouchers, "places": places,
+            "unclear": _newest(lists["unclear"]), "vouchers": vouchers, "invoices": invoices, "places": places,
             "counts": dict(Counter(places.values())), "buckets": {i: e["bucket"] for i, e in analysis["rows"].items()}}
 
 
@@ -835,6 +841,7 @@ def merge(view: dict, part: dict) -> dict:
         b2c["books"] = {"title": BOOKS_LIST_TITLE, "about": STUDENTS_ABOUT, "documents": documents, "hidden": hidden,
                         "hidden_counts": _by_kind(hidden), "returned_counts": _by_kind(came_back)}
         out["b2c"] = b2c
+    invoices = part.get("invoices")
     if view.get("b2b") is not None:
         n = int(part.get("vouchers") or 0)
         documents, hidden = list(part.get("companies") or []), _dismissed(part, "b2b", laid)
@@ -842,12 +849,29 @@ def merge(view: dict, part: dict) -> dict:
             "title": BOOKS_LIST_TITLE, "about": COMPANIES_ABOUT, "documents": documents,
             "vouchers": n, "vouchers_said": (VOUCHERS_SAID % (VOUCHER_CARD, "מסמך אחד" if n == 1 else "%d מסמכים" % n))
             if n else "", "hidden": hidden, "hidden_counts": _by_kind(hidden),
-            "returned_counts": _by_kind([e for e in documents if e.get("returned")])})
+            "returned_counts": _by_kind([e for e in documents if e.get("returned")]),
+            # Chava and Pini 30.11: what the books say was invoiced to the companies, by month (app/desk/invoices.py)
+            "invoices": invoices_out(invoices)})
     documents, hidden = list(part.get("unclear") or []), _dismissed(part, "unclear", laid)
     out["books_unclear"] = {"title": BOOKS_UNCLEAR_TITLE, "about": UNCLEAR_ABOUT, "documents": documents, "hidden": hidden,
                             "hidden_counts": _by_kind(hidden),
-                            "returned_counts": _by_kind([e for e in documents if e.get("returned")])}
+                            "returned_counts": _by_kind([e for e in documents if e.get("returned")]),
+                            # the invoices by month on cards whose side is not clear: counts and sums only, and only here,
+                            # where a member of both charge boards is answered (view.visible_part)
+                            "invoices": (invoices or {}).get("unclear") if invoices and "error" not in invoices else None}
     return out
+
+
+def invoices_out(invoices: Optional[dict]) -> Optional[dict]:
+    """The companies' tab's share of the invoices by month: its words, its months and totals (never the unclear ones, which
+    `books_unclear` carries), or {"error": ...} as computed; None with no part computed yet (`none`, `off`)."""
+    if not invoices:
+        return None
+    if "error" in invoices:
+        return {"error": invoices["error"], "title": inv.TITLE}
+    months = invoices["months"]
+    return {"title": inv.TITLE, "about": inv.ABOUT, "figure": inv.FIGURE,
+            "months": months, "totals": invoices["totals"]}
 
 
 def reading_whole(reading: dict) -> bool:
@@ -1059,7 +1083,8 @@ class DeskBooks:
     def _made(self, state: str, reasons: list, base: Optional[dict] = None) -> dict:
         part = dict(base or {}, state=state, reasons=list(reasons))
         if base is None:
-            part.update(as_of=None, marks={}, notes={}, fills={}, students=[], companies=[], unclear=[], vouchers=0)
+            part.update(as_of=None, marks={}, notes={}, fills={}, students=[], companies=[], unclear=[], vouchers=0,
+                        invoices=None)
         # the key names the part (the merged view is kept by it, the totals and the files are asked by it): two parts differ
         # in it whenever what they say differs - their state, their copy's time, the computation they come from (when, and
         # which of this instance's: two in one second, a copy whose run moved and kept its time, are two) and their reasons

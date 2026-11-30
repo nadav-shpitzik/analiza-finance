@@ -31,7 +31,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Optional
 
-from ..books.doctypes import VALID_STATUS, role
+from ..books.doctypes import INFERRED, VALID_STATUS, role
 from . import receipt_dates as a1
 from .reading import AC
 
@@ -80,6 +80,16 @@ def day_of(v: Any) -> Optional[date]:
     if isinstance(v, date):
         return v
     return a1.parse_day(v)
+
+
+def type_name(doc_type: Any) -> str:
+    """A document's type as the desk says it (the inferred names, app/books/doctypes.py); "סוג N" for one it does not know.
+    Moved here from app/desk/books.py on 30.11, so the desk's lists and its invoices by month (app/desk/invoices.py) say a
+    type in one set of words."""
+    try:
+        return INFERRED[int(doc_type)][1]
+    except (KeyError, TypeError, ValueError):
+        return "סוג %s" % doc_type
 
 
 # ---- names and keys --------------------------------------------------------------------------------------------------
