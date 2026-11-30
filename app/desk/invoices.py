@@ -52,6 +52,12 @@ FIGURE = "חשבוניות שהופקו החודש"
 ABOUT = ("חשבוניות מס וחשבוניות מס/קבלה תקפות שהופקו בחשבשבת, בכרטיס שהוא מפתח חשבשבת של חברה בלוח החברות, לפי החודש של "
          "תאריך המסמך. הסכומים ללא מע\"מ. חשבוניות זיכוי, וחשבונית בסכום שלילי, בעמודה נפרדת ולא מקטינות את מספר "
          "החשבוניות. טיוטות וחשבונות עסקה לא נספרים.")
+# the students' tab (30.11, Chava: "תוכל לעשות אותו דבר בי טו סי?"): the same, on the students' cards, with VAT as the tab
+TITLE_STUDENTS = "חשבוניות לסטודנטים לפי חודש"
+ABOUT_STUDENTS = ("חשבוניות מס וחשבוניות מס/קבלה תקפות שהופקו בחשבשבת, בכרטיס של סטודנט/ית, לפי החודש של תאריך המסמך. "
+                  "כרטיס של סטודנט/ית: כרטיס שיש בו חשבונית מס/קבלה ואין בו חשבון עסקה, ושאינו מפתח חשבשבת של חברה. "
+                  "הסכומים כוללים מע\"מ. חשבוניות זיכוי, וחשבונית בסכום שלילי, בעמודה נפרדת ולא מקטינות את מספר "
+                  "החשבוניות. טיוטות לא נספרות.")
 
 
 def month_of(d: date) -> str:
@@ -73,8 +79,6 @@ def label_of(month: str) -> str:
     return "%s %s" % (HE_MONTHS[int(m) - 1], y)
 
 
-
-
 def kind_of(doc: dict) -> Optional[str]:
     """"invoice", "credit", or None for a document that is neither (another type, or not valid): rules 1 and 2."""
     if doc.get("status") != VALID_STATUS:
@@ -91,46 +95,58 @@ def kind_of(doc: dict) -> Optional[str]:
 
 
 def where_of(doc: dict, sides: dict) -> Optional[str]:
-    """"companies", "vouchers", "unclear", or None for a student's card (rule 4)."""
+    """"companies", "students", "vouchers" or "unclear" (rule 4): the desk's own side of the document's card."""
     if card_of(doc) == VOUCHER_CARD:
         return "vouchers"
     side, _why = side_of(doc, sides)
-    return {"company": "companies", "unclear": "unclear"}.get(side)
+    return {"company": "companies", "student": "students", "unclear": "unclear"}.get(side)
+
+
+# each part's basis (FR-M3): the companies' tab says every amount before VAT, the students' with it
+BASIS = {"companies": "excl", "students": "incl"}
+BASES = ("excl", "incl")
 
 
 def _sums() -> dict:
-    return {"count": 0, "total_excl": ZERO, "credits": 0, "credits_excl": ZERO, "no_total": 0}
+    out = {"count": 0, "credits": 0}
+    for b in BASES:
+        out.update({"total_" + b: ZERO, "credits_" + b: ZERO, "no_total_" + b: 0})
+    return out
 
 
-def _add(sums: dict, kind: str, amount: Optional[Decimal]) -> None:
-    """A document into its part's sums, by its size - an invoice's as its line says it (`_entry`), so a month always ties to
-    the documents it opens to, even when the books' two totals disagree in sign (the review of 30.11: a tax invoice of +20
-    with VAT and -500 before it, a taxable line and a larger exempt discount, took 500 off a month whose line said +500).
-    Its kind is FR-4's as the desk reads it everywhere (`kind_of`, by the total with VAT, as cards.place_of)."""
-    if kind == "invoice":
-        sums["count"] += 1
-        if amount is not None:
-            sums["total_excl"] += abs(amount)
-    else:
-        sums["credits"] += 1
-        if amount is not None:
-            sums["credits_excl"] += abs(amount)
-    if amount is None:
-        sums["no_total"] += 1
+def _amounts(doc: dict) -> dict:
+    return {b: money_of(doc.get("total_" + b)) for b in BASES}
 
 
-def _net(sums: dict) -> dict:
-    return dict(sums, net_excl=sums["total_excl"] - sums["credits_excl"])
+def _add(sums: dict, kind: str, amounts: dict) -> None:
+    """A document into its part's sums, on both bases, by its size - an invoice's as its line says it (`_entry`), so a month
+    always ties to the documents it opens to, even when the books' two totals disagree in sign (the review of 30.11: a tax
+    invoice of +20 with VAT and -500 before it, a taxable line and a larger exempt discount, took 500 off a month whose line
+    said +500). Its kind is FR-4's as the desk reads it everywhere (`kind_of`, by the total with VAT, as cards.place_of)."""
+    sums["count" if kind == "invoice" else "credits"] += 1
+    for b, amount in amounts.items():
+        if amount is None:
+            sums["no_total_" + b] += 1
+        else:
+            sums[("total_" if kind == "invoice" else "credits_") + b] += abs(amount)
 
 
-def _entry(doc: dict, kind: str, amount: Optional[Decimal], keys: dict) -> dict:
+def _net(sums: dict, basis: str) -> dict:
+    """The sums with each basis' net, and `no_total` of the part's own basis (what its page says)."""
+    return dict(sums, **{"net_" + b: sums["total_" + b] - sums["credits_" + b] for b in BASES},
+                no_total=sums["no_total_" + basis])
+
+
+def _entry(doc: dict, kind: str, keys: dict) -> dict:
     day = day_of(doc.get("value_date"))
-    return {"number": str(doc.get("doc_number") or ""), "type": doc.get("doc_type"), "type_name": type_name(doc.get("doc_type")),
-            "date": day.isoformat() if day else "", "kind": kind,
-            # a credit's line says its amount below zero, whatever sign the books wrote it with: it takes away
-            "amount_excl": None if amount is None else (abs(amount) if kind == "invoice" else -abs(amount)),
-            "card": str(doc.get("account_name") or ""), "accounts": sorted(set(keys.get(norm_key(doc.get("account_key")), []))),
-            "missing": bool(doc.get("missing"))}
+    # a credit's line says its amount below zero, whatever sign the books wrote it with: it takes away
+    sign = 1 if kind == "invoice" else -1
+    return dict({"number": str(doc.get("doc_number") or ""), "type": doc.get("doc_type"),
+                 "type_name": type_name(doc.get("doc_type")), "date": day.isoformat() if day else "", "kind": kind,
+                 "card": str(doc.get("account_name") or ""),
+                 "accounts": sorted(set(keys.get(norm_key(doc.get("account_key")), []))),
+                 "missing": bool(doc.get("missing"))},
+                **{"amount_" + b: None if a is None else sign * abs(a) for b, a in _amounts(doc).items()})
 
 
 def _order(e: dict) -> tuple:
@@ -138,17 +154,23 @@ def _order(e: dict) -> tuple:
     return (e["date"], int(n) if n is not None else 0)
 
 
+SUMMED = ("count", "credits") + tuple(k + b for b in BASES for k in ("total_", "credits_", "no_total_"))
+
+
 def by_month(documents: list, sides: dict, keys: dict, today: date) -> dict:
     """{"months": [one per month of `months_back(today)`, newest first: its sums (rule 1-5), `net_excl`, its companies'
-    documents newest first, and the vouchers' sums], "totals": the same summed over the months, "unclear": {month: sums} and
-    its "totals"} - the unclear apart, so a reader who may not see the unclear documents is answered without them."""
+    documents newest first, and the vouchers' sums], "totals": the same summed over the months - the companies' tab's, as
+    before; "students": the same of the students' cards (30.11, Chava: "תוכל לעשות אותו דבר בי טו סי?"); "unclear": {month:
+    sums} and its "totals"} - the unclear apart, so a reader who may not see the unclear documents is answered without them.
+    Every sum on both bases (`total_excl`, `total_incl`, ...): each tab reads its own (BASIS)."""
     months = months_back(today)
-    rows = {m: dict(_sums(), month=m, label=label_of(m), documents=[], vouchers=_sums()) for m in months}
+    parts = {p: {m: dict(_sums(), month=m, label=label_of(m), documents=[]) for m in months} for p in BASIS}
+    vouchers = {m: _sums() for m in months}
     unclear = {m: _sums() for m in months}
     # a valid invoice or credit that falls in no month of the view is counted and said, each in its own part, never lost
     # silently (the review of 30.11: an undated one on the vouchers' card or an unclear card was in no count): with no date
     # in the copy (`undated`), or dated after the desk's month (`later`); one older than the twelfth month is history
-    outside = {p: {"undated": 0, "later": 0} for p in ("companies", "vouchers", "unclear")}
+    outside = {p: {"undated": 0, "later": 0} for p in ("companies", "students", "vouchers", "unclear")}
     for d in documents:
         kind = kind_of(d)
         if kind is None:
@@ -156,30 +178,37 @@ def by_month(documents: list, sides: dict, keys: dict, today: date) -> dict:
         where = where_of(d, sides)
         day = day_of(d.get("value_date"))
         m = month_of(day) if day else None
-        if m not in rows:
+        if m not in vouchers:
             if where in outside and (day is None or m > months[0]):
                 outside[where]["undated" if day is None else "later"] += 1
             continue
-        amount = money_of(d.get("total_excl"))
-        if where == "companies":
-            _add(rows[m], kind, amount)
-            rows[m]["documents"].append(_entry(d, kind, amount, keys))
+        amounts = _amounts(d)
+        if where in parts:
+            _add(parts[where][m], kind, amounts)
+            parts[where][m]["documents"].append(_entry(d, kind, keys))
         elif where == "vouchers":
-            _add(rows[m]["vouchers"], kind, amount)
+            _add(vouchers[m], kind, amounts)
         elif where == "unclear":
-            _add(unclear[m], kind, amount)
-    out, total, vouchers, unclear_total = [], _sums(), _sums(), _sums()
+            _add(unclear[m], kind, amounts)
+    out: dict = {}
+    for part, rows in parts.items():
+        basis = BASIS[part]
+        listed, total, apart = [], _sums(), _sums()
+        for m in months:
+            row = rows[m]
+            row["documents"].sort(key=_order, reverse=True)
+            row["missing"] = sum(1 for e in row["documents"] if e["missing"])
+            for k in SUMMED:
+                total[k] += row[k]
+                apart[k] += vouchers[m][k]
+            listed.append(dict(_net(row, basis), vouchers=_net(vouchers[m], basis)))
+        out[part] = {"months": listed, "totals": dict(_net(total, basis), vouchers=dict(_net(apart, basis),
+                                                                                       **outside["vouchers"]),
+                                                      **outside[part])}
+    unclear_total = _sums()
     for m in months:
-        row = rows[m]
-        row["documents"].sort(key=_order, reverse=True)
-        row["missing"] = sum(1 for e in row["documents"] if e["missing"])
-        for k in ("count", "total_excl", "credits", "credits_excl", "no_total"):
-            total[k] += row[k]
-            vouchers[k] += row["vouchers"][k]
+        for k in SUMMED:
             unclear_total[k] += unclear[m][k]
-        row["vouchers"] = _net(row["vouchers"])
-        out.append(_net(row))
-    return {"months": out, "totals": dict(_net(total), vouchers=dict(_net(vouchers), **outside["vouchers"]),
-                                          **outside["companies"]),
-            "unclear": {"months": {m: _net(unclear[m]) for m in months},
-                        "totals": dict(_net(unclear_total), **outside["unclear"])}}
+    return {"months": out["companies"]["months"], "totals": out["companies"]["totals"], "students": out["students"],
+            "unclear": {"months": {m: _net(unclear[m], "excl") for m in months},
+                        "totals": dict(_net(unclear_total, "excl"), **outside["unclear"])}}

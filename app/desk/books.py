@@ -848,7 +848,9 @@ def merge(view: dict, part: dict) -> dict:
         came_back = [b for x in rows for b in x.get("books") or [] if b.get("returned")] + [
             e for e in documents if e.get("returned")]
         b2c["books"] = {"title": BOOKS_LIST_TITLE, "about": STUDENTS_ABOUT, "documents": documents, "hidden": hidden,
-                        "hidden_counts": _by_kind(hidden), "returned_counts": _by_kind(came_back)}
+                        "hidden_counts": _by_kind(hidden), "returned_counts": _by_kind(came_back),
+                        # 30.11 (Chava: "תוכל לעשות אותו דבר בי טו סי?"): the students' invoices by month, with VAT
+                        "invoices": invoices_out(part.get("invoices"), "students")}
         out["b2c"] = b2c
     invoices = part.get("invoices")
     if view.get("b2b") is not None:
@@ -895,16 +897,18 @@ def merge(view: dict, part: dict) -> dict:
     return out
 
 
-def invoices_out(invoices: Optional[dict]) -> Optional[dict]:
-    """The companies' tab's share of the invoices by month: its words, its months and totals (never the unclear ones, which
-    `books_unclear` carries), or {"error": ...} as computed; None with no part computed yet (`none`, `off`)."""
+def invoices_out(invoices: Optional[dict], part: str = "companies") -> Optional[dict]:
+    """A tab's share of the invoices by month - the companies' (`part` "companies") or the students' - its words, its basis
+    (inv.BASIS: before VAT, or with it), its months and totals (never the unclear ones, which `books_unclear` carries), or
+    {"error": ...} as computed; None with no part computed yet (`none`, `off`)."""
+    title, about = (inv.TITLE, inv.ABOUT) if part == "companies" else (inv.TITLE_STUDENTS, inv.ABOUT_STUDENTS)
     if not invoices:
         return None
     if "error" in invoices:
-        return {"error": invoices["error"], "title": inv.TITLE}
-    months = invoices["months"]
-    return {"title": inv.TITLE, "about": inv.ABOUT, "figure": inv.FIGURE,
-            "months": months, "totals": invoices["totals"]}
+        return {"error": invoices["error"], "title": title}
+    src = invoices if part == "companies" else invoices["students"]
+    return {"title": title, "about": about, "figure": inv.FIGURE, "basis": inv.BASIS[part],
+            "months": src["months"], "totals": src["totals"]}
 
 
 def reading_whole(reading: dict) -> bool:

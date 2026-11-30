@@ -207,3 +207,41 @@ def test_a_document_in_no_month_is_counted_in_its_own_part_never_another():
     assert (t["vouchers"]["undated"], t["vouchers"]["later"]) == (1, 1)
     assert (u["undated"], u["later"]) == (1, 1)
     assert t["count"] == t["vouchers"]["count"] == u["count"] == 0
+
+
+# ---- the students' tab (30.11, Chava: "תוכל לעשות אותו דבר בי טו סי?") ---------------------------------------------------
+def student(number, total="4000", day="2026-11-04", doc_type=2, card="20001", name="דנה לוי", **kw) -> dict:
+    return doc(number, total=total, day=day, doc_type=doc_type, card=card, name=name, **kw)
+
+
+def test_the_students_are_the_students_cards_with_vat_and_the_companies_never_among_them():
+    """The same rules on the students' cards (the desk's side: a card that holds an invoice-receipt and no proforma, no
+    Account's key), with VAT, as the students' tab says every amount: an invoice-receipt and a tax invoice there are
+    invoices issued; a credit there apart; a company's, the vouchers' and an unclear card's never here."""
+    docs = [student(62600, total="4000"), student(62601, total="2500", card="20002", name="יואב שטרן"),
+            student(50610, doc_type=1, total="1180", card="20002", name="יואב שטרן"),       # a tax invoice on a student's card
+            student(70600, doc_type=3, total="1000", card="20001"),                         # a credit
+            company(50600, excl="10000"), company(50601, card="10091", excl="7000"),
+            doc(50603, doc_type=1, day="2026-11-06", card="20009", excl="4000")]
+    part, _v, _r = run([], docs, keys=KEYS)
+    s = {m["month"]: m for m in part["invoices"]["students"]["months"]}["2026-11"]
+    assert (s["count"], s["total_incl"], s["credits"], s["credits_incl"], s["net_incl"]) == (3, D("7680"), 1, D("1000"),
+                                                                                              D("6680"))
+    assert [e["number"] for e in s["documents"]] == ["70600", "62601", "62600", "50610"]    # one day: the higher number first
+    assert {e["number"]: e["amount_incl"] for e in s["documents"]}["70600"] == D("-1000")
+    assert (s["vouchers"]["count"], s["vouchers"]["total_incl"]) == (1, D("11800"))   # company()'s total with VAT
+    # the companies' are as they were, before VAT
+    c = months_of(part)["2026-11"]
+    assert (c["count"], c["total_excl"]) == (1, D("10000"))
+
+
+def test_the_students_tab_carries_its_months_with_vat_and_only_to_student_charges_members():
+    docs = [student(62600, total="4000"), company(50600, excl="10000")]
+    part, view, _r = run([], docs, keys=KEYS)
+    merged = laid(part, view)
+    got = merged["b2c"]["books"]["invoices"]
+    assert (got["title"], got["figure"], got["basis"]) == ("חשבוניות לסטודנטים לפי חודש", "חשבוניות שהופקו החודש", "incl")
+    assert got["about"] == inv.ABOUT_STUDENTS and got["months"][0]["total_incl"] == D("4000")
+    assert merged["b2b"]["books"]["invoices"]["basis"] == "excl"
+    assert fd.visible_part(merged, b2c=False, b2b=True)["b2c"] is None
+    assert fd.visible_part(merged, b2c=True, b2b=False)["b2c"]["books"]["invoices"]["months"][0]["count"] == 1

@@ -233,3 +233,65 @@ def test_a_figure_from_a_part_that_is_not_fresh_says_the_books_time():
     html = b2b_html(body)
     assert "(לפי הספרים נכון ל-" in fig(html, "חשבוניות שהופקו החודש")
     assert "(לפי הספרים" not in fig(b2b_html(served()), "חשבוניות שהופקו החודש")
+
+
+# ---- the students' tab (30.11, Chava: "תוכל לעשות אותו דבר בי טו סי?") ---------------------------------------------------
+STUDENT_DOCS = [doc(62600, total="4000", day="2026-11-04", doc_type=2, card="20001", name="דנה לוי"),
+                doc(62601, total="2500.50", day="2026-11-05", doc_type=2, card="20002", name="יואב שטרן"),
+                doc(70600, total="1000", day="2026-11-06", doc_type=3, card="20001", name="דנה לוי"),
+                doc(62590, total="3000", day="2026-10-20", doc_type=2, card="20003", name="מאיה גולן")]
+
+
+def b2c_html(body: dict, **sc) -> str:
+    got = drive(body, [{"show": {"tab": "b2c", "query": "", "sc": dict({"state": "tasks", "period": "", "view": "list",
+                                                                         "open": {}}, **sc)}}])
+    return got["steps"][0]["html"]
+
+
+def test_on_the_students_tab_the_figure_and_the_view_with_vat():
+    body = served(DOCS + STUDENT_DOCS)
+    html = b2c_html(body)
+    assert fig(html, "חשבוניות שהופקו החודש") == "6,500.50 ₪ (2 חשבוניות)"
+    assert 'data-scview="invoices"' in html and "חשבוניות לפי חודש</button>" in html
+    html = b2c_html(body, view="invoices", months={"2026-11": True})
+    heads = [text_of(h) for h in re.findall(r"<th[^>]*>(.*?)</th>", html)]
+    assert heads[1:] == ["חודש", "חשבוניות", "סכום (כולל מע\"מ)", "זיכויים", "נטו (כולל מע\"מ)"], heads
+    rows = re.findall(r'<tr class="fin-(?:rowbtn|inv-none)[^"]*"[^>]*>(.*?)</tr>', html)
+    cells = [[text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", r)][1:] for r in rows]
+    assert cells[0] == ["נובמבר 2026", "2", "6,500.50 ₪", "1,000 ₪ (1)", "5,500.50 ₪"]
+    assert cells[1] == ["אוקטובר 2026", "1", "3,000 ₪", "-", "3,000 ₪"]
+    sub = [[text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", r)] for r in re.findall(r'<tr class="fin-subrow[^"]*">(.*?)</tr>', html)]
+    assert sub[0][1:5] == ["70600 חשבונית זיכוי דנה לוי", "06.11.26", "", "-1,000 ₪"]
+    assert 'data-scmonth="2026-11" tabindex="0" aria-expanded="true"' in html
+    # the companies' tab keeps its own, before VAT
+    assert fig(b2b_html(body), "חשבוניות שהופקו החודש") == "12,500.50 ₪ (2 חשבוניות)"
+
+
+def test_a_reader_of_student_charge_alone_gets_the_students_view_and_never_the_companies():
+    body = served(DOCS + STUDENT_DOCS, b2b=False)
+    assert body["view"]["b2b"] is None and body["view"]["books_unclear"] is None
+    html = b2c_html(body, view="invoices")
+    assert "חשבוניות לפי חודש</h2>" in html and "שלא ברור אם הם של סטודנט/ית או של חברה" not in unescape(html)
+
+
+@pytest.mark.skipif(PW_ROOT is None, reason="node with playwright is not installed")
+def test_in_a_browser_the_students_view_fits_monday_and_a_month_opens(serve):  # noqa: F811
+    base, _log = serve(served(DOCS + STUDENT_DOCS)["view"])
+    got = qa_visit(r"""
+  await page.click('[data-fintab="b2c"]');
+  await page.click('[data-scview="invoices"]');
+  await page.waitForSelector(".fin-inv-t");
+  await page.click('[data-scmonth="2026-11"]');
+  await page.waitForSelector("tr.fin-subrow");
+  out.steps[at] = await page.evaluate(() => {
+    const t = document.querySelector(".fin-inv-t"), tw = t.closest(".fin-tw");
+    return { fits: t.getBoundingClientRect().width <= tw.getBoundingClientRect().width && tw.scrollWidth <= tw.clientWidth,
+      sub: document.querySelectorAll(".fin-inv-t tr.fin-subrow").length,
+      figures: [...document.querySelectorAll(".fin-figs dt")].map((x) => x.textContent) };
+  });
+""", base, fake_sdk({}), sizes=((1280, 748), (1400, 748)))
+    assert got["errors"] == [], got["errors"]
+    for size in ("1280x748", "1400x748"):
+        s = got["steps"][size]
+        # November's three documents and its line of the unclear card (a member of both boards)
+        assert s["fits"] and s["sub"] == 4 and "חשבוניות שהופקו החודש" in s["figures"], (size, s)

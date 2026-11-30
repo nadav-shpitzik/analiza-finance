@@ -360,7 +360,7 @@
   var ROWS = { sc: [], b2: [] };
   var state = { tab: "b2c", query: "", notes: false, legend: false,
     /* the students list: a state ("tasks", "" for all, or a state key), a period key, the payments opened */
-    sc: { state: "tasks", period: "", open: {}, view: "list", cohorts: {}, unpriced: false },
+    sc: { state: "tasks", period: "", open: {}, view: "list", cohorts: {}, unpriced: false, months: {} },
     /* the companies list: a state, a customer (account id), the list or the customers, the charges opened */
     b2: { state: "tasks", customer: "", view: "list", open: {}, back: null, months: {} } };
 
@@ -1081,13 +1081,26 @@
       }).join(" · ") + "</div>" : ""), r);
   }
 
+  /* the period's money; the period itself sits beside it, since it sets the tiles and the list as well. Since 30.11 (Chava:
+     "תוכל לעשות אותו דבר בי טו סי?") the invoices issued this month beside them, as on the companies' tab: the desk's own
+     month, whatever period is chosen - its words say "החודש" */
+  function scFigures(v, p) {
+    return figs([["התקבלו", money(p.money_in)],
+      /* the tile "החזר בוצע" leaves out a refund that sits under "חריג": say how much, from the server's figure */
+      ["הוחזרו", money(p.refunded) + (num(p.states.exception.refunded) ? " <small>(מתוכם " + money(p.states.exception.refunded) + " ב&quot;" +
+        esc(stateLabel(v.states, "exception")) + "&quot;)</small>" : "")],
+      ["סטודנטים", NF.format(p.students)]].concat(invFigure("b2c") ? [invFigure("b2c")] : []), "הסכומים כוללים מע\"מ", periodSelect());
+  }
   function b2cHtml() {
     /* QA 26.11 (E): an answer without the cohorts (an instance of an older build, during a deploy) draws the list and no
        switch, so the choice is the list's from then on: a later answer that has them never shows "לפי מחזור" without her
        click on it */
     if (state.sc.view === "cohorts" && !cohortsPart()) { state.sc.view = "list"; }
     if (state.sc.view === "cohorts" && cohortsPart()) { return cohortsHtml(); }   /* D4: the students by cohort */
+    /* 30.11: the students' invoices by month, where the books are; an answer without them draws the list */
+    if (state.sc.view === "invoices" && !invOffered("b2c")) { state.sc.view = "list"; }
     var v = VIEW.b2c, p = scPeriod(), rows = scRows(), q = searching();
+    if (state.sc.view === "invoices") { return scFigures(v, p) + statesHtml(p) + panel(invoicesHtml("b2c", scViews())); }
     var key = state.sc.state, one = key && key !== "tasks" ? key : "";
     OUTSIDE = null;
     if (q) {
@@ -1114,12 +1127,7 @@
       "</div>" + (found ? found.about : aboutHtml("b2c", key)) +
       (key === "receipt_pending" && !q && rows.length ? receiptsLine(tot.body) : "") + "</div><div class=\"fin-actions\">" + scViews() +
       b2cExport(rows) + "</div></div>" + idsNote();
-    /* the period's money; the period itself sits beside it, since it sets the tiles and the list as well */
-    var figures = figs([["התקבלו", money(p.money_in)],
-      /* the tile "החזר בוצע" leaves out a refund that sits under "חריג": say how much, from the server's figure */
-      ["הוחזרו", money(p.refunded) + (num(p.states.exception.refunded) ? " <small>(מתוכם " + money(p.states.exception.refunded) + " ב&quot;" +
-        esc(stateLabel(v.states, "exception")) + "&quot;)</small>" : "")],
-      ["סטודנטים", NF.format(p.students)]], "הסכומים כוללים מע\"מ", periodSelect());
+    var figures = scFigures(v, p);
     /* an asterisk is explained under the list that shows it, and only when it does */
     var guessed = cols.indexOf("refunded") !== -1 && rows.some(refundGuessed);
     var list = rows.length ? table(rows, cols, detailHtml, null, exportable() ? tot : null) + listNotes([
@@ -1183,12 +1191,18 @@
   /* an amount as it is: in whole shekels when it has no agorot, with them when it has - never rounded (the cohorts' sums
      are six figures long, and agorot on every one of them pushed the table past monday's width) */
   function cash(v) { var n = num(v); return Math.round(n * 100) % 100 === 0 ? money(n) : money2(n); }
+  /* the students' views: the list, "לפי מחזור" when the server sent it, and since 30.11 "חשבוניות לפי חודש" wherever the
+     books are (Chava: "תוכל לעשות אותו דבר בי טו סי?"); none when there is only the list */
   function scViews() {
-    var on = state.sc.view === "cohorts";
-    return cohortsPart() ? "<div class=\"fin-seg\" role=\"group\" aria-label=\"תצוגה\">" +
-      "<button type=\"button\" class=\"fin-btn" + (on ? "" : " on") + "\" aria-pressed=\"" + !on + "\" data-scview=\"list\">רשימה</button>" +
-      "<button type=\"button\" class=\"fin-btn" + (on ? " on" : "") + "\" aria-pressed=\"" + on + "\" data-scview=\"cohorts\">" +
-      esc(COHORTS_WORD) + "</button></div>" : "";
+    var views = [["list", "רשימה"]];
+    if (cohortsPart()) { views.push(["cohorts", COHORTS_WORD]); }
+    if (invOffered("b2c")) { views.push(["invoices", INV_WORD]); }
+    if (views.length < 2) { return ""; }
+    return "<div class=\"fin-seg\" role=\"group\" aria-label=\"תצוגה\">" + views.map(function (x) {
+      var on = state.sc.view === x[0];
+      return "<button type=\"button\" class=\"fin-btn" + (on ? " on" : "") + "\" aria-pressed=\"" + on + "\" data-scview=\"" + x[0] + "\">" +
+        esc(x[1]) + "</button>";
+    }).join("") + "</div>";
   }
   function itemLink(board, id, cls, inner, label) {
     return "<a class=\"" + cls + "\" data-open=\"" + esc(id) + "\" href=\"" + esc(ACCOUNT_URL + "/boards/" + ITEM_BOARD[board] + "/pulses/" + id) +
@@ -1332,7 +1346,7 @@
     if (el.dataset.scview) {
       if (state.sc.view !== el.dataset.scview) {
         state.sc.view = el.dataset.scview;
-        use("view", { view: state.sc.view === "cohorts" ? "cohorts" : "list" });
+        use("view", { view: state.sc.view === "cohorts" || state.sc.view === "invoices" ? state.sc.view : "list" });
         redraw();
       }
       return;
@@ -2084,44 +2098,56 @@
       plural(p.count, "חיוב אחד", "חיובים") + ")") + "</small>" : "";
   }
   /* ---------- "חשבוניות לפי חודש" (Chava and Pini 30.11: how many invoices were issued to the companies, and for how much,
-     month by month, beside "יתרה פתוחה") ----------
-     Every count and sum is the server's (app/desk/invoices.py, laid on VIEW.b2b.books.invoices by app/desk/books.py merge,
-     from the same copy of the books as the lists): nothing is added up here. Beside "יתרה פתוחה", the desk's own month as a
+     month by month, beside "יתרה פתוחה"; the same day, Chava: "תוכל לעשות אותו דבר בי טו סי?" - the students' too) ----------
+     Every count and sum is the server's (app/desk/invoices.py, laid on VIEW.<tab>.books.invoices by app/desk/books.py merge,
+     from the same copy of the books as the lists): nothing is added up here. Each tab its own basis, as its figures (the
+     server's `basis`: the companies' before VAT, the students' with it). Beside the tab's figures, the desk's own month as a
      figure; under the view "חשבוניות לפי חודש", the twelve months newest first, each opening to its documents, a document's
      amount under "סכום" or, for a credit, under "זיכויים". The vouchers' card and the cards whose side is not clear are counted
      apart and said under the table (the unclear only to a member of both charge boards: VIEW.books_unclear, which the server
      sends no one else). A search never changes a number: it opens the months holding a document it finds, and marks it */
   var INV_WORD = "חשבוניות לפי חודש";
   var INV_TOTAL = "סה\"כ 12 החודשים";
-  var INV_COLS = [["month", "חודש"], ["count", "חשבוניות"], ["total_excl", "סכום (ללא מע\"מ)"], ["credits_excl", "זיכויים"],
-    ["net_excl", "נטו (ללא מע\"מ)"]];
+  var INV_VAT = { excl: "ללא מע\"מ", incl: "כולל מע\"מ" };
+  /* a tab's columns, by its basis: "סכום (ללא מע"מ)" on the companies' tab, "סכום (כולל מע"מ)" on the students' */
+  function invCols(b) {
+    return [["month", "חודש"], ["count", "חשבוניות"], ["total_" + b, "סכום (" + INV_VAT[b] + ")"], ["credits_" + b, "זיכויים"],
+      ["net_" + b, "נטו (" + INV_VAT[b] + ")"]];
+  }
+  /* each tab's own: its open months (state), the attribute a month row carries, its words for a document's owner */
+  var INV_TAB = {
+    b2b: { months: function () { return state.b2.months; }, attr: "b2month", whose: ["של חברה", "של חברות"] },
+    b2c: { months: function () { return state.sc.months; }, attr: "scmonth", whose: ["של סטודנט/ית", "של סטודנטים"] }
+  };
   var INV_VOUCHERS = "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון), מחוץ לטבלה: ";
   var INV_UNCLEAR = "בכרטיסים שלא ברור אם הם של סטודנט/ית או של חברה, מחוץ לטבלה: ";
-  var INV_NO_TOTAL = "אין לו בעותק נתוני חשבשבת סכום ללא מע\"מ, ולכן הוא לא בסכום";
-  var INV_NO_TOTAL_MANY = "אין להם בעותק נתוני חשבשבת סכום ללא מע\"מ, ולכן הם לא בסכום";
+  function invNoTotal(b, many) {
+    return (many ? "אין להם" : "אין לו") + " בעותק נתוני חשבשבת סכום " + INV_VAT[b] + ", ולכן " + (many ? "הם" : "הוא") + " לא בסכום";
+  }
   var INV_MISSING = "חשבשבת ענתה שלא נמצא בקריאה האחרונה. נספר עד שיתברר שנמחק";
   var INV_FAILED = "לא הצלחנו לחשב עכשיו את החשבוניות לפי חודש מעותק נתוני חשבשבת. שאר המסך מעודכן.";
   var INV_NONE = "אין עדיין חישוב של החשבוניות מעותק נתוני חשבשבת.";
-  function invPart() { return (VIEW && VIEW.b2b && VIEW.b2b.books && VIEW.b2b.books.invoices) || null; }
+  function invPart(tab) { return (VIEW && VIEW[tab] && VIEW[tab].books && VIEW[tab].books.invoices) || null; }
+  function invBasis(p) { return (p && p.basis) || "excl"; }
   function invUnclear() { return (VIEW && VIEW.books_unclear && VIEW.books_unclear.invoices) || null; }
   /* the view is offered wherever the books are (not on Demo, not without a database: the server's state "off") */
-  function invOffered() { return !!(VIEW && VIEW.books && VIEW.books.state !== "off" && VIEW.b2b && VIEW.b2b.books); }
+  function invOffered(tab) { return !!(VIEW && VIEW.books && VIEW.books.state !== "off" && VIEW[tab] && VIEW[tab].books); }
   function invMatch(e, q) {
     return !!q && [e.number, e.card].concat(e.accounts || []).join(" ").toLowerCase().indexOf(q) !== -1;
   }
   function invFound(m) { var q = searchQ(); return !!q && m.documents.some(function (e) { return invMatch(e, q); }); }
   /* as a cohort: a month the search finds opens while the search shows it; a click closes it under that search only */
-  var INV_SHUT = { q: "", ids: {} };
-  function invOpen(m) {
-    if (invFound(m)) { return !(INV_SHUT.q === searchQ() && INV_SHUT.ids[m.month]); }
-    return !!state.b2.months[m.month];
+  var INV_SHUT = { b2b: { q: "", ids: {} }, b2c: { q: "", ids: {} } };
+  function invOpen(tab, m) {
+    if (invFound(m)) { return !(INV_SHUT[tab].q === searchQ() && INV_SHUT[tab].ids[m.month]); }
+    return !!INV_TAB[tab].months()[m.month];
   }
   function invCount(n) { return plural(n, "חשבונית אחת", "חשבוניות"); }
-  /* the figure beside "יתרה פתוחה": the desk's own month (the server's first), its sum and how many; none when the books
+  /* the figure beside the tab's own: the desk's own month (the server's first), its sum and how many; none when the books
      have none to give (not computed yet, or failed: the view says why) */
-  function invFigure() {
-    var p = invPart();
-    if (!invOffered() || !p || p.error || !p.months || !p.months.length) { return null; }
+  function invFigure(tab) {
+    var p = invPart(tab);
+    if (!invOffered(tab) || !p || p.error || !p.months || !p.months.length) { return null; }
     var m = p.months[0];
     /* "החודש" is the reading's month: a part held from before the month turned holds the month before, and is not this
        month's figure (the view under it says its months by name, and the books' time) */
@@ -2129,133 +2155,139 @@
     /* as the table under the view writes it (`cash`: agorot where it has them - the review of 30.11, as the cohorts' figures
        since the review of D4); from a part that is not fresh (held: a copy that stopped), the books' time beside it */
     var late = !booksCalm() && VIEW.books.as_of ? " <small class=\"fin-badtext\">(" + esc(BOOKS_AS_OF + " נכון ל-" + stamp(VIEW.books.as_of)) + ")</small>" : "";
-    return [p.figure, cash(m.total_excl) + " <small>(" + invCount(m.count) + ")</small>" + late];
+    return [p.figure, cash(m["total_" + invBasis(p)]) + " <small>(" + invCount(m.count) + ")</small>" + late];
   }
   /* what a part counted apart holds (the vouchers', the unclear), said whole (the review of 30.11: a credit there was said
      nowhere): its invoices and their sum, its credits and theirs, and in its totals its documents in no month - each a
-     clause of its own, "חשבונית אחת, 3,000.00 ₪; זיכוי אחד, 500.00 ₪" */
+     clause of its own, "חשבונית אחת, 3,000.00 ₪; זיכוי אחד, 500.00 ₪", on the tab's basis */
   function invHolds(x) { return !!(x && (x.count || x.credits || x.undated || x.later)); }
-  function invApart(x) {
+  function invApart(x, b) {
     var out = [];
-    if (x.count) { out.push(invCount(x.count) + (num(x.total_excl) ? ", " + amountText(x.total_excl) : "")); }
-    if (x.credits) { out.push(plural(x.credits, "זיכוי אחד", "זיכויים") + (num(x.credits_excl) ? ", " + amountText(x.credits_excl) : "")); }
+    if (x.count) { out.push(invCount(x.count) + (num(x["total_" + b]) ? ", " + amountText(x["total_" + b]) : "")); }
+    if (x.credits) { out.push(plural(x.credits, "זיכוי אחד", "זיכויים") + (num(x["credits_" + b]) ? ", " + amountText(x["credits_" + b]) : "")); }
     if (x.undated) { out.push(plural(x.undated, "מסמך אחד בלי תאריך בעותק נתוני חשבשבת", "מסמכים בלי תאריך בעותק נתוני חשבשבת")); }
     if (x.later) { out.push(plural(x.later, "מסמך אחד בתאריך אחרי החודש הנוכחי", "מסמכים בתאריך אחרי החודש הנוכחי")); }
     return out.join("; ");
   }
-  function invMonthNotes(m, unclear) {
+  function invMonthNotes(m, unclear, b) {
     var out = [];
-    if (invHolds(m.vouchers)) { out.push(INV_VOUCHERS + invApart(m.vouchers)); }
+    if (invHolds(m.vouchers)) { out.push(INV_VOUCHERS + invApart(m.vouchers, b)); }
     var u = unclear && unclear.months && unclear.months[m.month];
-    if (invHolds(u)) { out.push(INV_UNCLEAR + invApart(u)); }
-    if (m.no_total) { out.push(m.no_total === 1 ? "מסמך אחד: " + INV_NO_TOTAL : NF.format(m.no_total) + " מסמכים: " + INV_NO_TOTAL_MANY); }
+    if (invHolds(u)) { out.push(INV_UNCLEAR + invApart(u, b)); }
+    if (m.no_total) { out.push(m.no_total === 1 ? "מסמך אחד: " + invNoTotal(b) : NF.format(m.no_total) + " מסמכים: " + invNoTotal(b, true)); }
     return out;
   }
-  function invCell(k, m) {
+  function invCell(k, m, b) {
     if (k === "month") { return esc(m.label); }
     if (k === "count") { return NF.format(m.count); }
-    if (k === "credits_excl") {
-      return m.credits ? cash(m.credits_excl) + " <small class=\"fin-subtle\">(" + NF.format(m.credits) + ")</small>" : NOT_SET;
+    if (k === "credits_" + b) {
+      return m.credits ? cash(m[k]) + " <small class=\"fin-subtle\">(" + NF.format(m.credits) + ")</small>" : NOT_SET;
     }
     return m.count || m.credits ? cash(m[k]) : NOT_SET;
   }
-  function invDocRow(e, q) {
+  function invDocRow(e, q, b) {
     var found = invMatch(e, q);
     /* the review of 30.11: what the search found is what is marked - the number, or the card and its companies */
     var byNumber = found && String(e.number).toLowerCase().indexOf(q) !== -1;
     var number = byNumber ? "<mark class=\"fin-mark\">" + ltr(e.number) + "</mark>" : ltr(e.number);
     var who = esc(e.card) + (e.accounts && e.accounts.length ? " · " + e.accounts.map(esc).join(", ") : "");
     if (found && !byNumber) { who = "<mark class=\"fin-mark\">" + who + "</mark>"; }
-    var amount = e.amount_excl == null ? "<span class=\"fin-subtle\" title=\"" + esc(INV_NO_TOTAL) + "\">-</span>" : cash(e.amount_excl);
+    var a = e["amount_" + b];
+    var amount = a == null ? "<span class=\"fin-subtle\" title=\"" + esc(invNoTotal(b)) + "\">-</span>" : cash(a);
     return "<tr class=\"fin-subrow" + (found ? " fin-subrow-found" : "") + "\"><td class=\"k-more\"></td>" +
       "<td class=\"k-month\">" + number + " <span class=\"fin-subtle\">" + esc(e.type_name) + "</span>" +
       "<span class=\"fin-sub-said\">" + who + "</span>" +
       (e.missing ? "<span class=\"fin-sub-said fin-badtext\">" + esc(INV_MISSING) + "</span>" : "") + "</td>" +
       "<td class=\"k-count n\">" + esc(d(e.date)) + "</td>" +
-      "<td class=\"k-total_excl n\">" + (e.kind === "invoice" ? amount : "") + "</td>" +
-      "<td class=\"k-credits_excl n\">" + (e.kind === "credit" ? amount : "") + "</td>" +
-      "<td class=\"k-net_excl n\"></td></tr>";
+      "<td class=\"k-total_" + b + " n\">" + (e.kind === "invoice" ? amount : "") + "</td>" +
+      "<td class=\"k-credits_" + b + " n\">" + (e.kind === "credit" ? amount : "") + "</td>" +
+      "<td class=\"k-net_" + b + " n\"></td></tr>";
   }
-  function invTable(p, unclear) {
-    var span = INV_COLS.length + 1, q = searchQ();
-    var head = "<tr><th class=\"k-more\"></th>" + INV_COLS.map(function (c) {
+  function invTable(tab, p, unclear) {
+    var b = invBasis(p), cols = invCols(b), span = cols.length + 1, q = searchQ(), attr = INV_TAB[tab].attr;
+    var head = "<tr><th class=\"k-more\"></th>" + cols.map(function (c) {
       return "<th class=\"k-" + c[0] + (c[0] === "month" ? "" : " n") + "\">" + esc(c[1]) + "</th>";
     }).join("") + "</tr>";
     var body = p.months.map(function (m) {
       /* a month opens when it has something to show: its documents, or what it counted apart */
-      var notes = invMonthNotes(m, unclear), open = invOpen(m), has = m.documents.length > 0 || notes.length > 0;
+      var notes = invMonthNotes(m, unclear, b), open = invOpen(tab, m), has = m.documents.length > 0 || notes.length > 0;
       var row = "<tr class=\"" + (has ? "fin-rowbtn" : "fin-inv-none") + (open && has ? " open" : "") + "\"" +
-        (has ? " data-b2month=\"" + esc(m.month) + "\" tabindex=\"0\" aria-expanded=\"" + open + "\"" : "") + ">" +
-        "<td class=\"k-more\">" + (has ? MORE : "") + "</td>" + INV_COLS.map(function (c) {
-          return "<td class=\"k-" + c[0] + (c[0] === "month" ? "" : " n") + "\">" + invCell(c[0], m) + "</td>";
+        (has ? " data-" + attr + "=\"" + esc(m.month) + "\" tabindex=\"0\" aria-expanded=\"" + open + "\"" : "") + ">" +
+        "<td class=\"k-more\">" + (has ? MORE : "") + "</td>" + cols.map(function (c) {
+          return "<td class=\"k-" + c[0] + (c[0] === "month" ? "" : " n") + "\">" + invCell(c[0], m, b) + "</td>";
         }).join("") + "</tr>";
       if (!open || !has) { return row; }
-      return row + m.documents.map(function (e) { return invDocRow(e, q); }).join("") +
+      return row + m.documents.map(function (e) { return invDocRow(e, q, b); }).join("") +
         (notes.length ? "<tr class=\"fin-subrow\"><td colspan=\"" + span + "\" class=\"fin-subnote\">" + notes.map(esc).join(" · ") + "</td></tr>" : "");
     }).join("");
     var t = p.totals;
-    var foot = "<tfoot><tr class=\"fin-total\"><td class=\"k-more\"></td>" + INV_COLS.map(function (c) {
+    var foot = "<tfoot><tr class=\"fin-total\"><td class=\"k-more\"></td>" + cols.map(function (c) {
       if (c[0] === "month") { return "<td class=\"k-month\"><b>" + esc(INV_TOTAL) + "</b></td>"; }
-      return "<td class=\"k-" + c[0] + " n\">" + invCell(c[0], t) + "</td>";
+      return "<td class=\"k-" + c[0] + " n\">" + invCell(c[0], t, b) + "</td>";
     }).join("") + "</tr></tfoot>";
     return "<div class=\"fin-tw\" data-list=\"" + esc(listKey()) + "\"><table class=\"fin-t fin-cohorts-t fin-inv-t\"><thead>" + head +
       "</thead><tbody>" + body + "</tbody>" + foot + "</table></div>";
   }
   /* what the twelve months counted apart, under the table: the vouchers' card, and the unclear cards where the server sent
      them; and a month with no document at all is said as such, not hidden */
-  function invApartHtml(p, unclear) {
-    var out = [];
-    if (invHolds(p.totals.vouchers)) { out.push(INV_VOUCHERS + invApart(p.totals.vouchers) + "."); }
-    if (unclear && invHolds(unclear.totals)) { out.push(INV_UNCLEAR + invApart(unclear.totals) + "."); }
+  function invApartHtml(tab, p, unclear) {
+    var b = invBasis(p), whose = INV_TAB[tab].whose, out = [];
+    if (invHolds(p.totals.vouchers)) { out.push(INV_VOUCHERS + invApart(p.totals.vouchers, b) + "."); }
+    if (unclear && invHolds(unclear.totals)) { out.push(INV_UNCLEAR + invApart(unclear.totals, b) + "."); }
     if (p.totals.undated) {
-      out.push(plural(p.totals.undated, "מסמך אחד של חברה בלי תאריך בעותק נתוני חשבשבת, ולכן לא באף חודש.",
-        "מסמכים של חברות בלי תאריך בעותק נתוני חשבשבת, ולכן לא באף חודש."));
+      out.push(plural(p.totals.undated, "מסמך אחד " + whose[0] + " בלי תאריך בעותק נתוני חשבשבת, ולכן לא באף חודש.",
+        "מסמכים " + whose[1] + " בלי תאריך בעותק נתוני חשבשבת, ולכן לא באף חודש."));
     }
     if (p.totals.later) {
-      out.push(plural(p.totals.later, "מסמך אחד של חברה בתאריך אחרי החודש הנוכחי, ולכן לא באף חודש בטבלה.",
-        "מסמכים של חברות בתאריך אחרי החודש הנוכחי, ולכן לא באף חודש בטבלה."));
+      out.push(plural(p.totals.later, "מסמך אחד " + whose[0] + " בתאריך אחרי החודש הנוכחי, ולכן לא באף חודש בטבלה.",
+        "מסמכים " + whose[1] + " בתאריך אחרי החודש הנוכחי, ולכן לא באף חודש בטבלה."));
     }
     return out.length ? "<div class=\"fin-unpriced\">" + out.map(function (x) { return "<p>" + esc(x) + "</p>"; }).join("") + "</div>" : "";
   }
-  function invoicesHtml(views) {
-    var p = invPart(), said = booksSaid();
+  function invoicesHtml(tab, views) {
+    var p = invPart(tab), said = booksSaid();
     var asof = said ? "<p class=\"fin-books-asof" + (booksCalm() ? "" : " fin-badtext") + "\">" + esc(said) + "</p>" : "";
     if (!p || p.error) {
       return "<div class=\"fin-listhead\"><div><h2>" + esc(INV_WORD) + "</h2><p class=\"fin-badtext\">" +
         esc(p && p.error ? INV_FAILED : INV_NONE) + "</p>" + asof + "</div><div class=\"fin-actions\">" + views + "</div></div>";
     }
     var unclear = invUnclear(), q = searchQ();
-    var found = q ? p.months.reduce(function (a, m) { return a + m.documents.filter(function (e) { return invMatch(e, q); }).length; }, 0) : 0;
+    var found = q ? invFoundCount(p, q) : 0;
     var head = "<div class=\"fin-listhead\"><div><h2>" + esc(INV_WORD) + "</h2><div class=\"fin-subtle\">" +
       (q ? (found ? plural(found, "חשבונית אחת מתאימה", "חשבוניות מתאימות") : "אין חשבונית שמתאימה") +
         " לחיפוש. הסכומים בטבלה הם של החודשים כולם" : "12 חודשים, מהחדש לישן") + "</div>" +
       "<p class=\"fin-about\">" + esc(p.about) + "</p>" + asof + "</div><div class=\"fin-actions\">" + views + "</div></div>";
-    return head + invTable(p, unclear) + invApartHtml(p, unclear);
+    return head + invTable(tab, p, unclear) + invApartHtml(tab, p, unclear);
+  }
+  function invFoundCount(p, q) {
+    return p.months.reduce(function (a, m) { return a + m.documents.filter(function (e) { return invMatch(e, q); }).length; }, 0);
   }
   function onInvClick(ev) {
-    var el = ev.target && ev.target.closest ? ev.target.closest("[data-b2month]") : null;
+    var el = ev.target && ev.target.closest ? ev.target.closest("[data-b2month],[data-scmonth]") : null;
     if (!el || !root.contains(el) || ev.target.closest("a,button,input,label")) { return; }
-    var id = el.dataset.b2month, m = ((invPart() || {}).months || []).filter(function (x) { return x.month === id; })[0], open;
+    var tab = el.dataset.b2month ? "b2b" : "b2c", id = el.dataset.b2month || el.dataset.scmonth;
+    var m = ((invPart(tab) || {}).months || []).filter(function (x) { return x.month === id; })[0], open;
     if (!m) { return; }
     if (invFound(m)) {
-      if (INV_SHUT.q !== searchQ()) { INV_SHUT = { q: searchQ(), ids: {} }; }
-      INV_SHUT.ids[id] = !INV_SHUT.ids[id];
-      open = !INV_SHUT.ids[id];
+      if (INV_SHUT[tab].q !== searchQ()) { INV_SHUT[tab] = { q: searchQ(), ids: {} }; }
+      INV_SHUT[tab].ids[id] = !INV_SHUT[tab].ids[id];
+      open = !INV_SHUT[tab].ids[id];
     } else {
-      open = state.b2.months[id] = !state.b2.months[id];
+      var months = INV_TAB[tab].months();
+      open = months[id] = !months[id];
     }
     use("row", { state: "invoices_month", open: !!open });
     redraw();
   }
   function onInvKey(ev) {
-    if ((ev.key === "Enter" || ev.key === " ") && ev.target && ev.target.matches && ev.target.matches("[data-b2month]") &&
+    if ((ev.key === "Enter" || ev.key === " ") && ev.target && ev.target.matches && ev.target.matches("[data-b2month],[data-scmonth]") &&
         root.contains(ev.target)) { ev.preventDefault(); ev.target.click(); }
   }
   function b2bHtml() {
     var b = VIEW.b2b, f = state.b2;
     /* a view of the books on an answer without them (the books "off", or an older answer): the list, and the choice the
        list's - as the cohorts' view does (QA 26.11) - so one of the buttons is always the one pressed */
-    if (f.view === "invoices" && !invOffered()) { f.view = "list"; }
+    if (f.view === "invoices" && !invOffered("b2b")) { f.view = "list"; }
     var who = f.customer ? (b.rows.filter(function (x) { return x.account_id === f.customer; })[0] || {}).account : "";
     var q = searching();
     var rows = b2Rows();
@@ -2264,7 +2296,7 @@
     var views = "<div class=\"fin-seg\" role=\"group\" aria-label=\"תצוגה\">" +
       "<button type=\"button\" class=\"fin-btn" + (f.view === "list" ? " on" : "") + "\" aria-pressed=\"" + (f.view === "list") + "\" data-b2view=\"list\">רשימה</button>" +
       "<button type=\"button\" class=\"fin-btn" + (f.view === "customers" ? " on" : "") + "\" aria-pressed=\"" + (f.view === "customers") + "\" data-b2view=\"customers\">לפי לקוח</button>" +
-      (invOffered() ? "<button type=\"button\" class=\"fin-btn" + (f.view === "invoices" ? " on" : "") + "\" aria-pressed=\"" +
+      (invOffered("b2b") ? "<button type=\"button\" class=\"fin-btn" + (f.view === "invoices" ? " on" : "") + "\" aria-pressed=\"" +
         (f.view === "invoices") + "\" data-b2view=\"invoices\">" + esc(INV_WORD) + "</button>" : "") + "</div>";
     var mine = f.customer && b.by_customer[f.customer];
     /* QA 7 (24.11): with a company open, its name was only in the list's heading, far below its figures, its "פרטי חיוב"
@@ -2279,9 +2311,9 @@
       }).join("") + "</div>"
       : figs([["יתרה פתוחה", money(b.open) + OPEN_NOTE + openPaidNote(b)], ["מתוכה בפיגור", money(b.overdue) + (num(b.overdue_no_terms)
         ? " <small>(מזה " + money(b.overdue_no_terms) + " בחברות בלי תנאי תשלום)</small>" : "")],
-      ["חברות עם חיוב פתוח", NF.format(b.customers.length)]].concat(invFigure() ? [invFigure()] : []), B2B_VAT_NOTE);
+      ["חברות עם חיוב פתוח", NF.format(b.customers.length)]].concat(invFigure("b2b") ? [invFigure("b2b")] : []), B2B_VAT_NOTE);
     if (mine) { figures += billingPanel(f.customer, mine); }
-    if (f.view === "invoices") { return figures + b2Tiles(b) + panel(invoicesHtml(views)); }
+    if (f.view === "invoices") { return figures + b2Tiles(b) + panel(invoicesHtml("b2b", views)); }
     if (f.view === "customers") {
       return figures + b2Tiles(b) + panel("<div class=\"fin-listhead\"><div><h2>לפי לקוח</h2><div class=\"fin-subtle\">חברות עם חיובים לחודש הנוכחי, " +
         "יתרה פתוחה, חיובים ששולמו חלקית או חיובים חריגים. לחיצה על חברה פותחת את הכרטסת שלה.</div></div><div class=\"fin-actions\">" + views +
@@ -3532,9 +3564,8 @@
     if (state.tab === "b2b") {
       if (!VIEW.b2b) { return { results: 0, unfiltered: 0 }; }
       if (state.b2.view === "customers") { var n = customersShown(VIEW.b2b).length; return { results: n, unfiltered: n }; }
-      if (state.b2.view === "invoices" && invPart() && !invPart().error) {
-        var qq = searchQ(), hit = invPart().months.reduce(function (a, m) {
-          return a + m.documents.filter(function (e) { return invMatch(e, qq); }).length; }, 0);
+      if (state.b2.view === "invoices" && invPart("b2b") && !invPart("b2b").error) {
+        var hit = invFoundCount(invPart("b2b"), searchQ());
         return { results: hit, unfiltered: hit };
       }
       return { results: b2Filter(ROWS.b2, VIEW.b2b, state.b2.state, state.b2.customer, q).length,
@@ -3542,6 +3573,10 @@
     }
     if (!VIEW.b2c) { return { results: 0, unfiltered: 0 }; }
     if (state.sc.view === "cohorts" && cohortsPart()) { var c = cohortsShown().length; return { results: c, unfiltered: c }; }
+    if (state.sc.view === "invoices" && invPart("b2c") && !invPart("b2c").error) {
+      var found = invFoundCount(invPart("b2c"), searchQ());
+      return { results: found, unfiltered: found };
+    }
     return { results: scFilter(ROWS.sc, VIEW.b2c, state.sc.state, state.sc.period, q).length,
       unfiltered: scFilter(ROWS.sc, VIEW.b2c, "", "", q).length };
   }
@@ -4132,7 +4167,7 @@
   }
   function asOf() { return stamp((BODY && BODY.taken_at) || VIEW.read_at); }
   var KEEP = ["fintab", "bstate", "b2state", "b2view", "customer", "row", "export", "exportIds", "notes", "refresh", "legend", "scview", "cohort", "unpriced",
-    "b2month",
+    "b2month", "scmonth",
     "actInput", "act", "terms", "idCopy", "pick", "pickAll", "pickClear", "rowAct", "batch", "batchGo", "batchClose",
     "nag", "nagGo", "nagClose", "nagList", "nagUndo",
     "bill", "billEdit", "billGo", "billSave", "billBack", "billClose"];

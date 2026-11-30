@@ -323,6 +323,11 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   its months opening to their documents (their focus kept, `KEEP`); a search opens and marks what it found, never
   changes a number. No schema change. Tests: `tests/test_desk_invoices.py`, `tests/test_desk_invoices_page.py` (node,
   Playwright), and the hostile review's `tests/test_review_invoices_by_month.py` (30.11, five findings, all fixed).
+  **The students' too** (30.11, Chava: "תוכל לעשות אותו דבר בי טו סי?"): the same rules on the students' cards (the desk's
+  side), every sum on both bases (`total_excl`, `total_incl`, ...) and each tab reads its own (`BASIS`: the companies' before
+  VAT, the students' with it, as each tab's figures), laid on `b2c.books.invoices` (Student Charge's members); the page's
+  block serves both tabs (`INV_TAB`: its open months, `data-b2month` / `data-scmonth`), the figure beside the period's money
+  (the desk's own month whatever period is chosen), the view the third of "רשימה | לפי מחזור".
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other
