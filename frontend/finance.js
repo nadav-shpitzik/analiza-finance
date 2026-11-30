@@ -2071,9 +2071,8 @@
   var INV_TOTAL = "סה\"כ 12 החודשים";
   var INV_COLS = [["month", "חודש"], ["count", "חשבוניות"], ["total_excl", "סכום (ללא מע\"מ)"], ["credits_excl", "זיכויים"],
     ["net_excl", "נטו (ללא מע\"מ)"]];
-  var INV_VOUCHERS = "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון): ";
-  var INV_UNCLEAR = "בכרטיסים שלא ברור אם הם של סטודנט/ית או של חברה: ";
-  var INV_APART = [", שלא נספרת כאן", ", שלא נספרות כאן"];
+  var INV_VOUCHERS = "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון), מחוץ לטבלה: ";
+  var INV_UNCLEAR = "בכרטיסים שלא ברור אם הם של סטודנט/ית או של חברה, מחוץ לטבלה: ";
   var INV_NO_TOTAL = "אין לו בעותק נתוני חשבשבת סכום ללא מע\"מ, ולכן הוא לא בסכום";
   var INV_NO_TOTAL_MANY = "אין להם בעותק נתוני חשבשבת סכום ללא מע\"מ, ולכן הם לא בסכום";
   var INV_MISSING = "חשבשבת ענתה שלא נמצא בקריאה האחרונה. נספר עד שיתברר שנמחק";
@@ -2103,17 +2102,28 @@
     /* "החודש" is the reading's month: a part held from before the month turned holds the month before, and is not this
        month's figure (the view under it says its months by name, and the books' time) */
     if (VIEW.today && m.month !== String(VIEW.today).slice(0, 7)) { return null; }
-    return [p.figure, money(m.total_excl) + " <small>(" + invCount(m.count) + ")</small>"];
+    /* as the table under the view writes it (`cash`: agorot where it has them - the review of 30.11, as the cohorts' figures
+       since the review of D4); from a part that is not fresh (held: a copy that stopped), the books' time beside it */
+    var late = !booksCalm() && VIEW.books.as_of ? " <small class=\"fin-badtext\">(" + esc(BOOKS_AS_OF + " נכון ל-" + stamp(VIEW.books.as_of)) + ")</small>" : "";
+    return [p.figure, cash(m.total_excl) + " <small>(" + invCount(m.count) + ")</small>" + late];
   }
-  /* what was counted apart (the vouchers', the unclear): "N חשבוניות, X, שלא נספרות כאן" */
+  /* what a part counted apart holds (the vouchers', the unclear), said whole (the review of 30.11: a credit there was said
+     nowhere): its invoices and their sum, its credits and theirs, and in its totals its documents in no month - each a
+     clause of its own, "חשבונית אחת, 3,000.00 ₪; זיכוי אחד, 500.00 ₪" */
+  function invHolds(x) { return !!(x && (x.count || x.credits || x.undated || x.later)); }
   function invApart(x) {
-    return invCount(x.count) + (x.count && num(x.total_excl) ? ", " + amountText(x.total_excl) : "") + INV_APART[x.count === 1 ? 0 : 1];
+    var out = [];
+    if (x.count) { out.push(invCount(x.count) + (num(x.total_excl) ? ", " + amountText(x.total_excl) : "")); }
+    if (x.credits) { out.push(plural(x.credits, "זיכוי אחד", "זיכויים") + (num(x.credits_excl) ? ", " + amountText(x.credits_excl) : "")); }
+    if (x.undated) { out.push(plural(x.undated, "מסמך אחד בלי תאריך בעותק נתוני חשבשבת", "מסמכים בלי תאריך בעותק נתוני חשבשבת")); }
+    if (x.later) { out.push(plural(x.later, "מסמך אחד בתאריך אחרי החודש הנוכחי", "מסמכים בתאריך אחרי החודש הנוכחי")); }
+    return out.join("; ");
   }
   function invMonthNotes(m, unclear) {
     var out = [];
-    if (m.vouchers && m.vouchers.count) { out.push(INV_VOUCHERS + invApart(m.vouchers)); }
+    if (invHolds(m.vouchers)) { out.push(INV_VOUCHERS + invApart(m.vouchers)); }
     var u = unclear && unclear.months && unclear.months[m.month];
-    if (u && u.count) { out.push(INV_UNCLEAR + invApart(u)); }
+    if (invHolds(u)) { out.push(INV_UNCLEAR + invApart(u)); }
     if (m.no_total) { out.push(m.no_total === 1 ? "מסמך אחד: " + INV_NO_TOTAL : NF.format(m.no_total) + " מסמכים: " + INV_NO_TOTAL_MANY); }
     return out;
   }
@@ -2127,8 +2137,11 @@
   }
   function invDocRow(e, q) {
     var found = invMatch(e, q);
-    var number = found ? "<mark class=\"fin-mark\">" + ltr(e.number) + "</mark>" : ltr(e.number);
+    /* the review of 30.11: what the search found is what is marked - the number, or the card and its companies */
+    var byNumber = found && String(e.number).toLowerCase().indexOf(q) !== -1;
+    var number = byNumber ? "<mark class=\"fin-mark\">" + ltr(e.number) + "</mark>" : ltr(e.number);
     var who = esc(e.card) + (e.accounts && e.accounts.length ? " · " + e.accounts.map(esc).join(", ") : "");
+    if (found && !byNumber) { who = "<mark class=\"fin-mark\">" + who + "</mark>"; }
     var amount = e.amount_excl == null ? "<span class=\"fin-subtle\" title=\"" + esc(INV_NO_TOTAL) + "\">-</span>" : cash(e.amount_excl);
     return "<tr class=\"fin-subrow" + (found ? " fin-subrow-found" : "") + "\"><td class=\"k-more\"></td>" +
       "<td class=\"k-month\">" + number + " <span class=\"fin-subtle\">" + esc(e.type_name) + "</span>" +
@@ -2168,11 +2181,15 @@
      them; and a month with no document at all is said as such, not hidden */
   function invApartHtml(p, unclear) {
     var out = [];
-    if (p.totals.vouchers && p.totals.vouchers.count) { out.push(INV_VOUCHERS + invApart(p.totals.vouchers) + "."); }
-    if (unclear && unclear.totals && unclear.totals.count) { out.push(INV_UNCLEAR + invApart(unclear.totals) + "."); }
+    if (invHolds(p.totals.vouchers)) { out.push(INV_VOUCHERS + invApart(p.totals.vouchers) + "."); }
+    if (unclear && invHolds(unclear.totals)) { out.push(INV_UNCLEAR + invApart(unclear.totals) + "."); }
     if (p.totals.undated) {
       out.push(plural(p.totals.undated, "מסמך אחד של חברה בלי תאריך בעותק נתוני חשבשבת, ולכן לא באף חודש.",
         "מסמכים של חברות בלי תאריך בעותק נתוני חשבשבת, ולכן לא באף חודש."));
+    }
+    if (p.totals.later) {
+      out.push(plural(p.totals.later, "מסמך אחד של חברה בתאריך אחרי החודש הנוכחי, ולכן לא באף חודש בטבלה.",
+        "מסמכים של חברות בתאריך אחרי החודש הנוכחי, ולכן לא באף חודש בטבלה."));
     }
     return out.length ? "<div class=\"fin-unpriced\">" + out.map(function (x) { return "<p>" + esc(x) + "</p>"; }).join("") + "</div>" : "";
   }
@@ -4089,6 +4106,7 @@
   }
   function asOf() { return stamp((BODY && BODY.taken_at) || VIEW.read_at); }
   var KEEP = ["fintab", "bstate", "b2state", "b2view", "customer", "row", "export", "exportIds", "notes", "refresh", "legend", "scview", "cohort", "unpriced",
+    "b2month",
     "actInput", "act", "terms", "idCopy", "pick", "pickAll", "pickClear", "rowAct", "batch", "batchGo", "batchClose",
     "nag", "nagGo", "nagClose", "nagList", "nagUndo",
     "bill", "billEdit", "billGo", "billSave", "billBack", "billClose"];

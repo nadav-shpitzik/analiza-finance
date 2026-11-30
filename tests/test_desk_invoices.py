@@ -78,7 +78,8 @@ def test_the_month_is_the_documents_date_and_twelve_months_are_listed_newest_fir
     assert [m["label"] for m in months[:2]] + [months[-1]["label"]] == ["נובמבר 2026", "אוקטובר 2026", "דצמבר 2025"]
     got = {m["month"]: m["total_excl"] for m in months if m["count"]}
     assert got == {"2026-11": D("100"), "2026-10": D("200"), "2025-12": D("300")}
-    assert part["invoices"]["totals"]["undated"] == 1     # 50605: said, never lost silently
+    # 50605 has no date and 50604 is dated after the desk's month: each said, never lost silently; 50603 is history
+    assert (part["invoices"]["totals"]["undated"], part["invoices"]["totals"]["later"]) == (1, 1)
     assert months[1]["documents"][0]["date"] == "2026-10-31"
     assert all(m["count"] == 0 and m["documents"] == [] for m in months[2:-1])
     assert inv.months_back(date(2027, 1, 31), 3) == ["2027-01", "2026-12", "2026-11"]
@@ -192,3 +193,17 @@ def test_the_figure_is_the_desks_own_month_in_chavas_words_and_its_months_first(
     got = laid(part, view)["b2b"]["books"]["invoices"]
     assert got["figure"] == "חשבוניות שהופקו החודש" == inv.FIGURE
     assert (got["months"][0]["month"], got["months"][0]["total_excl"]) == ("2026-11", D("10000"))   # TODAY's month, first
+
+
+def test_a_document_in_no_month_is_counted_in_its_own_part_never_another():
+    """The review of 30.11 (4): undated or dated after the desk's month, each part counts its own - the companies', the
+    vouchers' and the unclear - and the unclear one never in the companies' totals, which a reader of B2B Charge alone gets."""
+    docs = [company(50600, day=None, excl="1"), company(50601, day="2026-12-01", excl="1"),
+            company(50602, card="10091", day=None, excl="1"), company(50603, card="10091", day="2027-02-01", excl="1"),
+            doc(50604, doc_type=1, day=None, card="20009", excl="1"), doc(50605, doc_type=1, day="2026-12-09", card="20009", excl="1")]
+    part, _v, _r = run([], docs, keys=KEYS)
+    t, u = part["invoices"]["totals"], part["invoices"]["unclear"]["totals"]
+    assert (t["undated"], t["later"]) == (1, 1)
+    assert (t["vouchers"]["undated"], t["vouchers"]["later"]) == (1, 1)
+    assert (u["undated"], u["later"]) == (1, 1)
+    assert t["count"] == t["vouchers"]["count"] == u["count"] == 0

@@ -21,8 +21,8 @@ WHAT COUNTS, each by a rule the desk already keeps (the rules' §2):
 5. **Before VAT** (`total_excl`), as every figure of the companies' tab (FR-M3). A document without one is counted and
    never summed, and said (`no_total`): a sum that silently leaves one out would pass for whole. A document the books
    answered "not found" stays in every figure until a person confirms it gone (spec §4.2.5), as everywhere in the desk, and
-   says so on its line (`missing`). A company's document with no date in the copy falls in no month, and is counted in the
-   totals' `undated`, which the page says.
+   says so on its line (`missing`). A document with no date in the copy, or dated after the desk's month, falls in no
+   month: each part counts it in its totals (`undated`, `later`), and the page says it.
 
 WHAT LEAVES: per month its counts and sums, and its companies' documents (number, type, date, the card's name as the
 copy cleaned it, the Accounts that name the card, the amount before VAT) - what the companies' tab already shows of a
@@ -103,10 +103,14 @@ def _sums() -> dict:
 
 
 def _add(sums: dict, kind: str, amount: Optional[Decimal]) -> None:
+    """A document into its part's sums, by its size - an invoice's as its line says it (`_entry`), so a month always ties to
+    the documents it opens to, even when the books' two totals disagree in sign (the review of 30.11: a tax invoice of +20
+    with VAT and -500 before it, a taxable line and a larger exempt discount, took 500 off a month whose line said +500).
+    Its kind is FR-4's as the desk reads it everywhere (`kind_of`, by the total with VAT, as cards.place_of)."""
     if kind == "invoice":
         sums["count"] += 1
         if amount is not None:
-            sums["total_excl"] += amount
+            sums["total_excl"] += abs(amount)
     else:
         sums["credits"] += 1
         if amount is not None:
@@ -141,20 +145,21 @@ def by_month(documents: list, sides: dict, keys: dict, today: date) -> dict:
     months = months_back(today)
     rows = {m: dict(_sums(), month=m, label=label_of(m), documents=[], vouchers=_sums()) for m in months}
     unclear = {m: _sums() for m in months}
-    undated = 0
+    # a valid invoice or credit that falls in no month of the view is counted and said, each in its own part, never lost
+    # silently (the review of 30.11: an undated one on the vouchers' card or an unclear card was in no count): with no date
+    # in the copy (`undated`), or dated after the desk's month (`later`); one older than the twelfth month is history
+    outside = {p: {"undated": 0, "later": 0} for p in ("companies", "vouchers", "unclear")}
     for d in documents:
         kind = kind_of(d)
         if kind is None:
             continue
-        day = day_of(d.get("value_date"))
-        if day is None:
-            # a valid invoice or credit with no date in the copy falls in no month: counted and said, never lost silently
-            undated += where_of(d, sides) == "companies"
-            continue
-        m = month_of(day)
-        if m not in rows:
-            continue
         where = where_of(d, sides)
+        day = day_of(d.get("value_date"))
+        m = month_of(day) if day else None
+        if m not in rows:
+            if where in outside and (day is None or m > months[0]):
+                outside[where]["undated" if day is None else "later"] += 1
+            continue
         amount = money_of(d.get("total_excl"))
         if where == "companies":
             _add(rows[m], kind, amount)
@@ -174,5 +179,7 @@ def by_month(documents: list, sides: dict, keys: dict, today: date) -> dict:
             unclear_total[k] += unclear[m][k]
         row["vouchers"] = _net(row["vouchers"])
         out.append(_net(row))
-    return {"months": out, "totals": dict(_net(total), vouchers=_net(vouchers), undated=undated),
-            "unclear": {"months": {m: _net(unclear[m]) for m in months}, "totals": _net(unclear_total)}}
+    return {"months": out, "totals": dict(_net(total), vouchers=dict(_net(vouchers), **outside["vouchers"]),
+                                          **outside["companies"]),
+            "unclear": {"months": {m: _net(unclear[m]) for m in months},
+                        "totals": dict(_net(unclear_total), **outside["unclear"])}}

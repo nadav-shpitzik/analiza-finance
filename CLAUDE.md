@@ -314,12 +314,15 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   on `b2b.books.invoices` (B2B Charge's members) and, for the cards whose side is not clear, on `books_unclear.invoices`
   (a member of both boards only). An invoice issued: status 1, type 1 or 2, not below zero, on a company's card (an
   Account's "מפתח חשבשבת"), by the month of its `value_date`, before VAT; credits (type 3, or 1/2 below zero) apart as
-  their size; the vouchers' card and the unclear apart; a document with no total or no date counted and said, never
-  summed silently. Twelve months, the reading's own first. An exception there is `{"error"}` and never takes the part
-  down. The page (finance.js, its block "חשבוניות לפי חודש"): the figure "חשבוניות שהופקו החודש" beside "יתרה פתוחה" (not
-  for a part held from the month before), and a third view of the companies' list, its months opening to their
-  documents; a search opens and marks, never changes a number. No schema change. Tests: `tests/test_desk_invoices.py`,
-  `tests/test_desk_invoices_page.py` (node, Playwright).
+  their size; the vouchers' card and the unclear apart; a document with no total counted and never summed, one with no
+  date or dated after the month (`undated`, `later`) counted in its own part's totals, each said - nothing lost silently.
+  A month's sum always ties to its lines (an invoice by its size; its kind by FR-4 as `place_of` reads it). Twelve months,
+  the reading's own first. An exception there is `{"error"}` and never takes the part down. The page (finance.js, its
+  block "חשבוניות לפי חודש"): the figure "חשבוניות שהופקו החודש" beside "יתרה פתוחה", as the table writes it (not for a
+  part held from the month before; the books' time beside it when not fresh), and a third view of the companies' list,
+  its months opening to their documents (their focus kept, `KEEP`); a search opens and marks what it found, never
+  changes a number. No schema change. Tests: `tests/test_desk_invoices.py`, `tests/test_desk_invoices_page.py` (node,
+  Playwright), and the hostile review's `tests/test_review_invoices_by_month.py` (30.11, five findings, all fixed).
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

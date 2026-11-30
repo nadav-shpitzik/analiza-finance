@@ -57,7 +57,8 @@ def fig(html: str, title: str) -> str:
 
 def test_beside_the_open_balance_the_desks_month_its_sum_and_how_many_and_the_view_is_offered():
     html = b2b_html(served())
-    assert fig(html, "חשבוניות שהופקו החודש") == "12,501 ₪ (2 חשבוניות)"
+    # as the table writes it, agorot where it has them (the review of 30.11)
+    assert fig(html, "חשבוניות שהופקו החודש") == "12,500.50 ₪ (2 חשבוניות)"
     assert 'data-b2view="invoices"' in html and "חשבוניות לפי חודש</button>" in html
     # the open balance's figure is where it was, first
     assert html.index("<dt>יתרה פתוחה</dt>") < html.index("<dt>חשבוניות שהופקו החודש</dt>")
@@ -79,8 +80,8 @@ def test_the_view_is_the_servers_twelve_months_with_their_sums_and_total_and_wha
     assert foot == "סה\"כ 12 החודשים 3 19,500.50 ₪ 1,000 ₪ (1) 18,500.50 ₪"
     assert p["totals"]["count"] == 3
     page = text_of(html)
-    assert "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון): חשבונית אחת, 3,000.00 ₪, שלא נספרת כאן." in page
-    assert "בכרטיסים שלא ברור אם הם של סטודנט/ית או של חברה: חשבונית אחת, 4,000.00 ₪, שלא נספרת כאן." in page
+    assert "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון), מחוץ לטבלה: חשבונית אחת, 3,000.00 ₪." in page
+    assert "בכרטיסים שלא ברור אם הם של סטודנט/ית או של חברה, מחוץ לטבלה: חשבונית אחת, 4,000.00 ₪." in page
     # no tile is the current one outside the list
     assert 'class="fin-tile on' not in html and "fin-tile on" not in html
 
@@ -93,8 +94,8 @@ def test_a_month_opened_lists_its_documents_a_credit_under_credits_and_what_it_c
     assert docs[1] == ["", "50601 חשבונית מס חברה בדויה · חברה שנייה", "05.11.26", "2,500.50 ₪", "", ""]
     assert docs[2] == ["", "50600 חשבונית מס חברה בדויה · חברה בדויה", "03.11.26", "10,000 ₪", "", ""]
     notes = [text_of(c) for c in re.findall(r'<td colspan="6" class="fin-subnote">(.*?)</td>', html)]
-    assert notes == ["בכרטיסים שלא ברור אם הם של סטודנט/ית או של חברה: חשבונית אחת, 4,000.00 ₪, שלא נספרת כאן",
-                     "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון): חשבונית אחת, 3,000.00 ₪, שלא נספרת כאן"]
+    assert notes == ["בכרטיסים שלא ברור אם הם של סטודנט/ית או של חברה, מחוץ לטבלה: חשבונית אחת, 4,000.00 ₪",
+                     "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון), מחוץ לטבלה: חשבונית אחת, 3,000.00 ₪"]
 
 
 def test_a_reader_of_b2b_charge_alone_is_never_told_of_the_unclear_cards():
@@ -206,3 +207,29 @@ def test_a_part_held_from_the_month_before_is_not_this_months_figure_and_an_unda
     body = served()
     body["view"]["b2b"]["books"]["invoices"]["totals"]["undated"] = 2
     assert "2 מסמכים של חברות בלי תאריך בעותק נתוני חשבשבת, ולכן לא באף חודש." in text_of(b2b_html(body, view="invoices"))
+
+
+def test_what_was_counted_apart_is_said_whole_its_credits_and_its_documents_in_no_month():
+    """The review of 30.11 (3, 4): a part counted apart says its credits and its documents that fall in no month, each a
+    clause of its own; and a company's document dated after the desk's month is said under the table, never lost."""
+    docs = DOCS + [company(70501, "500", doc_type=3, card="10091"), company(50620, "100", day="2026-12-02"),
+                   company(50621, "100", day=None, card="10091")]
+    page = text_of(b2b_html(served(docs), view="invoices"))
+    assert ("בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון), מחוץ לטבלה: חשבונית אחת, 3,000.00 ₪; זיכוי אחד, 500.00 ₪; "
+            "מסמך אחד בלי תאריך בעותק נתוני חשבשבת.") in page
+    assert "מסמך אחד של חברה בתאריך אחרי החודש הנוכחי, ולכן לא באף חודש בטבלה." in page
+
+
+def test_a_search_marks_what_it_found_the_number_or_the_card_and_its_companies():
+    got = drive(served(), [{"show": {"tab": "b2b", "b2": {"state": "tasks", "view": "invoices", "customer": ""}}},
+                           {"type": "חברה שנייה"}])
+    html = got["steps"][-1]["html"]
+    assert '<mark class="fin-mark">חברה בדויה · חברה שנייה</mark>' in html
+    assert '<mark class="fin-mark"><bdi dir="ltr">50601</bdi></mark>' not in html
+
+
+def test_a_figure_from_a_part_that_is_not_fresh_says_the_books_time():
+    body = served(state="held")
+    html = b2b_html(body)
+    assert "(לפי הספרים נכון ל-" in fig(html, "חשבוניות שהופקו החודש")
+    assert "(לפי הספרים" not in fig(b2b_html(served()), "חשבוניות שהופקו החודש")
