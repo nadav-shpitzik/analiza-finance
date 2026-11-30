@@ -406,13 +406,29 @@ def counts(url, *tables) -> dict:
     return {t: sql(url, f"SELECT count(*) FROM {t}")[0][0] for t in tables}
 
 
+# A time the database writes itself (`now()`: started_at, computed_at, seen_at) is no fixture's and may hold any digits: its
+# microseconds once read as a leaked account key (CI on da1673f, 30.11: "7651" found in every_table; reproduced locally as
+# "7501" in "...58.575018", one run in a few dozen). Masked, so the scans see only what the code stored. No value the code
+# writes is a timestamptz, so nothing it could leak is hidden by the mask.
+DB_TIME = re.compile(r'"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[+-]\d{2}:\d{2}|Z)?"')
+
+
 def every_table(url) -> str:
-    """Every row of every table the migrations make, as text."""
+    """Every row of every table the migrations make, as text - each time the database wrote itself masked (DB_TIME)."""
     out = []
     with psycopg.connect(url, autocommit=True) as conn:
         for table in all_tables():
             out += [r[0] for r in conn.execute(f"SELECT row_to_json(t)::text FROM {table} t").fetchall()]
-    return "\n".join(out)
+    return DB_TIME.sub('"<time>"', "\n".join(out))
+
+
+def test_every_table_masks_the_times_the_database_writes_and_nothing_else():
+    """The flake of 30.11: a fixture value found inside a timestamp's microseconds. The mask takes a time the database
+    wrote, and leaves a date, a month and every other value as they are."""
+    row = ('{"computed_at":"2026-11-30T11:27:58.575018+00:00","seen_at":"2026-11-30T11:27:58Z","month":"2026-10-01",'
+           '"key":"7501","debit":7651.25}')
+    got = DB_TIME.sub('"<time>"', row)
+    assert got == '{"computed_at":"<time>","seen_at":"<time>","month":"2026-10-01","key":"7501","debit":7651.25}'
 
 
 def stored(answer: dict) -> dict:
