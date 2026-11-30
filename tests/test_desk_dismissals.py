@@ -33,11 +33,22 @@ from tests.test_desk_books_fill import B2B, DOCS, KEYS, ROWS, pay  # noqa: E402
 from tests.test_recon_ref_fill import doc  # noqa: E402
 
 UNCLEAR_DOC = doc(50501, doc_type=1, card="20099", name="כרטיס לא ברור", total="5900", day="2026-11-08")
-ALL_DOCS = DOCS + [UNCLEAR_DOC]
+# FR-D3 as a mark (30.11): a company's tax invoice a B2B Charge row cites, and the receipt that names it and pays it whole
+# (50502: next to 50501, so the series holds no hole and the copy stays whole)
+PAID_INVOICE = doc(50502, doc_type=1, card="30001", name="חברה בדויה", total="11800", day="2026-11-02")
+PAID_RECEIPT = dict(doc(80700, doc_type=31, card="30001", name="חברה בדויה", total="11800", day="2026-11-05"),
+                    refs_in_text=["50502"])
+ALL_DOCS = DOCS + [UNCLEAR_DOC, PAID_INVOICE, PAID_RECEIPT]
 # one alert of each kind in ROWS and ALL_DOCS: (kind, its subject)
 ONE_OF_EACH = {"books_receipt_unpaid": "7", "books_ref_invalid": "8", "books_amount_differs": "9", "books_ref_fill": "1",
                "books_date_fill": "3", "books_doc_students": "62606", "books_doc_companies": "62614",
-               "books_doc_unclear": "50501"}
+               "books_doc_unclear": "50501", "books_b2b_paid": "70"}
+
+
+# the B2B Charge row the paid invoice is cited by: "חויב", "לא שולם" (tests/desk_fixtures.b2)
+from tests.desk_fixtures import b2 as b2_row  # noqa: E402
+
+B2B = B2B + [b2_row(70, billing="6", payment="2", amount="10000", invoice="50502")]
 
 
 def computed(rows=ROWS, docs=ALL_DOCS, b2b=B2B, keys=KEYS) -> tuple:
@@ -297,6 +308,8 @@ MOVES = {
     "books_doc_students": ("docs", 62606, {"total_incl": Decimal("3518")}),
     "books_doc_companies": ("docs", 62614, {"total_incl": Decimal("3518")}),
     "books_doc_unclear": ("docs", 50501, {"total_incl": Decimal("5901")}),
+    # the receipt that paid it moved a day: the mark stays, its evidence moved
+    "books_b2b_paid": ("docs", 80700, {"value_date": TODAY.replace(day=6)}),
 }
 
 
@@ -319,7 +332,7 @@ def shown_in(v: dict, kind: str, subject: str) -> list:
     """Where the merged view still shows the alert: on its row (its `books`), or in its list."""
     if kind in dz.DOC_KINDS.values():
         return [e for e in tab_of(v, kind)["documents"] if e["subject"] == subject]
-    row = next(r for r in v["b2c"]["rows"] if r["id"] == subject)
+    row = next(r for r in v["b2b" if kind in dz.B2B_MARK_KINDS else "b2c"]["rows"] if r["id"] == subject)
     return [b for b in row.get("books") or [] if b["kind"] == kind]
 
 

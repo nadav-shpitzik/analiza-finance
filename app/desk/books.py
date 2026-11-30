@@ -105,11 +105,13 @@ from ..recon.cards import day_of as _day
 from ..recon.cards import money_of as _money
 from ..recon.cards import number_of as _number
 from ..recon.reading import Board, check_board
+from . import b2b_paid
 from . import dismissals as dz
 from . import invoices as inv
 from .dismissals_store import DismissalRefused
 from .reading import AC, ACCOUNTS_BOARD, B2, masked
-from .view import (BOOKS_FILL_BUTTON, BOOKS_LIST_TITLE, BOOKS_UNCLEAR_TITLE, DESK_TZ, LEGEND_FLAGS, P_PROBLEM, P_UNPAID,
+from .view import (B2B_TASK_STATES, BOOKS_FILL_BUTTON, BOOKS_LIST_TITLE, BOOKS_UNCLEAR_TITLE, DESK_TZ, LEGEND_FLAGS,
+                   P_PROBLEM, P_UNPAID,
                    RECEIPT_HOW_SAID, RECEIPT_ISSUED_SAID, RECEIPT_ISSUED_TODO, RECEIPT_LATER_SAID, RECEIPT_UNSEEN_SAID,
                    RECEIPT_UNSEEN_WHY,
                    TASK_STATES, status_word)
@@ -673,6 +675,11 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
             entry = analysis["rows"][item_id]
             m.update(name=rows_by_id[item_id].get("name", ""), evidence=dz.digest(dz.mark_evidence(
                 m["kind"], item_id, entry, rows_by_id[item_id], held, not_yet=late_numbers(entry, idx))))
+    # FR-D3 as a mark (30.11, app/desk/b2b_paid.py): a company charge the books say was paid in full while monday says it
+    # was not. Kept with the marks, by its row's id (a B2B Charge item; monday's ids are one space), its kind its own
+    for item_id, m in b2b_paid.marks(b2_raw, (view.get("b2b") or {}).get("rows") or [], documents, keys).items():
+        name = next((r.get("name", "") for r in (view.get("b2b") or {}).get("rows") or [] if r["id"] == item_id), "")
+        marks[item_id] = [dict(m, name=name)]
     fills = proposals(sc_raw, b2_raw, documents, keys, rows_by_id, c2)
     for item_id, fill in fills.items():
         fill["mark"] = fill_mark(fill, idx)
@@ -845,13 +852,33 @@ def merge(view: dict, part: dict) -> dict:
     if view.get("b2b") is not None:
         n = int(part.get("vouchers") or 0)
         documents, hidden = list(part.get("companies") or []), _dismissed(part, "b2b", laid)
-        out["b2b"] = dict(view["b2b"], books={
+        # FR-D3 as a mark (30.11): on its B2B Charge row its chip and its words, and "לטיפול" when the money came in from
+        # the era on (spec §6.4.2: an older one stays on its row, the cleanup's); the row's state is never touched. What of
+        # "יתרה פתוחה" the books say was paid, and the rows "לטיפול" holds beyond its states, are counted here, once
+        b2rows, open_paid, extra = [], {"count": 0, "money": Decimal("0")}, Counter()
+        tasks = set(B2B_TASK_STATES)
+        for r in view["b2b"]["rows"]:
+            mine = [m for m in marks.get(r["id"]) or () if m["kind"] in dz.B2B_MARK_KINDS]
+            if mine:
+                r = dict(r, flags=list(r["flags"]) + [m["kind"] for m in mine if m["kind"] not in r["flags"]],
+                         books=[_laid(m) for m in mine], books_task=any((m.get("on") or "") >= era for m in mine))
+                if r.get("open_money"):
+                    open_paid["count"] += 1
+                    open_paid["money"] += r["open_money"]
+                if r["books_task"] and r["state"] not in tasks:
+                    extra[r["account_id"]] += 1
+            b2rows.append(r)
+        came_back = [b for x in b2rows for b in x.get("books") or [] if b.get("returned")] + [
+            e for e in documents if e.get("returned")]
+        out["b2b"] = dict(view["b2b"], rows=b2rows, books={
             "title": BOOKS_LIST_TITLE, "about": COMPANIES_ABOUT, "documents": documents,
             "vouchers": n, "vouchers_said": (VOUCHERS_SAID % (VOUCHER_CARD, "מסמך אחד" if n == 1 else "%d מסמכים" % n))
             if n else "", "hidden": hidden, "hidden_counts": _by_kind(hidden),
-            "returned_counts": _by_kind([e for e in documents if e.get("returned")]),
+            "returned_counts": _by_kind(came_back),
             # Chava and Pini 30.11: what the books say was invoiced to the companies, by month (app/desk/invoices.py)
-            "invoices": invoices_out(invoices)})
+            "invoices": invoices_out(invoices),
+            # FR-D3 (30.11): the part of "יתרה פתוחה" the books say was paid, and "לטיפול"'s rows beyond its states
+            "open_paid": open_paid, "tasks_extra": {"all": sum(extra.values()), "by_customer": dict(extra)}})
     documents, hidden = list(part.get("unclear") or []), _dismissed(part, "unclear", laid)
     out["books_unclear"] = {"title": BOOKS_UNCLEAR_TITLE, "about": UNCLEAR_ABOUT, "documents": documents, "hidden": hidden,
                             "hidden_counts": _by_kind(hidden),

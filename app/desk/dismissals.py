@@ -75,20 +75,25 @@ from ..recon.cards import day_of, money_of, norm_name, number_of
 from .view import NAG_FILL_WHY, NAG_FILL_WORD, NAG_WORD
 
 MARK_KINDS = ("books_ref_invalid", "books_amount_differs", "books_receipt_unpaid")
+# FR-D3 as a mark (30.11, app/desk/b2b_paid.py): a company charge the books say was paid in full while monday says it was
+# not - a mark on a B2B Charge row, its evidence its own (b2b_paid.evidence)
+B2B_MARK_KINDS = ("books_b2b_paid",)
 # a document's kind by the list it is in (app/desk/books.py `compute`: the students', the companies', the unclear)
 DOC_KINDS = {"students": "books_doc_students", "companies": "books_doc_companies", "unclear": "books_doc_unclear"}
 FILL_KINDS = ("books_ref_fill", "books_date_fill")
-KINDS = MARK_KINDS + tuple(DOC_KINDS.values()) + FILL_KINDS
+KINDS = MARK_KINDS + B2B_MARK_KINDS + tuple(DOC_KINDS.values()) + FILL_KINDS
 # whose each kind is: the boards a reader must be a member of (spec §6.4.1; app/desk/gate.py Visitor's tabs)
-BOARDS = {**{k: ("b2c",) for k in MARK_KINDS + FILL_KINDS},
+BOARDS = {**{k: ("b2c",) for k in MARK_KINDS + FILL_KINDS}, **{k: ("b2b",) for k in B2B_MARK_KINDS},
           "books_doc_students": ("b2c",), "books_doc_companies": ("b2b",), "books_doc_unclear": ("b2c", "b2b")}
 # which part of the answer a kind's hidden ones are listed in: the students' tab, the companies', or the unclear list
-TAB = {**{k: "b2c" for k in MARK_KINDS + FILL_KINDS}, "books_doc_students": "b2c", "books_doc_companies": "b2b",
+TAB = {**{k: "b2c" for k in MARK_KINDS + FILL_KINDS}, **{k: "b2b" for k in B2B_MARK_KINDS},
+       "books_doc_students": "b2c", "books_doc_companies": "b2b",
        "books_doc_unclear": "unclear"}
 # the press's word, the legend's (app/desk/view.py; frontend/finance.js NAG_WORD holds the same, by a test)
 WORD = {k: NAG_FILL_WORD if k in FILL_KINDS else NAG_WORD for k in KINDS}
 # Each kind's fields, in the order the functions below build them (a test holds the two together)
 EVIDENCE = {**{k: ("kind", "row", "cited", "amount", "status", "documents", "not_yet", "group") for k in MARK_KINDS},
+            **{k: ("kind", "row", "cited", "billing", "payment", "invoices") for k in B2B_MARK_KINDS},
             **{k: ("kind", "number", "type", "status", "total", "total_excl", "date", "card", "side")
                for k in DOC_KINDS.values()},
             **{k: ("kind", "row", "number", "date") for k in FILL_KINDS}}
@@ -211,7 +216,8 @@ def hide(part: dict, live: Iterable[dict]) -> dict:
         for m in ms:
             how, d = judge(m["kind"], str(item_id), m.get("evidence"))
             if how == "hidden":
-                hidden["b2c"].append(_row_item(m["kind"], item_id, m, d))
+                # listed under its own tab: a mark of a Student Charge row the students', one of a B2B Charge row the companies'
+                hidden[TAB.get(m["kind"], "b2c")].append(_row_item(m["kind"], item_id, m, d))
                 continue
             if how == "returned":
                 m = dict(m, returned=_by(d))

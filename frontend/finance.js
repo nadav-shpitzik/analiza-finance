@@ -280,6 +280,8 @@
     books_ref_invalid: "חשבשבת: {why}",
     books_amount_differs: "חשבשבת: סכום שונה",
     books_receipt_unpaid: "חשבשבת: שולם",
+    /* FR-D3 as a mark (30.11, app/desk/b2b_paid.py): a company charge the books say was paid in full */
+    books_b2b_paid: "חשבשבת: שולם",
     /* D4: what the books propose to fill on the row - the server fills each "{...}" (the row's `books`; booksMark) */
     books_ref_fill: "בחשבשבת: {number}", books_date_fill: "תאריך מחשבשבת: {date}",
     invoice_late: "מועד דרישת התשלום עבר", no_contract: "בהרצה ללא חוזה", over_deal_value: "מעל שווי עסקה",
@@ -292,12 +294,12 @@
   var FLAG_ON = { b2: { amount_missing: "סכום לחיוב (ללא מע\"מ) לא הוקלד" } };
   var BAD = { refund_overdue: 1, refund_last_day_passed: 1, refund_exceeds_paid: 1, invoice_late: 1, no_contract: 1,
     over_deal_value: 1, status_unknown: 1, credit_on_status: 1, refund_amount_on_status: 1, refund_date_on_status: 1,
-    receipt_no_money: 1, books_ref_invalid: 1, books_amount_differs: 1, books_receipt_unpaid: 1 };
+    receipt_no_money: 1, books_ref_invalid: 1, books_amount_differs: 1, books_receipt_unpaid: 1, books_b2b_paid: 1 };
   var TASK = { refund_last_day_unknown: 1, invoice_missing: 1, receipt_pending: 1, credit_ref_missing: 1,
     refund_amount_missing: 1, refund_amount_zero: 1, billed_no_due: 1, billed_before_demand: 1, partial_amount_unknown: 1,
     billed_no_invoice: 1, terms_missing: 1, books_ref_fill: 1, books_date_fill: 1 };
   var FLAG_ORDER = ["status_unknown", "credit_on_status", "refund_amount_on_status", "refund_date_on_status",
-    "receipt_no_money", "books_ref_invalid", "books_amount_differs", "books_receipt_unpaid", "refund_last_day_passed",
+    "receipt_no_money", "books_ref_invalid", "books_amount_differs", "books_receipt_unpaid", "books_b2b_paid", "refund_last_day_passed",
     "refund_overdue", "refund_exceeds_paid", "invoice_late", "no_contract", "over_deal_value",
     "refund_last_day_unknown", "invoice_missing", "books_ref_fill", "books_date_fill", "billed_no_invoice",
     "receipt_pending", "credit_ref_missing",
@@ -501,7 +503,10 @@
     } },
     account: { h: "חברה", c: function (r) { return r.ctx.account ? esc(r.ctx.account) : NOT_SET; } },
     deal: { h: "עסקה", xs: 1, c: function (r) { return r.ctx.deal ? esc(r.ctx.deal) : NOT_SET; } },
-    charge: { h: "חיוב", c: function (r) { return nameLink(r, label(r.name)) + writtenMark(r) + whereMark(r) + foundMark(r); } },
+    /* FR-D3 as a mark (30.11): under the charge's name, what the books say of its payment - red, in the server's words. The
+       one column every list of the companies' tab has ("בפיגור" and "חויב, ממתין לפירעון" have no "שיבוץ"), so the mark is
+       on the row wherever the row is, once */
+    charge: { h: "חיוב", c: function (r) { return nameLink(r, label(r.name)) + writtenMark(r) + whereMark(r) + foundMark(r) + booksChips(r); } },
     course: { h: "קוד קורס", xs: 1, c: function (r) { return ltr(r.course) || NOT_SET; } },
     amount: { h: "סכום לחיוב (ללא מע\"מ)", n: 1, t: "amount", c: function (r) {
       if (!num(r.amount)) { return "-"; }
@@ -973,7 +978,8 @@
     /* D3: the server's sentence of each mark of the books (which number and why, the two sums, the document) */
     books_ref_invalid: function (r) { return booksText(r, "books_ref_invalid"); },
     books_amount_differs: function (r) { return booksText(r, "books_amount_differs"); },
-    books_receipt_unpaid: function (r) { return booksText(r, "books_receipt_unpaid"); }
+    books_receipt_unpaid: function (r) { return booksText(r, "books_receipt_unpaid"); },
+    books_b2b_paid: function (r) { return booksText(r, "books_b2b_paid"); }
     /* D4: a proposal of the books is no warning - its sentence sits under its button, in the actions (fillSaid) */
   };
   function booksText(r, k) { var m = booksMark(r, k); return m ? m.text : FLAG[k]; }
@@ -1740,7 +1746,9 @@
      A viewer (the server's `user.view_only`) is shown no press: the server refuses one. */
   var NAG_WORD = { gap: "לא פער", fill: "לא להציע" };
   var NAG_FILLS = { books_ref_fill: 1, books_date_fill: 1 };
-  var NAG_MARKS = { books_ref_invalid: 1, books_amount_differs: 1, books_receipt_unpaid: 1 };
+  var NAG_MARKS = { books_ref_invalid: 1, books_amount_differs: 1, books_receipt_unpaid: 1, books_b2b_paid: 1 };
+  /* the board a mark's row is on: Student Charge's, but FR-D3's (30.11) on B2B Charge */
+  var NAG_ROW_BOARD = { books_b2b_paid: "b2" };
   var NAG_LIST_WORD = "הוסתרו כלא פער";
   var NAG_SAID = {
     mark: "הסימון יוסתר לכולם כ\"לא פער\", כל עוד השורה והמסמכים שלה בחשבשבת נשארים כמו עכשיו: המספרים באסמכתת חשבונית, " +
@@ -1799,7 +1807,7 @@
   /* the alert a press names, as the answer on the screen holds it: { evidence, what } or null */
   function nagAlert(kind, subject) {
     if (NAG_MARKS[kind] || NAG_FILLS[kind]) {
-      var r = rowByKey("sc:" + subject), m = r ? booksMark(r, kind) : null;
+      var r = rowByKey((NAG_ROW_BOARD[kind] || "sc") + ":" + subject), m = r ? booksMark(r, kind) : null;
       if (!m || !m.evidence || (NAG_FILLS[kind] && !rowFill(r))) { return null; }
       /* a mark's whole words: its chip on the row is short (QA 26.11, D), and the confirmation has the room */
       return { evidence: m.evidence, what: "\"" + r.name + "\": " + (m.long || m.chip), alert: m };
@@ -1916,7 +1924,8 @@
     var tasks = {};
     b2b.states.forEach(function (x) { if (x.task) { tasks[x.key] = 1; } });
     var out = rows.filter(function (r) {
-      var keep = st === "tasks" ? !!tasks[r.state] : (!st || st === r.state);
+      /* FR-D3 as a mark (30.11): "לטיפול" holds a charge the books say was paid from the era on (`books_task`) */
+      var keep = st === "tasks" ? !!tasks[r.state] || !!r.books_task : (!st || st === r.state);
       return keep && (!customer || r.account_id === customer) && b2Match(r, q);
     });
     if (customer && !st) { return sortRows(out, "ledger_key"); }   /* one customer, every state: the ledger, oldest first */
@@ -1967,7 +1976,9 @@
     var mine = state.b2.customer && b.by_customer[state.b2.customer];   /* a chosen customer's tiles are its own */
     var N = mine ? mine.numbers : b.numbers, cur = state.b2.view !== "list" ? null : state.b2.state;
     var tasks = b.states.filter(function (s) { return s.task; }), rest = b.states.filter(function (s) { return !s.task; });
-    var open = tasks.reduce(function (a, s) { return a + N[s.key].count; }, 0);
+    var extra = ((b.books || {}).tasks_extra) || {};
+    var open = tasks.reduce(function (a, s) { return a + N[s.key].count; }, 0) +
+      (state.b2.customer ? num((extra.by_customer || {})[state.b2.customer]) : num(extra.all));
     function t(s) {
       /* "בוטל" is counted in no sum; "ממתין לנתונים" sums a typed amount (app/desk/view.py B2B_STATES), and with none typed
          its 0 said "nothing to bill" of charges whose amount is not known yet (QA 10, 24.11): no amount then */
@@ -2058,6 +2069,14 @@
           return numCell(agingValue(c, k), k === "aging_d61_90" || k === "aging_d90" || k === "open", i);
         }).join("") + "</tr>";
       }).join("") + "</tbody>" + foot + "</table></div>";
+  }
+  /* FR-D3 as a mark (30.11): beside "יתרה פתוחה", what of it the books say was paid - the server's sum of the open money of
+     the charges marked "חשבשבת: שולם" (app/desk/books.py merge `open_paid`), so the figure says how far behind it is */
+  var OPEN_PAID_WORD = "שולמו לפי חשבשבת";
+  function openPaidNote(b) {
+    var p = (b.books || {}).open_paid;
+    return p && p.count ? "<br><small class=\"fin-badtext\">" + esc("מזה ") + money(p.money) + " " + esc(OPEN_PAID_WORD + " (" +
+      plural(p.count, "חיוב אחד", "חיובים") + ")") + "</small>" : "";
   }
   /* ---------- "חשבוניות לפי חודש" (Chava and Pini 30.11: how many invoices were issued to the companies, and for how much,
      month by month, beside "יתרה פתוחה") ----------
@@ -2253,7 +2272,7 @@
       "<div class=\"fin-aging\" aria-label=\"לפי מועד פירעון\">" + b.bands.filter(function (x) { return num(mine.aging[x.key]); }).map(function (x) {
         return "<span><span class=\"fin-subtle\">" + esc(bandHeading(x)) + "</span> " + money(mine.aging[x.key]) + "</span>";
       }).join("") + "</div>"
-      : figs([["יתרה פתוחה", money(b.open) + OPEN_NOTE], ["מתוכה בפיגור", money(b.overdue) + (num(b.overdue_no_terms)
+      : figs([["יתרה פתוחה", money(b.open) + OPEN_NOTE + openPaidNote(b)], ["מתוכה בפיגור", money(b.overdue) + (num(b.overdue_no_terms)
         ? " <small>(מזה " + money(b.overdue_no_terms) + " בחברות בלי תנאי תשלום)</small>" : "")],
       ["חברות עם חיוב פתוח", NF.format(b.customers.length)]].concat(invFigure() ? [invFigure()] : []), B2B_VAT_NOTE);
     if (mine) { figures += billingPanel(f.customer, mine); }
@@ -2297,7 +2316,9 @@
         /* no search, one company in one state: that company's every charge, its ledger */
         !q && f.customer && f.state !== "" ? "<button class=\"fin-linkbtn\" type=\"button\" data-b2state=\"\">כל החיובים של החברה</button>" : "");
     OUTSIDE = null;
-    return company + figures + b2Tiles(b) + panel(head + list) + (f.state === "tasks" && !f.customer && !q ? booksHtml("b2b") : "");
+    var bpart = VIEW.b2b && VIEW.b2b.books, b2Hidden = f.state === "tasks" && !f.customer && !q && bpart && VIEW.books &&
+      VIEW.books.state !== "off" ? nagListHtml("b2b_marks", bpart, function (x) { return !!NAG_MARKS[x.kind]; }) : "";
+    return company + figures + b2Tiles(b) + panel(head + list + b2Hidden) + (f.state === "tasks" && !f.customer && !q ? booksHtml("b2b") : "");
   }
 
   /* ---------- actions from the desk (round 3, slice 3) ----------

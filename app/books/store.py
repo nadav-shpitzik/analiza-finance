@@ -496,10 +496,11 @@ class BooksStore:
 
 def _snapshot(conn, company: str, wide: bool) -> dict:
     """matching_snapshot's one repeatable-read transaction on `conn`. `wide` (the desk, D3; FR-C2) adds each document's
-    card and total before VAT, and the last finished run's id and time; without it the answer is A1's, key for key."""
+    card, total before VAT and the numbers its text names (`refs_in_text`, since 30.11), and the last finished run's id
+    and time; without it the answer is A1's, key for key."""
     cols = "stock_id, doc_type, doc_number, status, value_date, total_incl, missing_since IS NOT NULL"
     if wide:
-        cols += ", total_excl, account_key, account_name"
+        cols += ", total_excl, account_key, account_name, refs_in_text"
     with _guard(), conn.transaction():
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         if wide:  # a person's request waits for it: bounded, as a save is
@@ -518,7 +519,9 @@ def _snapshot(conn, company: str, wide: bool) -> dict:
         doc = {"stock_id": r[0], "doc_type": r[1], "doc_number": r[2], "status": r[3], "value_date": r[4],
                "total_incl": r[5], "missing": bool(r[6])}
         if wide:
-            doc.update(total_excl=r[7], account_key=r[8], account_name=r[9])
+            # refs_in_text: the document numbers its remarks, details and reference name (spec §3.4), read before the
+            # cleaning - how a receipt names the invoice it pays (FR-L10; the desk's FR-D3 mark, app/desk/b2b_paid.py)
+            doc.update(total_excl=r[7], account_key=r[8], account_name=r[9], refs_in_text=list(r[10] or []))
         documents.append(doc)
     out = {"documents": documents, "retry_waiting": waiting, "last_run_complete": bool(last and last[0]),
            "last_run_ok": bool(last and last[1]), "last_run_reasons": list(last[2] or []) if last else [],

@@ -481,7 +481,8 @@ LEGEND = {
         ("יתרה פתוחה · סה\"כ יתרה פתוחה · יתרה פתוחה מצטברת",
          "סכום לחיוב (ללא מע\"מ) של כל חיוב במצב חיוב %s וסטטוס תשלום %s או ריק, עם מועד פירעון או בלי. חיוב ששולם "
          "חלקית לא נכלל בה. בכרטסת של חברה, יתרה פתוחה מצטברת היא היתרה עד החיוב הזה, לפי סדר מועד דרישת התשלום. "
-         "היתרה נקראת מסטטוס התשלום במאנדיי, ולא מחשבשבת: חיוב ששולם ועוד לא סומן %s במאנדיי נשאר בה."
+         "היתרה נקראת מסטטוס התשלום במאנדיי, ולא מחשבשבת: חיוב ששולם ועוד לא סומן %s במאנדיי נשאר בה. לידה, "
+         "\"שולמו לפי חשבשבת\": כמה ממנה כבר שולם לפי חשבשבת, בחיובים שמסומנים \"חשבשבת: שולם\"."
          % (_BILLED, _UNPAID, _q(B2B_PAY[BP_PAID]))),
         ("לפי מועד פירעון", "היתרה הפתוחה של כל חברה, לפי הימים שעברו ממועד הפירעון. סכום העמודות שתחת הכותרת הוא "
                             "סה\"כ יתרה פתוחה."),
@@ -618,6 +619,14 @@ LEGEND_FLAGS = {
     "b2b": [
         ("status_unknown", "תווית לא מוכרת", "במצב חיוב או בסטטוס תשלום יש תווית שנוספה במאנדיי אחרי שהמסך נבנה. "
                                                     "החיוב לא נספר ביתרה הפתוחה עד שהמסך יכיר אותה."),
+        # FR-D3 as a mark (30.11; Nadav: "מה שאפשר לחבר לחשבשבת בוודאות גבוהה שווה לחבר"): app/desk/b2b_paid.py
+        ("books_b2b_paid", "חשבשבת: שולם",
+         "מצב חיוב %s וסטטוס תשלום אחר מ%s, ולפי חשבשבת כל חשבונית באסמכתת חשבונית שולמה במלואה: חשבונית מס/קבלה, "
+         "או קבלות שמציינות את מספר החשבונית, באותו כרטיס או בכרטיס של אותה חברה, ומכסות את הסכום שלה כולל מע\"מ עד "
+         "שקל. קבלה שמציינת כמה חשבוניות נספרת רק כשהסכום שלה שווה לסכום כולן. תשלום חלקי, קבלה בלי מספר חשבונית וזיכוי "
+         "לא מסמנים. לא משנה את השיבוץ. חיוב שהכסף שלו נכנס מ-%s ואילך מופיע גם ב\"לטיפול\". %s בפרטים מעדכן את "
+         "סטטוס התשלום במאנדיי, אחרי אישור שלך." % (_BILLED, _q(B2B_PAY[BP_PAID]), BOOKS_ERA_SAID,
+                                                    _q("סימון %s" % _q(B2B_PAY[BP_PAID])))),
         ("invoice_late", "מועד דרישת התשלום עבר", "מועד דרישת התשלום עבר, והחיוב טרם סומן \"חויב\"."),
         ("no_contract", "בהרצה ללא חוזה", "העסקה בסטטוס \"בהרצה ללא חוזה\"."),
         ("over_deal_value", "מעל שווי עסקה", "סך סכום לחיוב (ללא מע\"מ) של חיובי העסקה עובר את שווי עסקה."),
@@ -703,6 +712,7 @@ def flag_legend_term(text: str) -> str:
 # LEGEND_FLAGS is in it once. The Excel files list a row's reasons in this order and in the chips' words (`row_reasons`).
 FLAG_ORDER = ["status_unknown", "credit_on_status", "refund_amount_on_status", "refund_date_on_status", "receipt_no_money",
               "books_ref_invalid", "books_amount_differs", "books_receipt_unpaid",   # D3: contradictions with the books
+              "books_b2b_paid",   # FR-D3 as a mark (30.11, app/desk/b2b_paid.py)
               "refund_last_day_passed", "refund_overdue", "refund_exceeds_paid", "invoice_late", "no_contract",
               "over_deal_value", "refund_last_day_unknown", "invoice_missing",
               "books_ref_fill", "books_date_fill",   # D4: what the books propose, beside what is missing
@@ -1642,8 +1652,10 @@ def filter_b2b(b2b: dict, state: str, customer: str, q: str) -> list[dict]:
     if state and state != "tasks" and state not in B2B_STATES:
         raise ValueError("unknown state")
     keep = set(B2B_TASK_STATES) if state == "tasks" else ({state} if state else set(B2B_STATES))
-    rows = [x for x in b2b["rows"] if x["state"] in keep and (not customer or x["account_id"] == customer)
-            and b2b_matches(x, q)]
+    # FR-D3 as a mark (30.11): "לטיפול" holds a charge the books say was paid from the era on, in its own state
+    # (`books_task`, app/desk/books.py merge), as the students' tab holds a marked payment (filter_b2c)
+    rows = [x for x in b2b["rows"] if (x["state"] in keep or (state == "tasks" and x.get("books_task")))
+            and (not customer or x["account_id"] == customer) and b2b_matches(x, q)]
     if customer and not state:   # one customer, every state: the ledger, oldest first
         return sorted(rows, key=lambda x: x["ledger_key"])
     key, newest_first = B2B_SORT.get(state if state != "tasks" else "_", ("demand", False))
