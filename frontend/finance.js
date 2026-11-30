@@ -2212,6 +2212,9 @@
   }
   function b2bHtml() {
     var b = VIEW.b2b, f = state.b2;
+    /* a view of the books on an answer without them (the books "off", or an older answer): the list, and the choice the
+       list's - as the cohorts' view does (QA 26.11) - so one of the buttons is always the one pressed */
+    if (f.view === "invoices" && !invOffered()) { f.view = "list"; }
     var who = f.customer ? (b.rows.filter(function (x) { return x.account_id === f.customer; })[0] || {}).account : "";
     var q = searching();
     var rows = b2Rows();
@@ -2237,7 +2240,7 @@
         ? " <small>(מזה " + money(b.overdue_no_terms) + " בחברות בלי תנאי תשלום)</small>" : "")],
       ["חברות עם חיוב פתוח", NF.format(b.customers.length)]].concat(invFigure() ? [invFigure()] : []), B2B_VAT_NOTE);
     if (mine) { figures += billingPanel(f.customer, mine); }
-    if (f.view === "invoices" && invOffered()) { return figures + b2Tiles(b) + panel(invoicesHtml(views)); }
+    if (f.view === "invoices") { return figures + b2Tiles(b) + panel(invoicesHtml(views)); }
     if (f.view === "customers") {
       return figures + b2Tiles(b) + panel("<div class=\"fin-listhead\"><div><h2>לפי לקוח</h2><div class=\"fin-subtle\">חברות עם חיובים לחודש הנוכחי, " +
         "יתרה פתוחה, חיובים ששולמו חלקית או חיובים חריגים. לחיצה על חברה פותחת את הכרטסת שלה.</div></div><div class=\"fin-actions\">" + views +

@@ -121,8 +121,10 @@ def test_without_the_books_no_figure_and_no_view_and_a_failure_is_said_where_the
     off["view"]["books"] = dict(off["view"]["books"], state="off")
     html = b2b_html(off)
     assert "חשבוניות שהופקו" not in html and 'data-b2view="invoices"' not in html
-    # asked for while off (a state kept from before): the list, as before
-    assert "<h2>חשבוניות לפי חודש</h2>" not in b2b_html(off, view="invoices")
+    # asked for while off (a state kept from before): the list, and "רשימה" the button pressed
+    html = b2b_html(off, view="invoices")
+    assert "<h2>חשבוניות לפי חודש</h2>" not in html
+    assert 'aria-pressed="true" data-b2view="list"' in html
     failed = served(invoices={"error": "ZeroDivisionError"})
     html = b2b_html(failed, view="invoices")
     assert "חשבוניות שהופקו" not in html
