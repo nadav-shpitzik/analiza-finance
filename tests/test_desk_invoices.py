@@ -217,7 +217,8 @@ def student(number, total="4000", day="2026-11-04", doc_type=2, card="20001", na
 def test_the_students_are_the_students_cards_with_vat_and_the_companies_never_among_them():
     """The same rules on the students' cards (the desk's side: a card that holds an invoice-receipt and no proforma, no
     Account's key), with VAT, as the students' tab says every amount: an invoice-receipt and a tax invoice there are
-    invoices issued; a credit there apart; a company's, the vouchers' and an unclear card's never here."""
+    invoices issued; a credit there apart; a company's, the vouchers' and an unclear card's never here - and the
+    vouchers' card not even said (a member of Student Charge alone is told nothing of a company's card)."""
     docs = [student(62600, total="4000"), student(62601, total="2500", card="20002", name="יואב שטרן"),
             student(50610, doc_type=1, total="1180", card="20002", name="יואב שטרן"),       # a tax invoice on a student's card
             student(70600, doc_type=3, total="1000", card="20001"),                         # a credit
@@ -229,7 +230,8 @@ def test_the_students_are_the_students_cards_with_vat_and_the_companies_never_am
                                                                                               D("6680"))
     assert [e["number"] for e in s["documents"]] == ["70600", "62601", "62600", "50610"]    # one day: the higher number first
     assert {e["number"]: e["amount_incl"] for e in s["documents"]}["70600"] == D("-1000")
-    assert (s["vouchers"]["count"], s["vouchers"]["total_incl"]) == (1, D("11800"))   # company()'s total with VAT
+    # the vouchers' card is a company's (FR-D1): the students' part says nothing of it, not even that it is apart (the gate)
+    assert "vouchers" not in s and "vouchers" not in part["invoices"]["students"]["totals"]
     # the companies' are as they were, before VAT
     c = months_of(part)["2026-11"]
     assert (c["count"], c["total_excl"]) == (1, D("10000"))

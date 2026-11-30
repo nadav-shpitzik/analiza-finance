@@ -201,10 +201,13 @@ def by_month(documents: list, sides: dict, keys: dict, today: date) -> dict:
             for k in SUMMED:
                 total[k] += row[k]
                 apart[k] += vouchers[m][k]
-            listed.append(dict(_net(row, basis), vouchers=_net(vouchers[m], basis)))
-        out[part] = {"months": listed, "totals": dict(_net(total, basis), vouchers=dict(_net(apart, basis),
-                                                                                       **outside["vouchers"]),
-                                                      **outside[part])}
+            # the vouchers' card (Defence's, a company's card: FR-D1) is the companies' tab's to say, never the students':
+            # a member of Student Charge alone is told nothing of it (tests/test_desk_books.py, the gate)
+            listed.append(dict(_net(row, basis), **({"vouchers": _net(vouchers[m], basis)} if part == "companies" else {})))
+        totals = dict(_net(total, basis), **outside[part])
+        if part == "companies":
+            totals["vouchers"] = dict(_net(apart, basis), **outside["vouchers"])
+        out[part] = {"months": listed, "totals": totals}
     unclear_total = _sums()
     for m in months:
         for k in SUMMED:
