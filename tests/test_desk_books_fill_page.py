@@ -514,10 +514,11 @@ def test_the_fills_usage_kind_is_one_closed_word_of_the_vocabulary_and_the_page(
 
     assert usage.KINDS["books_fill"] == ("from", "rows") and usage.NUMBERS["rows"] == 100
     sent = [d for k, d in page_events(page_code()) if k == "books_fill"]
-    assert sent == [{"from": ["all", "all", "list", "list", "detail"], "rows": []}]
+    # since 02.12 also "month": a month's proposals at once, in the companies' months view
+    assert sent == [{"from": ["all", "all", "month", "month", "list", "list", "detail"], "rows": []}]
     assert re.search(r'use\("act", \{ action: actionKey, phase: "batch_start" \}\);\s*if \(books\) \{ use\("books_fill"',
                      page_code())
-    good = [ev("books_fill", **{"from": f, "rows": n}) for f, n in (("detail", 1), ("list", 1), ("all", 25))]
+    good = [ev("books_fill", **{"from": f, "rows": n}) for f, n in (("detail", 1), ("list", 1), ("all", 25), ("month", 7))]
     rows, refused = usage.clean_batch(batch(*good), 7)
     assert refused == 0 and [r["detail"] for r in rows] == [e["d"] for e in good]
     for bad in (ev("books_fill", **{"from": "all", "rows": 101}), ev("books_fill", **{"from": "all", "rows": 2.5}),

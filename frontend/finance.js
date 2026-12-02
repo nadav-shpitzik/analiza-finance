@@ -3569,9 +3569,7 @@
          member of B2B Charge alone is not sent (VIEW.b2c null) */
       bar: !books || (String(items[0].key).indexOf("sc:") === 0 && !!VIEW.b2c && scRows().some(pickable)) };
     use("act", { action: actionKey, phase: "batch_start" });
-    if (books) {
-      use("books_fill", { from: from === "all" || from === "month" || from === "list" ? from : "detail", rows: Math.min(items.length, 100) });
-    }
+    if (books) { use("books_fill", { from: from === "all" ? "all" : from === "month" ? "month" : from === "list" ? "list" : "detail", rows: Math.min(items.length, 100) }); }
     redraw();
     readRows(boardIdOf(items[0].row), items.map(function (it) { return it.row.id; }), batchCols(a))
       .then(function (got) {
