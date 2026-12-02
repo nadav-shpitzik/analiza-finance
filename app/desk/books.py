@@ -981,11 +981,12 @@ def invoices_out(invoices: Optional[dict], part: str = "companies", months: Opti
     by_month = {}
     for m in months["months"]:
         gaps = b2b_books.shown_gaps(m["gaps"], fills)
-        by_month[m["month"]] = {k: m[k] for k in ("billed", "standing", "cancelled", "credits")}
-        by_month[m["month"]].update(gaps=gaps, gap_count=len(gaps))
-    no_month = dict(months["no_month"], gaps=b2b_books.shown_gaps(months["no_month"]["gaps"], fills))
-    no_month["gap_count"] = len(no_month["gaps"])
-    totals = dict(months["totals"], gap_count=sum(x["gap_count"] for x in by_month.values()))
+        by_month[m["month"]] = {k: m[k] for k in ("billed", "standing", "cancelled", "credits", "difference")}
+        by_month[m["month"]].update(gaps=gaps, **b2b_books.gap_split(gaps))
+    no_gaps = b2b_books.shown_gaps(months["no_month"]["gaps"], fills)
+    no_month = dict(months["no_month"], gaps=no_gaps, **b2b_books.gap_split(no_gaps))
+    totals = dict(months["totals"], **{k: sum(x[k] for x in by_month.values())
+                                       for k in ("gap_count", "fill_count", "check_count")})
     return dict(out, months=[dict(m, sides=by_month.get(m["month"])) for m in src["months"]],
                 totals=dict(src["totals"], sides=totals), no_month=no_month, later=months["later"],
                 gap_words=b2b_books.GAP_WORDS)

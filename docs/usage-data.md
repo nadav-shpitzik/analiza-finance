@@ -29,7 +29,7 @@
 | `row` | פרטים של שורה נפתחו או נסגרו | `state` השיבוץ של השורה (‏`cohort`: מחזור ב"לפי מחזור" נפתח לסטודנטים שלו), `open` |
 | `open_item` | שורה נפתחה במאנדיי | `where`: ‏`name` (השם), ‏`icon`, ‏`details` (הכפתור בפרטים) |
 | `act` | פעולה (סימון "תשלום הוחזר", "יצאה", "חויב"...) | `action`, `phase` (‏`start`, ‏`shown`, ‏`confirm`, ‏`done`, ‏`failed`, ‏`nothing`, ‏`invalid`, ‏`cancel`), `code` למה נכשלה |
-| `books_fill` | "רישום מחשבשבת" נלחץ (D4, ‏26.11); מה שקורה אחר כך הוא `act` עם `action` ‏`books_fill` | `from`: ‏`detail` (בפרטים של שורה), ‏`list` (ליד מסמך ברשימה), ‏`all` ("לרשום את כל ההצעות"); `rows` כמה שורות באצווה |
+| `books_fill` | "רישום מחשבשבת" נלחץ (D4, ‏26.11); מה שקורה אחר כך הוא `act` עם `action` ‏`books_fill` | `from`: ‏`detail` (בפרטים של שורה), ‏`list` (ליד מסמך ברשימה), ‏`all` ("לרשום את כל ההצעות"), ‏`month` ("לרשום את כל ההצעות" של חודש בתצוגה "חשבוניות לפי חודש" של החברות, 02.12); `rows` כמה שורות באצווה |
 | `not_a_gap` | "לא פער" או "לא להציע" נלחץ (R5, ‏26.11): נפתח, בוטל, נשמר או נדחה | `alert` סוג ההתראה (‏`books_ref_invalid`, ‏`books_doc_students`, ‏`books_ref_fill` וכו'), `phase` (‏`open`, ‏`cancel`, ‏`done`, ‏`failed`), `code` למה נדחה (מילת השרת), `from` (‏`detail` בפרטים של שורה, ‏`list` ברשימת המסמכים) |
 | `not_a_gap_undo` | "החזרה" של הסתרה (R5) | `alert`, `phase` (‏`done`, ‏`failed`), `code` |
 | `not_a_gap_list` | "הוסתרו כלא פער (N)" נפתח או נסגר (R5) | `open`, `list` (‏`b2c`, ‏`b2b`, ‏`unclear`) |

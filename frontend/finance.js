@@ -2304,8 +2304,13 @@
      batch of one row (fillable, startBatch "list"), floating beside it in this view, and "לא להציע" beside it (R5). Every
      count and sum is the server's: nothing is added up here. Without `sides` (the server could not compute them, or an older
      answer) the view is the books' alone, as before (invTable), and says why. */
-  var SIDE_COLS = [["month", "חודש"], ["billed", "חויבו במאנדיי"], ["standing", "הופקו בחשבשבת"], ["credits", "זיכויים"],
-    ["gaps", "פערים"]];
+  var SIDE_COLS = [["month", "חודש"], ["billed", "חויבו במאנדיי"], ["standing", "הופקו בחשבשבת"], ["difference", "הפרש"],
+    ["credits", "זיכויים"], ["gaps", "פערים"]];
+  /* Nadav 02.12 ("יש המון טקסט, וזה מרגיש לא טבעי לפעמים"; "לא להוסיף הסברים שפתוחים כל הזמן"): a month's gaps in two
+     groups under one word each, instead of a gap's words on every line - "לרישום", the charges billed with no number whose
+     invoice the books hold (a press writes it; one press, "לרשום את כל ההצעות", the month's), and "לבדיקה", every other.
+     Their counts are the server's (b2b_books.gap_split), as the month's "הפרש" is (b2b_books.difference) */
+  var GAP_FILL = "לרישום", GAP_CHECK = "לבדיקה";
   var SIDES_FAILED = "לא הצלחנו להשוות עכשיו לחיובים במאנדיי. מוצגות החשבוניות מחשבשבת בלבד.";
   /* the review of 02.12 (8): monday's side is laid only from a computation of the reading on the screen */
   var SIDES_PENDING = "ההשוואה לחיובים במאנדיי תוצג כשהחישוב יתעדכן לקריאה הזו. בינתיים מוצגות החשבוניות מחשבשבת בלבד.";
@@ -2317,13 +2322,22 @@
   function cancelledSaid(c) {
     return (c.count === 1 ? "ועוד חשבונית אחת שבוטלה" : "ועוד " + NF.format(c.count) + " חשבוניות שבוטלו") + ", " + amountText(c.total);
   }
+  function gapPills(s) {
+    if (!s.gap_count) { return NOT_SET; }
+    if (s.fill_count == null) { return "<span class=\"fin-gapcount\">" + NF.format(s.gap_count) + "</span>"; }
+    return [s.fill_count ? "<span class=\"fin-gapcount fin-gapcount-fill\">" + esc(NF.format(s.fill_count) + " " + GAP_FILL) + "</span>" : "",
+      s.check_count ? "<span class=\"fin-gapcount\">" + esc(NF.format(s.check_count) + " " + GAP_CHECK) + "</span>" : ""]
+      .filter(Boolean).join(" ");
+  }
   function sideCell(k, s) {
     if (k === "billed" || k === "credits") { return sideMoney(s[k]); }
+    /* the server's: zero within a shekel (rounding, never a gap) is no difference */
+    if (k === "difference") { return s.difference == null || num(s.difference) === 0 ? NOT_SET : cash(s.difference); }
     if (k === "standing") {
       return sideMoney(s.standing) + (s.cancelled && s.cancelled.count ?
         "<span class=\"fin-sub-said\">" + esc(cancelledSaid(s.cancelled)) + "</span>" : "");
     }
-    return s.gap_count ? "<span class=\"fin-gapcount\">" + NF.format(s.gap_count) + "</span>" : NOT_SET;
+    return gapPills(s);
   }
   /* a document as a gap names it: its kind and number, its card (none for a card that is no company's: the server sends
      none), its day and its total before VAT */
@@ -2364,10 +2378,21 @@
     if (!g.offer || !r || (!m && !r.written)) { return ""; }
     var a = rowFill(r);
     var wrote = r.written && wroteField(r, "invoice");   /* the review of 02.12 (7): a write of another column is not this */
-    return "<div class=\"fin-fill\" data-books-at=\"" + esc(rowKey(r)) + "\">" + esc("הצעה: ") + gapDoc(g.offer) +
+    return "<div class=\"fin-fill\" data-books-at=\"" + esc(rowKey(r)) + "\">" + offerDoc(g.offer, g.row) +
       (wrote ? writtenMark(r) : a && fillable(r) ? " <button type=\"button\" class=\"fin-btn fin-fill-btn\" data-books-fill=\"" +
         esc(rowKey(r)) + "\" data-books-from=\"list\"" + (busy() ? " disabled" : "") + ">" + esc(a.button) + "</button>" : "") +
       (m ? " " + nagButton(m.kind, r.id, m.evidence, "list") + nagBack(m) : "") + "</div>";
+  }
+  /* the invoice proposed, in the group "לרישום": its kind and number, its card - only when it is not the charge's company
+     as the line above names it (Nadav 02.12: "יש המון טקסט") - its day and its total */
+  function offerDoc(x, row) {
+    return [esc(x.type_name || "") + " " + ltr(x.number), x.card && !sameName(x.card, (row || {}).account) ? esc(x.card) : "",
+      x.date ? esc(d(x.date)) : "", x.amount != null ? cash(x.amount) : ""].filter(Boolean).join(" · ");
+  }
+  /* two names that say the same: spaces collapsed, case folded */
+  function sameName(a, b) {
+    var k = function (x) { return String(x || "").replace(/\s+/g, " ").trim().toLowerCase(); };
+    return !!k(a) && k(a) === k(b);
   }
   function wroteField(r, f) {
     var w = WRITTEN[rowKey(r)];
@@ -2385,20 +2410,51 @@
       (who ? "<span class=\"fin-gap-who\">" + (found ? "<mark class=\"fin-mark\">" + who + "</mark>" : who) + "</span>" : "") +
       (more.length ? "<span class=\"fin-sub-said\">" + more.join(" · ") + "</span>" : "") + gapOffer(g) + "</td></tr>";
   }
+  /* a charge billed with no number whose invoice the books hold, in the group "לרישום": the charge, and the invoice with
+     its buttons - its words only on hover (the group's word says them) */
+  function gapFillHtml(g, q, span) {
+    var found = gapMatch(g, q), who = gapRow(g.row);
+    return "<tr class=\"fin-subrow fin-gaprow fin-gaprow-fill" + (found ? " fin-subrow-found" : "") + "\" title=\"" + esc(g.words) +
+      "\"><td class=\"k-more\"></td><td colspan=\"" + (span - 1) + "\" class=\"fin-gap\"><span class=\"fin-gap-who\">" +
+      (found ? "<mark class=\"fin-mark\">" + who + "</mark>" : who) + "</span>" + gapOffer(g) + "</td></tr>";
+  }
+  /* the rows one press of the month's "לרשום את כל ההצעות" takes: its group's, in its order, those the person may write */
+  function monthFills(month) {
+    var m = ((invPart("b2b") || {}).months || []).filter(function (x) { return x.month === month; })[0];
+    return (((m || {}).sides || {}).gaps || []).filter(function (g) { return g.offer && g.row; }).map(function (g) {
+      return rowByKey("b2:" + g.row.id);
+    }).filter(function (r) { return r && fillable(r); });
+  }
+  function groupHead(word, span, bad, extra) {
+    return "<tr class=\"fin-subrow fin-gapgroup\"><td class=\"k-more\"></td><td colspan=\"" + (span - 1) + "\">" +
+      "<span class=\"fin-gapgroup-t" + (bad ? " fin-badtext" : "") + "\">" + esc(word) + "</span>" + (extra || "") + "</td></tr>";
+  }
+  function gapGroups(m, s, q, span) {
+    var fills = s.gaps.filter(function (g) { return !!g.offer; }), checks = s.gaps.filter(function (g) { return !g.offer; });
+    var all = monthFills(m.month);
+    var press = all.length > 1 ? " <button type=\"button\" class=\"fin-btn fin-fill-btn\" data-books-month=\"" + esc(m.month) + "\"" +
+      (busy() ? " disabled" : "") + ">" + esc(FILL_ALL) + " <span class=\"fin-subtle\">(" + NF.format(all.length) + ")</span></button>" : "";
+    return (fills.length ? groupHead(GAP_FILL, span, false, press) +
+        fills.map(function (g) { return gapFillHtml(g, q, span); }).join("") : "") +
+      (checks.length ? groupHead(GAP_CHECK, span, true) + checks.map(function (g) { return gapHtml(g, q, span); }).join("") : "");
+  }
   function sideDocRow(e, q) {
     var found = invMatch(e, q);
     var byNumber = found && String(e.number).toLowerCase().indexOf(q) !== -1;
     var number = byNumber ? "<mark class=\"fin-mark\">" + ltr(e.number) + "</mark>" : ltr(e.number);
-    var who = esc(e.card) + (e.accounts && e.accounts.length ? " · " + e.accounts.map(esc).join(", ") : "");
+    /* Nadav 02.12 ("יש המון טקסט"): one line, and the company named once when its card says the same */
+    var others = (e.accounts || []).filter(function (n) { return !sameName(n, e.card); });
+    var who = esc(e.card) + (others.length ? " · " + others.map(esc).join(", ") : "");
     if (found && !byNumber) { who = "<mark class=\"fin-mark\">" + who + "</mark>"; }
     var a = e.amount_excl;
     var amount = a == null ? "<span class=\"fin-subtle\" title=\"" + esc(invNoTotal("excl")) + "\">-</span>" : cash(a);
     return "<tr class=\"fin-subrow" + (found ? " fin-subrow-found" : "") + "\"><td class=\"k-more\"></td>" +
-      "<td class=\"k-month\">" + number + " <span class=\"fin-subtle\">" + esc(e.type_name) + "</span>" +
-      "<span class=\"fin-sub-said\">" + who + (e.date ? " · " + esc(d(e.date)) : "") + "</span>" +
+      "<td class=\"k-month\">" + number + " <span class=\"fin-subtle\">" + esc(e.type_name) + " · " + who +
+      (e.date ? " · " + esc(d(e.date)) : "") + "</span>" +
       (e.missing ? "<span class=\"fin-sub-said fin-badtext\">" + esc(INV_MISSING) + "</span>" : "") + "</td>" +
       "<td class=\"k-billed n\"></td><td class=\"k-standing n\">" + (e.kind === "invoice" ? amount : "") + "</td>" +
-      "<td class=\"k-credits n\">" + (e.kind === "credit" ? amount : "") + "</td><td class=\"k-gaps n\"></td></tr>";
+      "<td class=\"k-difference n\"></td><td class=\"k-credits n\">" + (e.kind === "credit" ? amount : "") + "</td>" +
+      "<td class=\"k-gaps n\"></td></tr>";
   }
   function sidesFound(m, q) {
     return !!q && (m.documents.some(function (e) { return invMatch(e, q); }) ||
@@ -2419,7 +2475,7 @@
           return "<td class=\"k-" + c[0] + (c[0] === "month" ? "" : " n") + "\">" + (c[0] === "month" ? esc(m.label) : sideCell(c[0], s)) + "</td>";
         }).join("") + "</tr>";
       if (!open || !has) { return row; }
-      return row + s.gaps.map(function (g) { return gapHtml(g, q, span); }).join("") +
+      return row + gapGroups(m, s, q, span) +
         m.documents.map(function (e) { return sideDocRow(e, q); }).join("") +
         (notes.length ? "<tr class=\"fin-subrow\"><td colspan=\"" + span + "\" class=\"fin-subnote\">" + notes.map(esc).join(" · ") + "</td></tr>" : "");
     }).join("");
@@ -3467,10 +3523,10 @@
       var why = proposalMoved(b.a, it);
       if (why) { it.verdict = "skip"; it.why = why; it.plan = null; } else { it.row = rowByKey(it.key); }
     });
-    if (b.from === "all") {
+    if (b.from === "all" || b.from === "month") {
       var held = {};
       b.items.forEach(function (it) { held[it.key] = true; });
-      b.left = allFills().filter(function (r) { return !held[rowKey(r)]; }).length;
+      b.left = (b.from === "all" ? allFills() : monthFills(b.month)).filter(function (r) { return !held[rowKey(r)]; }).length;
     }
     if (!b.items.some(function (it) { return it.verdict === "write"; })) { b.phase = "nothing"; b.notice = FILL_CLOSED; }
   }
@@ -3488,10 +3544,10 @@
     var a = ROW_ACTIONS[key] ? (pickable(r) ? rowAction(r) : null) : fillable(r) ? rowFill(r) : null;
     return a && a.key === key ? a : null;
   }
-  var BATCH_FROM = { row: 1, bar: 1, detail: 1, list: 1, all: 1 };
+  var BATCH_FROM = { row: 1, bar: 1, detail: 1, list: 1, all: 1, month: 1 };
   /* `from`: what was pressed - "row", the row's own button, or "bar", the bar's; D4: "detail", the row's details', "list",
      its document's in the books' list, or "all", above that list - beside which the batch floats (QA2 3) */
-  function startBatch(actionKey, keys, from) {
+  function startBatch(actionKey, keys, from, month) {
     if (CAN.state === "no" || busy()) { return; }
     NAG = null;   /* R5: a confirmation of "לא פער" gives way; busy() says none is being saved */
     var items = [], a = null, left = 0;
@@ -3508,12 +3564,14 @@
     var books = fillAction(a);
     /* `bar`: the list's bar was there when it was pressed, so its place is held while the batch is on the screen */
     var batch = BATCH = { action: actionKey, a: a, items: items, phase: "reading", at: 0, total: 0, error: "",
-      from: BATCH_FROM[from] ? from : "bar", left: left,
+      from: BATCH_FROM[from] ? from : "bar", left: left, month: from === "month" ? String(month || "") : "",
       /* the review of 02.12 (2): a batch of a company's charge has no bar, and never reads the students' list - which a
          member of B2B Charge alone is not sent (VIEW.b2c null) */
       bar: !books || (String(items[0].key).indexOf("sc:") === 0 && !!VIEW.b2c && scRows().some(pickable)) };
     use("act", { action: actionKey, phase: "batch_start" });
-    if (books) { use("books_fill", { from: from === "all" ? "all" : from === "list" ? "list" : "detail", rows: Math.min(items.length, 100) }); }
+    if (books) {
+      use("books_fill", { from: from === "all" || from === "month" || from === "list" ? from : "detail", rows: Math.min(items.length, 100) });
+    }
     redraw();
     readRows(boardIdOf(items[0].row), items.map(function (it) { return it.row.id; }), batchCols(a))
       .then(function (got) {
@@ -4527,6 +4585,11 @@
     if (b.from === "row") {
       v = panel.querySelector("tr[data-row=\"" + quote(b.items[0].row.id) + "\"]");
       h = panel.querySelector("[data-row-act=\"" + quote(b.items[0].key + ":" + b.action) + "\"]");
+    } else if (b.from === "month") {
+      /* Nadav 02.12: beside the month's "לרשום את כל ההצעות"; once written and gone, beside the month's own row */
+      h = panel.querySelector("[data-books-month=\"" + quote(b.month) + "\"]");
+      v = h || panel.querySelector("tr[data-b2month=\"" + quote(b.month) + "\"]");
+      if (!v) { return null; }
     } else if (b.from === "detail" || b.from === "list" || b.from === "all") {
       /* D4: the button pressed - in the row's details, on its document's line in the books' list (beside which the
          document's row is never covered), or above that list */
@@ -4938,7 +5001,7 @@
     var el = ev.target.closest("[data-fintab],[data-open],[data-refresh],[data-notes],[data-legend],[data-bstate],[data-b2state],[data-b2view],[data-customer],[data-row],[data-export],[data-export-ids],[data-retry]," +
       "[data-act],[data-act-go],[data-act-close],[data-terms]," +
       "[data-pick],[data-pick-all],[data-pick-clear],[data-row-act],[data-batch],[data-batch-go],[data-batch-close]," +
-      "[data-books-fill],[data-books-all],[data-nag],[data-nag-go],[data-nag-close],[data-nag-list],[data-nag-undo]," +
+      "[data-books-fill],[data-books-all],[data-books-month],[data-nag],[data-nag-go],[data-nag-close],[data-nag-list],[data-nag-undo]," +
       "[data-bill-edit],[data-bill-go],[data-bill-save],[data-bill-back],[data-bill-close]," +
       "[data-id-copy],[data-id-retry],[data-bank-retry],[data-vat-retry],[data-ask],[data-whats-new]");
     if (!el || !root.contains(el)) { return; }
@@ -4965,6 +5028,11 @@
     if (el.dataset.booksFill) {
       var fillRow = rowByKey(el.dataset.booksFill), fillA = fillRow ? rowFill(fillRow) : null;
       if (fillA) { startBatch(fillA.key, [el.dataset.booksFill], el.dataset.booksFrom === "list" ? "list" : "detail"); }
+      return;
+    }
+    if (el.dataset.booksMonth) {
+      var mf = monthFills(el.dataset.booksMonth);
+      if (mf.length) { startBatch(rowFill(mf[0]).key, mf.map(rowKey), "month", el.dataset.booksMonth); }
       return;
     }
     if (el.dataset.booksAll) {

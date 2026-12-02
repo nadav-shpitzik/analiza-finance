@@ -418,3 +418,35 @@ def test_review_9_an_unreadable_cell_with_no_number_a_masked_card_and_an_amount_
 def test_review_9b_another_accounts_unreadable_cell_naming_the_number_is_no_evidence():
     raw = [charge(1, invoice="50700"), charge(2, invoice="50700 (נובמבר)", account="A3")]
     assert run(raw, [inv1(50700, card="30009")])[0]["extra"] == {}
+
+
+# ---- Nadav 02.12, "יש המון טקסט": the month's difference, and its gaps in two groups -------------------------------------
+def test_the_month_says_its_difference_and_none_within_a_shekel():
+    # a charge with no number and no invoice of its own: monday billed 10,000 more than the books issued
+    _e, _f, m = run([charge(1), charge(2, invoice="50600")], [inv1(50600)])
+    assert month(m)["difference"] == D("10000") and m["totals"]["difference"] == D("10000")
+    # an invoice no charge cites: the books issued more - below zero
+    _e, _f, m = run([charge(2, invoice="50600")], [inv1(50600), inv1(50702, excl="2500", day="2026-11-06")])
+    assert month(m)["difference"] == D("-2500")
+    # a charge and its invoice within a shekel is rounding, never a difference (FR-D1's tolerance); past it, the whole
+    _e, _f, m = run([charge(2, invoice="50600")], [inv1(50600, excl="10000.37")])
+    assert month(m)["difference"] == D("0")
+    _e, _f, m = run([charge(2, invoice="50600")], [inv1(50600, excl="10001.50")])
+    assert month(m)["difference"] == D("-1.50") and gaps(m) == ["amount_differs"]
+    # a month with nothing on either side
+    assert month(m, "2026-10")["difference"] == D("0")
+
+
+def test_the_gaps_split_into_what_a_press_writes_and_what_a_person_checks():
+    raw = [charge(1, name="A784"), charge(3, amount="777", name="A999")]
+    docs = [inv1(50701, codes=["A784"], day="2026-11-04"), inv1(50702, excl="2500", day="2026-11-06")]
+    _e, fills, m = run(raw, docs)
+    assert proposed(fills) == {"1": "50701"}
+    # laid: charge 1 is "לרישום"; charge 3 (no invoice) and 50702 (no charge) "לבדיקה". The proposed 50701 is said under
+    # its charge, never as an invoice no charge cites
+    shown = bb.shown_gaps(month(m)["gaps"], fills)
+    assert sorted(g["kind"] for g in shown) == ["billed_no_ref", "billed_no_ref", "doc_no_row"]
+    assert bb.gap_split(shown) == {"gap_count": 3, "fill_count": 1, "check_count": 2}
+    # not laid (dismissed, or computed on another reading): nothing a press writes; 50701 is an invoice no charge cites
+    shown = bb.shown_gaps(month(m)["gaps"], {})
+    assert bb.gap_split(shown) == {"gap_count": 4, "fill_count": 0, "check_count": 4}

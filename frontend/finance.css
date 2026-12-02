@@ -317,12 +317,19 @@ body[data-theme="dark"] #screen-finance {
 #screen-finance table.fin-inv-t tr.fin-inv-none td { color: var(--fin-muted); }
 /* Nadav 02.12: the companies' months in two sides - a month's gaps first, each its words, what it names, its proposal */
 #screen-finance table.fin-sides-t td.k-billed, #screen-finance table.fin-sides-t td.k-standing,
-#screen-finance table.fin-sides-t td.k-credits { white-space: nowrap; }
-#screen-finance table.fin-sides-t td.k-gaps { width: 72px; }
+#screen-finance table.fin-sides-t td.k-difference, #screen-finance table.fin-sides-t td.k-credits { white-space: nowrap; }
+#screen-finance table.fin-sides-t td.k-gaps { width: 1%; white-space: nowrap; }
 #screen-finance .fin-gapcount { display: inline-block; min-width: 22px; padding: 1px 7px; border-radius: 10px; font-weight: 600;
   background: var(--fin-bad); color: var(--fin-bad-ink); text-align: center; }
+/* Nadav 02.12, "less text": the month's gaps in two groups - "לרישום" (one press writes them) calm, "לבדיקה" red */
+#screen-finance .fin-gapcount.fin-gapcount-fill { background: var(--fin-sel); color: var(--fin-link); }
 #screen-finance table.fin-sides-t tr.fin-gaprow td.fin-gap { padding-inline-start: 28px; white-space: normal;
   border-inline-start: 3px solid var(--fin-bad-ink); }
+#screen-finance table.fin-sides-t tr.fin-gaprow.fin-gaprow-fill td.fin-gap { border-inline-start-color: var(--fin-focus); }
+#screen-finance table.fin-sides-t tr.fin-gapgroup td { padding-top: 10px; padding-bottom: 4px; padding-inline-start: 28px;
+  white-space: normal; }
+#screen-finance .fin-gapgroup-t { font-weight: 600; margin-inline-end: 10px; }
+#screen-finance table.fin-sides-t tr.fin-gapgroup .fin-btn { height: 26px; padding: 0 10px; font-size: 13px; }
 #screen-finance .fin-gap-words { display: block; font-weight: 600; color: var(--fin-bad-ink); }
 #screen-finance .fin-gap-who { display: block; margin-top: 2px; }
 #screen-finance table.fin-sides-t .fin-fill { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }

@@ -576,10 +576,30 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
         slot["gaps"].sort(key=lambda g: (GAP_ORDER[g["kind"]], (g.get("row") or {}).get("name", ""),
                                          (g.get("document") or {}).get("number", "")))
         slot["gap_count"] = len(slot["gaps"])
+    for slot in out.values():
+        slot["difference"] = difference(slot)
     totals = {k: {"count": sum(out[m][k]["count"] for m in shown), "total": sum((out[m][k]["total"] for m in shown), ZERO)}
               for k in ("billed", "standing", "cancelled", "credits")}
     totals["gap_count"] = sum(out[m]["gap_count"] for m in shown)
+    totals["difference"] = difference(totals)
     return {"months": [out[m] for m in shown], "totals": totals, "no_month": no_month, "later": later}
+
+
+def difference(side: dict) -> Decimal:
+    """What monday billed less what the books issued standing (Nadav 02.12, "הפרש": the month's one number, said beside
+    its two sides instead of a sentence). Zero within the tolerance of one pair (TOL): a charge and its invoice agree
+    within it (FR-D1), so less is rounding, never a gap. Below zero: the books issued more than monday billed."""
+    d = side["billed"]["total"] - side["standing"]["total"]
+    return ZERO if abs(d) <= TOL else d
+
+
+def gap_split(gaps: list) -> dict:
+    """A month's gaps as shown, split by what a person does with them (Nadav 02.12: "יש המון טקסט"; the page groups them
+    under one word each instead of saying a gap's words on every line): `fill_count`, the charges billed with no number
+    whose invoice FR-D2 proposes, laid (`offer`: a press of "רישום מחשבשבת" writes it) - "לרישום"; `check_count`, every
+    other, a person's to check - "לבדיקה"; `gap_count`, both."""
+    fill = sum(1 for g in gaps if g.get("offer"))
+    return {"gap_count": len(gaps), "fill_count": fill, "check_count": len(gaps) - fill}
 
 
 def _twin(credit: dict, documents: Iterable[dict], books: Books, pairs: dict, cited: set) -> Optional[dict]:

@@ -55,7 +55,8 @@ KINDS: dict[str, tuple[str, ...]] = {
     "open_item": ("where",),                   # a row opened in monday: by its name, the icon, or the details' button
     "act": ("action", "phase", "code"),        # an action written as the person: started, confirmed, done, failed
     # D4 (26.11), new here: "רישום מחשבשבת" pressed - from a row's details, from its document in the books' list, or every
-    # proposal at once (`from`: detail, list, all) - and how many rows its batch takes; its life is `act`'s (books_fill)
+    # proposal at once (`from`: detail, list, all; month, a month's in the companies' months view, 02.12) - and how many
+    # rows its batch takes; its life is `act`'s (books_fill)
     "books_fill": ("from", "rows"),
     # R5 (26.11), new here: "לא פער" or "לא להציע" pressed (`phase` open, `from` detail or list), its confirmation
     # cancelled, kept (done) or refused (failed, `code` the server's word) - `alert` the alert's kind, a word of the server's

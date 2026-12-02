@@ -74,13 +74,14 @@ def test_the_view_is_the_servers_twelve_months_with_their_sums_and_total_and_wha
     cells = [[text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", r)][1:] for r in rows]
     # Nadav 02.12: beside the books' side, monday's, and the gaps between them (app/desk/b2b_books.py)
     assert [h for h in re.findall(r'<th class="k-[a-z]+[^"]*">([^<]*)</th>', html) if h] == [
-        "חודש", "חויבו במאנדיי", "הופקו בחשבשבת", "זיכויים", "פערים"]
-    assert cells[0] == ["נובמבר 2026", "1,000 ₪ (1)", "12,500.50 ₪ (2)", "1,000 ₪ (1)", "3"]
-    assert cells[1] == ["אוקטובר 2026", "-", "7,000 ₪ (1)", "-", "1"]
+        "חודש", "חויבו במאנדיי", "הופקו בחשבשבת", "הפרש", "זיכויים", "פערים"]
+    # the month's difference (monday less the books, b2b_books.difference) and its gaps by group (gap_split)
+    assert cells[0] == ["נובמבר 2026", "1,000 ₪ (1)", "12,500.50 ₪ (2)", "-11,500.50 ₪", "1,000 ₪ (1)", "3 לבדיקה"]
+    assert cells[1] == ["אוקטובר 2026", "-", "7,000 ₪ (1)", "-7,000 ₪", "-", "1 לבדיקה"]
     assert cells[2][:3] == ["ספטמבר 2026", "-", "-"]          # the vouchers' month: nothing of the companies'
     assert cells[-1][0] == "דצמבר 2025"
     foot = text_of(html[html.index("<tfoot>"):html.index("</tfoot>")])
-    assert foot == "סה\"כ 12 החודשים 1,000 ₪ (1) 19,500.50 ₪ (3) 1,000 ₪ (1) 4"
+    assert foot == "סה\"כ 12 החודשים 1,000 ₪ (1) 19,500.50 ₪ (3) -18,500.50 ₪ 1,000 ₪ (1) 4 לבדיקה"
     assert p["totals"]["count"] == 3
     page = text_of(html)
     assert "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון), מחוץ לטבלה: חשבונית אחת, 3,000.00 ₪." in page
@@ -91,17 +92,18 @@ def test_the_view_is_the_servers_twelve_months_with_their_sums_and_total_and_wha
 
 def test_a_month_opened_lists_its_documents_a_credit_under_credits_and_what_it_counted_apart():
     html = b2b_html(served(), view="invoices", months={"2026-11": True, "2026-09": True})
-    sub = re.findall(r'<tr class="fin-subrow(?! fin-gaprow)[^"]*">(.*?)</tr>', html)
+    sub = re.findall(r'<tr class="fin-subrow(?! fin-gap)[^"]*">(.*?)</tr>', html)
     docs = [[text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", r)] for r in sub]
-    assert docs[0] == ["", "70500 חשבונית זיכוי חברה בדויה · חברה בדויה · 06.11.26", "", "", "-1,000 ₪", ""]
-    assert docs[1] == ["", "50601 חשבונית מס חברה בדויה · חברה שנייה · 05.11.26", "", "2,500.50 ₪", "", ""]
-    assert docs[2] == ["", "50600 חשבונית מס חברה בדויה · חברה בדויה · 03.11.26", "", "10,000 ₪", "", ""]
+    # one line each, the company named once when its card says the same (Nadav 02.12: "יש המון טקסט")
+    assert docs[0] == ["", "70500 חשבונית זיכוי · חברה בדויה · 06.11.26", "", "", "", "-1,000 ₪", ""]
+    assert docs[1] == ["", "50601 חשבונית מס · חברה בדויה · חברה שנייה · 05.11.26", "", "2,500.50 ₪", "", "", ""]
+    assert docs[2] == ["", "50600 חשבונית מס · חברה בדויה · 03.11.26", "", "10,000 ₪", "", "", ""]
     # the month's gaps first, each in its words (Nadav 02.12)
     gaps = [text_of(g) for g in re.findall(r'<span class="fin-gap-words">(.*?)</span>', html)]
     assert gaps == ["החשבונית באסמכתת חשבונית בכרטיס של חברה אחרת", "חשבונית בחשבשבת שאף חיוב במאנדיי לא מפנה אליה",
                     "חשבונית זיכוי שלא מציינת איזו חשבונית ביטלה"]
     assert html.index("fin-gaprow") < html.index('<bdi dir="ltr">70500</bdi> <span')
-    notes = [text_of(c) for c in re.findall(r'<td colspan="6" class="fin-subnote">(.*?)</td>', html)]
+    notes = [text_of(c) for c in re.findall(r'<td colspan="7" class="fin-subnote">(.*?)</td>', html)]
     assert notes == ["בכרטיסים שלא ברור אם הם של סטודנט/ית או של חברה, מחוץ לטבלה: חשבונית אחת, 4,000.00 ₪",
                      "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון), מחוץ לטבלה: חשבונית אחת, 3,000.00 ₪"]
 
@@ -190,9 +192,9 @@ def test_in_a_browser_the_view_fits_monday_a_click_and_enter_open_a_month_and_no
     for size in ("1280x748", "1400x748"):
         s = got["steps"][size]
         assert s["fits"] and s["open"] == "true" and s["pressed"] == "true", (size, s)
-        # November's three gaps (Nadav 02.12), its three documents and its line of what it counted apart (the unclear
-        # card: a member of both boards)
-        assert s["sub"] == 7, (size, s)
+        # November's three gaps under the one word of their group, "לבדיקה" (Nadav 02.12), its three documents and its
+        # line of what it counted apart (the unclear card: a member of both boards)
+        assert s["sub"] == 8, (size, s)
         assert "חשבוניות שהופקו החודש" in s["figures"]
         assert s["kb"] == "true" and s["closed"] == "false", (size, s)
 

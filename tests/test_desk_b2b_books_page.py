@@ -14,13 +14,14 @@ import re
 import pytest
 
 from app.desk import books as db
+from app.desk import usage
 from app.desk import view as fd
 from app.desk.reading import B2, B2B_CHARGE
 from app.desk.view import json_safe
 from tests.desk_fixtures import TODAY, acct, b2, reading_of, snap
 from tests.test_desk_books import copy
 from tests.test_desk_b2b_books import inv1
-from tests.test_desk_page import NODE, drive
+from tests.test_desk_page import NODE, PAGE, drive
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
@@ -90,11 +91,13 @@ INVOICES = {"tab": "b2b", "query": "", "b2": {"state": "tasks", "view": "invoice
 def test_the_month_says_monday_beside_the_books_and_the_charge_billed_with_no_number_with_its_proposal():
     html = months_html(served())
     row = re.findall(r'<tr class="fin-rowbtn[^"]*"[^>]*data-b2month="2026-11"[^>]*>(.*?)</tr>', html)[0]
+    # Nadav 02.12 ("יש המון טקסט"): the month's difference, its gaps counted in two groups
     assert [text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row)][1:] == [
-        "נובמבר 2026", "20,000 ₪ (2)", "22,500 ₪ (3)", "-", "2"]
-    gaps = [text_of(g) for g in re.findall(r'<td colspan="5" class="fin-gap">(.*?)</td>', html)]
-    assert gaps[0].startswith("חויב במאנדיי, ואין אסמכתת חשבונית קורס בדוי A784 · חברה א · 10,000 ₪ הצעה: חשבונית מס 50701 · "
-                              "חברה א · 04.11.26 · 10,000 ₪ ללא מע\"מ רישום מחשבשבת לא להציע")
+        "נובמבר 2026", "20,000 ₪ (2)", "22,500 ₪ (3)", "-2,500 ₪", "-", "1 לרישום 1 לבדיקה"]
+    gaps = [text_of(g) for g in re.findall(r'<td colspan="6" class="fin-gap">(.*?)</td>', html)]
+    # the charge and the invoice the books hold for it, under "לרישום": no gap words on its line (the group says them), and
+    # the invoice's card unsaid when it is the charge's company the line above names
+    assert gaps[0] == "קורס בדוי A784 · חברה א · 10,000 ₪ חשבונית מס 50701 · 04.11.26 · 10,000 ₪ רישום מחשבשבת לא להציע"
     assert gaps[1].startswith("חשבונית בחשבשבת שאף חיוב במאנדיי לא מפנה אליה חשבונית מס 50702")
     # the proposed invoice is said under its charge, never as an invoice no charge cites
     assert "50701" not in gaps[1] and len(gaps) == 2
@@ -282,3 +285,90 @@ def test_review_7_the_proposals_line_says_saved_only_once_its_number_was_written
                 monday=board, context=WRITES, answers={"GET /api/desk": [{"body": body(served())}]})
     line = re.findall(r'<div class="fin-fill" data-books-at="b2:1">(.*?)</div>', got["steps"][-1]["html"])
     assert mutations(got) == [("1", {pay_col: {"index": 1}})] and line and "נשמר, מתעדכן" not in line[0]
+
+
+# ---- Nadav 02.12: "יש המון טקסט, וזה מרגיש לא טבעי"; "לא להוסיף הסברים שפתוחים כל הזמן" ---------------------------------
+TWO_ROWS = [charge(1, name="קורס בדוי A784"), charge(3, amount="5000", name="קורס בדוי A785"),
+            charge(2, invoice="50600", name="קורס בדוי A783")]
+TWO_DOCS = DOCS + [inv1(50703, excl="5000", day="2026-11-07", codes=["A785"])]
+
+
+def groups_of(html: str) -> list:
+    """Each line under the month opened, in its order: a group's word, or a gap (its class, its text)."""
+    out = []
+    for cls, title, cells in re.findall(r'<tr class="fin-subrow (fin-gapgroup|fin-gaprow[^"]*)"( title="[^"]*")?>(.*?)</tr>', html):
+        out.append(("group" if cls == "fin-gapgroup" else cls.strip(), text_of(cells)))
+    return out
+
+
+def test_the_gaps_are_in_two_groups_under_one_word_each_what_a_press_writes_first():
+    html = months_html(served())
+    got = groups_of(html)
+    assert [x[0] for x in got] == ["group", "fin-gaprow fin-gaprow-fill", "group", "fin-gaprow"]
+    assert got[0][1] == "לרישום" and got[2][1] == "לבדיקה"
+    # the words of a gap under "לרישום" are its line's hover, never on the screen
+    fill_row = re.findall(r'<tr class="fin-subrow fin-gaprow fin-gaprow-fill"([^>]*)>(.*?)</tr>', html)[0]
+    assert 'title="חויב במאנדיי, ואין אסמכתת חשבונית"' in fill_row[0] and "fin-gap-words" not in fill_row[1]
+    # every other gap keeps its words, in red as before
+    assert html.count('<span class="fin-gap-words">') == 1
+    # the server counts both groups (b2b_books.gap_split), the month's difference too (b2b_books.difference)
+    sides = served()["b2b"]["books"]["invoices"]["months"][0]["sides"]
+    assert (sides["gap_count"], sides["fill_count"], sides["check_count"], sides["difference"]) == (2, 1, 1, "-2500")
+    totals = served()["b2b"]["books"]["invoices"]["totals"]["sides"]
+    assert (totals["gap_count"], totals["fill_count"], totals["check_count"], totals["difference"]) == (2, 1, 1, "-2500")
+
+
+def test_one_press_writes_the_months_proposals_each_checked_beside_the_months_button():
+    v = served(rows=TWO_ROWS, docs=TWO_DOCS)
+    board = {r["id"]: {"__name": r["name"], NUMBER_COL: r[NUMBER_COL],
+                       BILLING_COL: {"text": r[BILLING_COL], "index": int(r[BILLING_COL + "#"]), "label": r[BILLING_COL]},
+                       AMOUNT_COL: r[AMOUNT_COL]} for r in TWO_ROWS}
+    got = drive(steps=[{"show": INVOICES}, {"click": [{"booksMonth": "2026-11"}]}, {"click": [{"batchGo": "1"}]}],
+                monday={"boards": {B2B_CHARGE: board}}, context=WRITES, useFlushMs=0,
+                answers={"GET /api/desk": [{"body": body(v)}], "POST /api/desk/refresh": [{"body": body(v, LATER)}]})
+    shown, plan, done = got["steps"]
+    # its usage: the press, from the month, and how many rows - closed words and a count, passing the server's check
+    events = [e for b in got["usage"] for e in b["body"]["events"]]
+    assert [e["d"] for e in events if e["k"] == "books_fill"] == [{"from": "month", "rows": 2}]
+    kept, refused = usage.clean_batch(dict(got["usage"][0]["body"], events=events), 7)
+    assert refused == 0 and len(kept) == len(events)
+    assert ('data-books-month="2026-11">לרשום את כל ההצעות <span class="fin-subtle">(2)</span></button>'
+            in shown["html"])
+    assert plan["batch"]["phase"] == "confirm"
+    assert [(i["key"], i["verdict"]) for i in plan["batch"]["items"]] == [("b2:1", "write"), ("b2:3", "write")]
+    page = h.unescape(plan["html"])
+    # the box floats in the months view, beside the month's press
+    assert page.index("<h2>חשבוניות לפי חודש</h2>") < page.index("fin-batch-plan fin-pop") < page.index("fin-sides-t")
+    reads = [s for s in got["sent"] if s["kind"] == "query"]
+    assert reads[0]["variables"] == {"i": ["1", "3"], "c": [NUMBER_COL, BILLING_COL, AMOUNT_COL], "b": [B2B_CHARGE]}
+    cited = sorted(s["variables"]["v"][0] for s in reads if "v" in s["variables"])
+    assert cited == ["50701", "50703"]       # each number checked as cited by no other charge, right before its write
+    assert writes_of(got) == [(B2B_CHARGE, "1", {NUMBER_COL: "50701"}), (B2B_CHARGE, "3", {NUMBER_COL: "50703"})]
+    assert done["batch"]["phase"] == "done"
+    assert [i["result"] for i in done["batch"]["items"]] == ["written", "written"]
+
+
+def test_a_month_with_one_proposal_has_no_press_for_the_month():
+    html = months_html(served())
+    assert "data-books-month=" not in html and 'data-books-fill="b2:1" data-books-from="list"' in html
+
+
+def test_the_pages_two_words_are_the_legends():
+    src = PAGE.read_text(encoding="utf-8")
+    words = re.search(r'var GAP_FILL = "([^"]+)", GAP_CHECK = "([^"]+)";', src).groups()
+    assert words == (fd.GAP_FILL_WORD, fd.GAP_CHECK_WORD)
+    legend = dict(fd.LEGEND["b2b"])
+    term = "חויבו במאנדיי · הופקו בחשבשבת · הפרש · זיכויים · פערים"
+    assert all(w in legend[term] for w in words) and "הפרש: חויבו במאנדיי פחות הופקו בחשבשבת" in legend[term]
+    assert [c for c in re.findall(r'\["([a-z]+)", "([^"]+)"\]', src[src.index("var SIDE_COLS"):src.index("var GAP_FILL")])] == [
+        ("month", "חודש"), ("billed", "חויבו במאנדיי"), ("standing", "הופקו בחשבשבת"), ("difference", "הפרש"),
+        ("credits", "זיכויים"), ("gaps", "פערים")]
+
+
+def test_a_proposals_card_is_said_when_it_is_not_the_charges_company():
+    # a card the Account's key names, with another name in the books: said, since the line above names the company
+    docs = [inv1(50600, day="2026-11-02", codes=["A783"]), inv1(50701, day="2026-11-04", codes=["A784"], name="שם אחר בכרטיס"),
+            inv1(50702, excl="2500", day="2026-11-06")]
+    gaps = [text_of(g) for g in re.findall(r'<td colspan="6" class="fin-gap">(.*?)</td>', months_html(served(docs=docs)))]
+    assert gaps[0] == ("קורס בדוי A784 · חברה א · 10,000 ₪ חשבונית מס 50701 · שם אחר בכרטיס · 04.11.26 · 10,000 ₪ רישום "
+                       "מחשבשבת לא להציע")
