@@ -953,7 +953,7 @@ EVIDENCE_CHARS = 64
 
 
 class DismissBody(BaseModel):
-    """A press of "לא פער" (or "לא להציע"): the alert - its kind (app/desk/dismissals.py KINDS) and its subject (an item
+    """A press of "לא פער" (or "זו לא החשבונית"): the alert - its kind (app/desk/dismissals.py KINDS) and its subject (an item
     id or a document's number) - the evidence the page was sent with it, and the reading and the books' part the page
     shows (its `taken_at` and its `books.key`). Anything else in the body is 400 `invalid_filter`, read after the gate."""
     model_config = ConfigDict(extra="forbid")

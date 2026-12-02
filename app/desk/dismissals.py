@@ -72,7 +72,7 @@ from typing import Any, Iterable, Optional
 
 from ..recon import receipt_dates as a1
 from ..recon.cards import day_of, money_of, norm_name, number_of
-from .view import NAG_FILL_WHY, NAG_FILL_WORD, NAG_WORD
+from .view import NAG_DATE_WORD, NAG_FILL_WHY, NAG_FILL_WORD, NAG_WORD
 
 MARK_KINDS = ("books_ref_invalid", "books_amount_differs", "books_receipt_unpaid")
 # FR-D3 as a mark (30.11, app/desk/b2b_paid.py): a company charge the books say was paid in full while monday says it was
@@ -81,7 +81,7 @@ B2B_MARK_KINDS = ("books_b2b_paid",)
 # a document's kind by the list it is in (app/desk/books.py `compute`: the students', the companies', the unclear)
 DOC_KINDS = {"students": "books_doc_students", "companies": "books_doc_companies", "unclear": "books_doc_unclear"}
 FILL_KINDS = ("books_ref_fill", "books_date_fill")
-# FR-D2 (Nadav 02.12, app/desk/b2b_books.py): a company charge's number the books propose - "לא להציע" as D4's, its subject
+# FR-D2 (Nadav 02.12, app/desk/b2b_books.py): a company charge's number the books propose - "זו לא החשבונית" as D4's, its subject
 # the charge's item id, on B2B Charge
 B2B_FILL_KINDS = ("books_b2b_ref_fill",)
 ALL_FILL_KINDS = FILL_KINDS + B2B_FILL_KINDS
@@ -94,7 +94,7 @@ TAB = {**{k: "b2c" for k in MARK_KINDS + FILL_KINDS}, **{k: "b2b" for k in B2B_M
        "books_doc_students": "b2c", "books_doc_companies": "b2b",
        "books_doc_unclear": "unclear"}
 # the press's word, the legend's (app/desk/view.py; frontend/finance.js NAG_WORD holds the same, by a test)
-WORD = {k: NAG_FILL_WORD if k in ALL_FILL_KINDS else NAG_WORD for k in KINDS}
+WORD = {k: (NAG_DATE_WORD if k == "books_date_fill" else NAG_FILL_WORD) if k in ALL_FILL_KINDS else NAG_WORD for k in KINDS}
 # Each kind's fields, in the order the functions below build them (a test holds the two together)
 EVIDENCE = {**{k: ("kind", "row", "cited", "amount", "status", "documents", "not_yet", "group") for k in MARK_KINDS},
             **{k: ("kind", "row", "cited", "billing", "payment", "invoices") for k in B2B_MARK_KINDS},
@@ -259,7 +259,7 @@ def hide(part: dict, live: Iterable[dict]) -> dict:
         b2_fills[item_id] = fill
     if "b2b_fills" in part:
         out["b2b_fills"] = b2_fills
-    # a payment's receipt "found" by its proposal (app/desk/books.py `receipt_in_books`) goes with the proposal: "לא להציע"
+    # a payment's receipt "found" by its proposal (app/desk/books.py `receipt_in_books`) goes with the proposal: "זו לא החשבונית"
     # says the document is not this row's, so none is identified for it (the second review of 26.11)
     if withdrawn and part.get("receipts"):
         out["receipts"] = {i: ({} if str(i) in withdrawn and (v or {}).get("how") == "found" else v)
@@ -275,7 +275,7 @@ def hide(part: dict, live: Iterable[dict]) -> dict:
             if how == "returned":
                 e = dict(e, returned=_by(d))
             if e.get("proposal") and str(e["proposal"].get("item_id")) in withdrawn:
-                # its proposal was dismissed ("לא להציע"): the document stays, without the line that proposes it, and the
+                # its proposal was dismissed ("זו לא החשבונית"): the document stays, without the line that proposes it, and the
                 # row it was for says so among its candidates (NAG_FILL_WHY, the key "withdrawn"): the proposal's line
                 # said it until now, and a candidate the books propose nothing to says why (the QA of 26.11, 9)
                 gone = str(e["proposal"].get("item_id"))

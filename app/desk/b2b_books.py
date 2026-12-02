@@ -447,7 +447,7 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
     where the desk counts a document (invoices.where_of on the sides with evidence); `cited`: every number a row of
     either board cites; `fills`: FR-D2's proposals (`proposals`). An invoice no charge cites that FR-D2 proposes is a gap
     `doc_no_row` with `proposed_to`, its charge: app/desk/books.py `merge` says it under that charge while the proposal is
-    shown, and as an invoice no charge cites once it is not ("לא להציע", or a part held from another reading) -
+    shown, and as an invoice no charge cites once it is not ("זו לא החשבונית", or a part held from another reading) -
     `shown_gaps`. A charge that is not billed and cites a standing invoice of a company is a gap too, `ref_not_billed`
     (the review of 02.12, 4: the invoice was cited and the charge not billed, so neither side said it)."""
     shown = months_back(today)

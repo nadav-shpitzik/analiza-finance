@@ -179,12 +179,12 @@ def test_the_list_says_each_proposal_with_its_button_and_offers_every_one_above_
     for number, (rid, name) in {"62601": ("1", "נועה ברק"), "62602": ("2", "יואב שטרן"),
                                 "62604": ("4", "עידו רז | השלמת תשלום")}.items():
         # (QA 26.11, 1: the line carries the row it proposes, `data-books-at`, where the report of its write floats)
-        # R5: and "לא להציע" beside its button, naming the row's proposal
+        # R5: and "זו לא החשבונית" beside its button, naming the row's proposal (Nadav 02.12: "לא להציע" told Chava nothing)
         # (the UX review of 26.11: the press's title says what it does, tests/test_desk_dismissals_page.py)
         assert titled('<div class="fin-fill" data-books-at="sc:%s">הצעה: לרשום בשורה של %s <button type="button" '
                       'class="fin-btn fin-fill-btn" data-books-fill="sc:%s" data-books-from="list">רישום מחשבשבת</button> '
                       '<button type="button" class="fin-linkbtn fin-nag" data-nag="books_ref_fill:%s" data-nag-from="list"'
-                      % (rid, h.escape(name), rid, rid), '>לא להציע</button></div>', rows[number])
+                      % (rid, h.escape(name), rid, rid), '>זו לא החשבונית</button></div>', rows[number])
     assert "fin-fill" not in rows["62606"] + rows["62613"]
     # changed deliberately (QA 26.11, C): the button says what it writes - cells, rows, numbers and dates - not its rows
     assert 'data-books-all="1">לרשום את כל ההצעות <span class="fin-subtle">(%s)</span></button>' % ALL_SAID in part
@@ -235,9 +235,10 @@ def test_a_proposed_row_carries_its_chip_its_sentence_and_its_button_and_never_j
         detail = detail[:detail.index("</td></tr>")]
         mark = {r["id"]: r for r in merged["b2c"]["rows"]}[rid]["books"][0]
         # the server's sentence, quietly under the actions - a proposal is no warning
-        # R5: and "לא להציע" beside it
+        # R5: and what the proposal is not beside it - its invoice, or its date when it proposes a date alone (Nadav 02.12)
+        word = fd.NAG_DATE_WORD if mark["kind"] == "books_date_fill" else fd.NAG_FILL_WORD
         assert titled('<p class="fin-dx-books fin-fill-said">%s <button type="button" class="fin-linkbtn fin-nag" data-nag="%s:%s" '
-                      'data-nag-from="detail"' % (h.escape(mark["text"]), mark["kind"], rid), '>לא להציע</button></p>', detail)
+                      'data-nag-from="detail"' % (h.escape(mark["text"]), mark["kind"], rid), '>%s</button></p>' % word, detail)
         assert "fin-dx-warn" not in detail or h.escape(mark["text"]) not in detail[detail.index("fin-dx-warn"):]
         assert ('<button type="button" class="fin-btn" data-books-fill="sc:%s" data-books-from="detail">רישום מחשבשבת'
                 '</button>' % rid) in detail

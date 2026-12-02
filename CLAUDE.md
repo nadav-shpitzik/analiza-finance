@@ -175,7 +175,7 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   (the same day; `receipt_books`, app/desk/books.py `receipt_in_books`, laid by `merge` only from a current part of this reading,
   as a proposal is): "הופקה בחשבשבת" when A1 matched the row (`fr_c2.A1_MATCHED`) and a number it cites is the one valid
   invoice-receipt carrying it, answered by the books (not `missing`) and on a card of the row's name, or when the desk proposes
-  the row a number (D4's proposal: from the era on, and "לא להציע" takes the label with it, dismissals.py `hide`) - the second
+  the row a number (D4's proposal: from the era on, and "זו לא החשבונית" takes the label with it, dismissals.py `hide`) - the second
   review of 26.11 found "issued" on another payment's, year's or person's receipt and on one the books answered "not found";
   its number in the chip's title and in the details, and in the title what is left: issuing a receipt in Hashavshevet does
   not send it (Nadav 27.11), so the title, the legend and the line over the queue ask to send it and mark "יצאה" (view.py
@@ -343,7 +343,7 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   charge not billed yet is offered what is left, in its "סימון חויב" box (`bill_offer`: as typed, but only into an empty
   cell, held to the reading on the screen, and checked right before the write against the board's other rows -
   `offerWritten`, `recheckAct`, `offerCited`). Written by the person: the action `b2b_ref_fill` (D4's batch of one row, its box drawn in the companies'
-  tab, `batchTab`), "לא להציע" (`books_b2b_ref_fill`, dismissals' `B2B_FILL_KINDS`). (3) `months`: per month what monday
+  tab, `batchTab`), "זו לא החשבונית" (`books_b2b_ref_fill`, dismissals' `B2B_FILL_KINDS`). (3) `months`: per month what monday
   billed (a charge in its cited invoice's month, else its demand day's, else its "B2B2C Month", else `no_month`), the books'
   invoices standing, the pairs a credit cancelled whole (apart), the credits, and every gap in a closed word (`GAPS`, the
   legend's `_GAPS_SAID` in view.py; a number just past its series' end is no gap; a document of `OUTLIER` or more is said).
@@ -395,7 +395,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   books. Tests: `tests/test_desk_dismissals.py` (each kind hidden and back by each of its fields and by nothing else; the
   routes, membership per kind, a forged hash, undo by another, on Postgres too).
   **The page** (finance.js, its block "R5"): "לא פער" beside each mark's sentence in a row's details and on each document
-  of the three lists (a column with no heading), "לא להציע" beside each proposal (its sentence in the details, its line in
+  of the three lists (a column with no heading), "זו לא החשבונית" beside each proposal ("זה לא התאריך" for D4's date
+  alone; Nadav 02.12: "'לא להציע' זה מאוד מוזר ולא יגיד לחווה כלום", view.py `NAG_FILL_WORD`, `NAG_DATE_WORD`) (its sentence in the details, its line in
   the list); none for a viewer (`user.view_only`); each press's title is its confirmation's own sentence (`NAG_SAID`, the UX
   review of 26.11). One press opens a confirmation floating beside it (`nagBox`, `fin-pop`,
   placed by `placePop` as every box: below a table header stuck at the top, and beside its own remembered spot, `POP_AT`

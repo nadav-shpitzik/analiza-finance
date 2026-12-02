@@ -232,7 +232,7 @@
  *      way in where the legend is about 17,000 characters. Closed, it stays closed in this browser (localStorage, best
  *      effort); from WHATS_NEW_UNTIL (four weeks after the switch) it is not shown.
  * R5 (26.11, "לא פער", the spec §6.1 item 4): an alert of the books hidden for everyone while its evidence is the same -
- *      its press beside each mark's sentence in a row's details, on each document of the books' lists, and ("לא להציע")
+ *      its press beside each mark's sentence in a row's details, on each document of the books' lists, and ("זו לא החשבונית")
  *      beside each proposal; a confirmation floating beside it, as a batch's does; what is hidden under each list, by whom
  *      and when, with "החזרה" for any member (Nadav 29.11, not only the hider's own); "חזר" on an alert that came back. Nothing written to monday. Its block "R5".
  *      Merged with the QA of 26.11: the confirmation and the list of what is hidden say a mark in its whole words (`long`,
@@ -1667,7 +1667,7 @@
     var p = e.proposal, r = p ? rowByKey("sc:" + p.item_id) : null, a = r ? rowFill(r) : null;
     if (!p) { return ""; }
     /* the line keeps its place (`data-books-at`) when its button gives way to "נשמר, מתעדכן": the report of the write
-       floats beside it, where the confirmation was (QA 26.11, 1). R5: "לא להציע" beside its button: the proposal is the
+       floats beside it, where the confirmation was (QA 26.11, 1). R5: "זו לא החשבונית" beside its button: the proposal is the
        row's, and hidden it leaves the row and this line */
     var m = r ? booksMark(r, "books_ref_fill") : null;
     return "<div class=\"fin-fill\" data-books-at=\"" + esc("sc:" + p.item_id) + "\">" + esc(PROPOSAL_SAID + p.name) + (r && r.written ? writtenMark(r)
@@ -1763,7 +1763,9 @@
      person's name, and none is kept), when - and "החזרה" on each for anyone who may press (Nadav 29.11; the same gate as a press). An alert whose
      evidence changed since it was hidden is shown again, and says so ("חזר"). Nothing is written to monday or the books.
      A viewer (the server's `user.view_only`) is shown no press: the server refuses one. */
-  var NAG_WORD = { gap: "לא פער", fill: "לא להציע" };
+  /* Nadav 02.12: a proposal is pressed away by what it is not - its invoice, or D4's date alone (view.py NAG_FILL_WORD,
+     NAG_DATE_WORD) - never "לא להציע", which told Chava nothing */
+  var NAG_WORD = { gap: "לא פער", fill: "זו לא החשבונית", date: "זה לא התאריך" };
   var NAG_FILLS = { books_ref_fill: 1, books_date_fill: 1, books_b2b_ref_fill: 1 };
   var NAG_MARKS = { books_ref_invalid: 1, books_amount_differs: 1, books_receipt_unpaid: 1, books_b2b_paid: 1 };
   /* the board a mark's row is on: Student Charge's, but FR-D3's (30.11) on B2B Charge */
@@ -1775,6 +1777,8 @@
     doc: "המסמך יוסתר מהרשימה לכולם כ\"לא פער\", כל עוד הוא נשאר בחשבשבת כמו עכשיו: הסוג, הסכום, התאריך, השם בכרטיס, " +
       "והרשימה שהוא בה. כשמשהו מהם משתנה, המסמך חוזר לרשימה.",
     fill: "ההצעה תוסתר לכל המשתמשים כל עוד המספר והתאריך המוצעים לשורה לא השתנו. הצעה חדשה תוצג.",
+    /* FR-D2 (02.12): a company charge is proposed a number alone, never a date */
+    b2_fill: "ההצעה תוסתר לכל המשתמשים כל עוד המספר המוצע לחיוב לא השתנה. הצעה חדשה תוצג.",
     /* FR-D3 as a mark (30.11): what its evidence holds (app/desk/b2b_paid.py `evidence`), and nothing else (the review) */
     b2_mark: "הסימון יוסתר לכולם כ\"לא פער\", כל עוד החיוב והמסמכים שלו בחשבשבת נשארים כמו עכשיו: המספרים באסמכתת חשבונית, " +
       "מצב חיוב, סטטוס תשלום, החשבוניות והקבלות ששילמו אותן. כשמשהו מהם משתנה, הסימון חוזר.",
@@ -1801,9 +1805,10 @@
   var NAG = null;        /* the press on the screen: { kind, subject, evidence, from, what, phase, error } */
   var NAG_OPEN = {};     /* the lists of what is hidden that are open: b2c, b2b, unclear */
   var UNDOING = "";      /* "kind:subject:id" of the "החזרה" on its way */
-  function nagWord(kind) { return NAG_FILLS[kind] ? NAG_WORD.fill : NAG_WORD.gap; }
+  function nagWord(kind) { return kind === "books_date_fill" ? NAG_WORD.date : NAG_FILLS[kind] ? NAG_WORD.fill : NAG_WORD.gap; }
   function nagSaid(kind) {
-    return NAG_FILLS[kind] ? NAG_SAID.fill : NAG_ROW_BOARD[kind] === "b2" ? NAG_SAID.b2_mark : NAG_MARKS[kind] ? NAG_SAID.mark : NAG_SAID.doc;
+    if (NAG_FILLS[kind]) { return NAG_ROW_BOARD[kind] === "b2" ? NAG_SAID.b2_fill : NAG_SAID.fill; }
+    return NAG_ROW_BOARD[kind] === "b2" ? NAG_SAID.b2_mark : NAG_MARKS[kind] ? NAG_SAID.mark : NAG_SAID.doc;
   }
   function mayNag() { return !(BODY && BODY.user && BODY.user.view_only === true); }
   function busyNag() { return !!NAG && NAG.phase === "saving"; }
@@ -1812,7 +1817,7 @@
   function nagButton(kind, subject, evidence, from) {
     if (!kind || !subject || !evidence || !mayNag()) { return ""; }
     /* its title is what the press does, the confirmation's own sentence (the UX review of 26.11: two hiding words on one
-       document's line, "לא פער" and "לא להציע", said nothing until pressed) */
+       document's line, "לא פער" and "זו לא החשבונית", said nothing until pressed) */
     return "<button type=\"button\" class=\"fin-linkbtn fin-nag\" data-nag=\"" + esc(nagKey(kind, subject)) + "\" data-nag-from=\"" +
       from + "\" title=\"" + esc(nagSaid(kind)) + "\"" + (busy() ? " disabled" : "") + ">" + esc(nagWord(kind)) + "</button>";
   }
@@ -2301,7 +2306,7 @@
      On the companies' tab, beside what the books issued, what monday billed - and every gap between them, each in the
      server's words (`words`, the legend's "פערים"). A month opens to its gaps first, then its documents as before. A charge
      billed with no number that the books hold the invoice of (FR-D2) says it - "הצעה: ..." - with "רישום מחשבשבת": D4's
-     batch of one row (fillable, startBatch "list"), floating beside it in this view, and "לא להציע" beside it (R5). Every
+     batch of one row (fillable, startBatch "list"), floating beside it in this view, and "זו לא החשבונית" beside it (R5). Every
      count and sum is the server's: nothing is added up here. Without `sides` (the server could not compute them, or an older
      answer) the view is the books' alone, as before (invTable), and says why. */
   var SIDE_COLS = [["month", "חודש"], ["billed", "חויבו במאנדיי"], ["standing", "הופקו בחשבשבת"], ["difference", "הפרש"],
@@ -2371,7 +2376,7 @@
     }
     return out;
   }
-  /* FR-D2's proposal under its charge: "הצעה: ..." and "רישום מחשבשבת" while the charge offers it (fillable), "לא להציע"
+  /* FR-D2's proposal under its charge: "הצעה: ..." and "רישום מחשבשבת" while the charge offers it (fillable), "זו לא החשבונית"
      beside it; once written, "נשמר, מתעדכן" in its place, the line kept where it was (data-books-at) */
   function gapOffer(g) {
     var r = g.row ? rowByKey("b2:" + g.row.id) : null, m = r ? booksMark(r, "books_b2b_ref_fill") : null;
@@ -3271,7 +3276,7 @@
     var act = ACT && ACT.key === rowKey(r) ? ACT : null;
     var off = CAN.state === "no" || busy() || (!!act && act.phase === "confirm");
     /* Nadav 02.12: the buttons alone first, then each action with its box as a card, and what the books propose in a box
-       of its own - its sentence, its button and "לא להציע" together - never a button among the others whose sentence is
+       of its own - its sentence, its button and "זו לא החשבונית" together - never a button among the others whose sentence is
        below them */
     var plain = list.filter(function (a) { return !fillAction(a) && !hasInput(a); });
     var typed = list.filter(function (a) { return !fillAction(a) && hasInput(a); });
@@ -3299,7 +3304,7 @@
     return why ? "<section class=\"fin-dx-block fin-acts\" aria-label=\"פעולות\"><p class=\"fin-act-why\">" + esc(why) + "</p></section>" : "";
   }
   function hasInput(a) { return stepWrites(a).some(function (w) { return !!w.input; }); }
-  /* D4 and FR-D2: what the books propose for the row - its sentence, "רישום מחשבשבת" and "לא להציע" in one box */
+  /* D4 and FR-D2: what the books propose for the row - its sentence, "רישום מחשבשבת" and "זו לא החשבונית" in one box */
   function fillBox(r, a, off) {
     return "<div class=\"fin-act-books\">" + fillSaid(r) + fillControl(r, a, off) + "</div>";
   }
@@ -3307,7 +3312,7 @@
      quietly under the actions: a proposal, never a warning */
   function fillSaid(r) {
     var m = booksMark(r, "books_ref_fill") || booksMark(r, "books_date_fill") || booksMark(r, "books_b2b_ref_fill");
-    /* R5: and "לא להציע" beside it */
+    /* R5: and "זו לא החשבונית" beside it */
     return m && rowFill(r) ? "<p class=\"fin-dx-books fin-fill-said\">" + esc(m.text) + " " + nagButton(m.kind, r.id, m.evidence, "detail") +
       "</p>" + nagBack(m) : "";
   }
@@ -4715,7 +4720,7 @@
     "\"רישום מחשבשבת\": השולחן מציע את מספר החשבונית ואת תאריך התקבול לפי נתוני חשבשבת. הערכים נשמרים במאנדיי בשמך לאחר אישור.",
     "\"לפי מחזור\" בלשונית הסטודנטים מציג לכל מחזור שוברים את הצפי, מה שולם והיתרה לגבייה, לפי סטטוס השובר.",
     /* the UX review of 26.11: what came with the move after these four, each where she meets it */
-    "\"לא פער\" ליד סימון או מסמך של חשבשבת, ו\"לא להציע\" ליד הצעה: מסתירים לכולם, אחרי אישור, עד שמשהו בהם משתנה.",
+    "\"לא פער\" ליד סימון או מסמך של חשבשבת, ו\"זו לא החשבונית\" ליד הצעה: מסתירים לכולם, אחרי אישור, עד שמשהו בהם משתנה.",
     "\"שולם, קבלה לטיפול\": הוותיק ראשון, ליד כל תקבול כמה ימים הוא ממתין, ולאילו מהם הקבלה כבר הופקה בחשבשבת."];
   var whatsNewShut = false;
   function whatsNewClosed() {
@@ -5038,7 +5043,7 @@
       if (fills.length) { startBatch(rowFill(fills[0]).key, fills.map(rowKey), "all"); }
       return;
     }
-    /* R5: "לא פער" / "לא להציע", its confirmation, the list of what is hidden, and "החזרה" */
+    /* R5: "לא פער" / "זו לא החשבונית", its confirmation, the list of what is hidden, and "החזרה" */
     if (el.dataset.nag) { startNag(el.dataset.nag, el.dataset.nagFrom === "list" ? "list" : "detail"); return; }
     if (el.dataset.nagGo) { confirmNag(); return; }
     if (el.dataset.nagClose) {
@@ -5165,7 +5170,7 @@
       render(); scrollPageTo(y); return;
     }
     if (el.dataset.fintab) {
-      /* a confirmation of "לא פער" / "לא להציע" belongs to the tab it was pressed on: another tab closes it as its "ביטול"
+      /* a confirmation of "לא פער" / "זו לא החשבונית" belongs to the tab it was pressed on: another tab closes it as its "ביטול"
          would, unless it is being saved (the UX review of 26.11: it floated over the companies' tab, about a student) */
       if (NAG && !busyNag() && el.dataset.fintab !== state.tab) {
         if (NAG.phase === "confirm") { use("not_a_gap", { alert: NAG.kind, phase: "cancel" }); }

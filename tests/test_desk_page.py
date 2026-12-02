@@ -859,7 +859,7 @@ def test_what_changed_shows_its_lines_under_the_top_bar_until_closed_and_stays_c
     assert len(lines) == 6 and got["first"].index('class="fin-new"') < got["first"].index('class="fin-tabbar"')
     assert lines[0].startswith('סימון אדום "חשבשבת: ..."') and "מסמכי חשבשבת ללא התאמה במאנדיי" in lines[1]
     assert lines[2].startswith('"רישום מחשבשבת"') and lines[3].startswith('"לפי מחזור"')
-    assert lines[4].startswith('"לא פער"') and '"לא להציע"' in lines[4]
+    assert lines[4].startswith('"לא פער"') and '"זו לא החשבונית"' in lines[4]
     assert lines[5].startswith('"שולם, קבלה לטיפול"') and "הופקה בחשבשבת" in lines[5]
     assert not any("ת.ז" in x for x in lines)
     assert not any("—" in x or "–" in x for x in lines)

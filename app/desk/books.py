@@ -525,7 +525,7 @@ def receipt_in_books(entry: Optional[dict], row_name: Any, fill: Optional[dict],
       26.11 found the first form trusting a number A1 refused for its group - another payment's receipt, another year's, one
       the books answered "not found" - and another student's receipt of the same price (`ref_fill.verify`'s `name_differs`);
     - {"number", "how": "found"}: the desk proposes the row a number (`fill`, D4's: FR-C2's one uncited invoice-receipt of its
-      name and amount within FILL_WINDOW_DAYS, from ERA_FROM on) - so "לא להציע" takes the label with the proposal
+      name and amount within FILL_WINDOW_DAYS, from ERA_FROM on) - so "זו לא החשבונית" takes the label with the proposal
       (app/desk/dismissals.py `hide`); a row before the era is proposed nothing and so is never "found";
     - {"number", "how": "not_yet"}: a number it cites is just past the end of its series, not yet in the copy (read hourly,
       `late_numbers`): neither issued nor missing yet, and counted apart;
@@ -818,7 +818,7 @@ def _tasks_of(rows: list, months: list) -> int:
 
 
 # what a row's `books` says of each mark and proposal: its words, its documents, and since R5 its evidence (what a press of
-# "לא פער" or "לא להציע" names) and, when it came back from one, `returned` (who, when); since the QA of 26.11 (D) a mark's
+# "לא פער" or "זו לא החשבונית" names) and, when it came back from one, `returned` (who, when); since the QA of 26.11 (D) a mark's
 # whole words too (`long`: its chip is short, and the Excel file's "מה לבדוק" says these)
 BOOK_KEYS = ("kind", "chip", "long", "text", "documents", "evidence", "returned")
 
@@ -1336,7 +1336,7 @@ class DeskBooks:
         return self._made(part["state"], part.get("reasons") or [], self.last_ok)
 
     def dismiss(self, cfg: Any, kind: str, subject: str, seen: str, key: str, read_at: Any, user_id: int) -> dict:
-        """A press of "לא פער" (or "לא להציע"): {"ok": True, "id", "replaced"} or {"error": a word of DISMISS_ERRORS}.
+        """A press of "לא פער" (or "זו לא החשבונית"): {"ok": True, "id", "replaced"} or {"error": a word of DISMISS_ERRORS}.
         Against the part shown now and only it: the page's part (`key`) must be it (`other_reading`), the alert must be one
         it shows (`not_shown`; `already_hidden` when it holds it hidden), and what the page saw (`seen`) must be the
         evidence the server computed for it (`evidence_changed`: a hash the page made up, or a part that moved). The

@@ -58,7 +58,7 @@ KINDS: dict[str, tuple[str, ...]] = {
     # proposal at once (`from`: detail, list, all; month, a month's in the companies' months view, 02.12) - and how many
     # rows its batch takes; its life is `act`'s (books_fill)
     "books_fill": ("from", "rows"),
-    # R5 (26.11), new here: "לא פער" or "לא להציע" pressed (`phase` open, `from` detail or list), its confirmation
+    # R5 (26.11), new here: "לא פער" or "זו לא החשבונית" pressed (`phase` open, `from` detail or list), its confirmation
     # cancelled, kept (done) or refused (failed, `code` the server's word) - `alert` the alert's kind, a word of the server's
     # closed list (app/desk/dismissals.py KINDS); "החזרה" of one's own (done, or failed and why); and "הוסתרו כלא פער (N)"
     # opened or closed, under which list (`list`: b2c, b2b, unclear)

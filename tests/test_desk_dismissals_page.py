@@ -130,7 +130,7 @@ def test_a_proposals_press_says_it_is_not_to_be_proposed_and_a_marks_says_its_ro
                {"click": [{"nag": "books_amount_differs:9", "nagFrom": "detail"}]}])
     fill, closed, mark = got["steps"][1]["html"], got["steps"][2]["html"], got["steps"][3]["html"]
     box = fill[fill.index('class="fin-nag-box'):]
-    assert 'aria-label="לא להציע"' in box[:200] and "ההצעה תוסתר לכל המשתמשים" in box
+    assert 'aria-label="זו לא החשבונית"' in box[:200] and "ההצעה תוסתר לכל המשתמשים" in box
     assert "<b>&quot;נועה ברק&quot;: בחשבשבת: 62601</b>" in box
     assert "fin-nag-box" not in closed and got["posts"] == []
     box = mark[mark.index('class="fin-nag-box'):]
@@ -202,7 +202,7 @@ def test_an_alert_that_came_back_says_so_beside_it():
     v = nag_view(stale)
     rows, tasks = draw(body(v), [{"tab": "b2c", "sc": {"state": "", "period": "", "open": {"7": True, "1": True}}}, TASKS])
     assert ("חזר: הוסתר כ&quot;לא פער&quot; ב-26.11, 11:00 על ידי משתמש/ת 9. הנתונים השתנו מאז.") in detail_of(rows, "7")
-    assert "חזר: הוסתר כ&quot;לא להציע&quot; ב-26.11, 11:00 על ידך" in detail_of(rows, "1")
+    assert "חזר: הוסתר כ&quot;זו לא החשבונית&quot; ב-26.11, 11:00 על ידך" in detail_of(rows, "1")
     assert "חזר: הוסתר כ&quot;לא פער&quot; ב-26.11, 11:00 על ידך" in doc_row(tasks, "50501")
     assert v["b2c"]["books"]["returned_counts"] == {"books_receipt_unpaid": 1, "books_ref_fill": 1}
 
@@ -221,12 +221,14 @@ def test_a_newer_reading_that_changes_the_alert_closes_its_confirmation():
 
 def test_the_pages_words_are_the_servers_and_the_legends():
     words = node(LOAD + "console.log(JSON.stringify(F._nagWords()));", None)
-    assert words == {"word": {"gap": fd.NAG_WORD, "fill": fd.NAG_FILL_WORD}, "list": fd.NAG_LIST_WORD}
-    assert {dz.WORD[k] for k in dz.KINDS} == {fd.NAG_WORD, fd.NAG_FILL_WORD}
-    for tab, words_ in (("b2c", (fd.NAG_WORD, fd.NAG_FILL_WORD, fd.NAG_LIST_WORD, fd.NAG_BACK_WORD)),
-                        ("b2b", (fd.NAG_WORD, fd.NAG_LIST_WORD, fd.NAG_BACK_WORD))):
+    assert words == {"word": {"gap": fd.NAG_WORD, "fill": fd.NAG_FILL_WORD, "date": fd.NAG_DATE_WORD}, "list": fd.NAG_LIST_WORD}
+    assert {dz.WORD[k] for k in dz.KINDS} == {fd.NAG_WORD, fd.NAG_FILL_WORD, fd.NAG_DATE_WORD}
+    # Nadav 02.12: the companies' proposals (FR-D2) are pressed away too, so their legend says the word
+    for tab, words_ in (("b2c", (fd.NAG_WORD, fd.NAG_FILL_WORD, fd.NAG_DATE_WORD, fd.NAG_LIST_WORD, fd.NAG_BACK_WORD)),
+                        ("b2b", (fd.NAG_WORD, fd.NAG_FILL_WORD, fd.NAG_LIST_WORD, fd.NAG_BACK_WORD))):
         assert set(words_) <= fd.legend_terms(tab), tab
-    legend = dict(fd.LEGEND["b2c"])[" · ".join((fd.NAG_WORD, fd.NAG_FILL_WORD, fd.NAG_LIST_WORD, fd.NAG_BACK_WORD))]
+    legend = dict(fd.LEGEND["b2c"])[" · ".join((fd.NAG_WORD, fd.NAG_FILL_WORD, fd.NAG_DATE_WORD, fd.NAG_LIST_WORD,
+                                                fd.NAG_BACK_WORD))]
     assert "לא מתבצע שינוי במאנדיי או בחשבשבת" in legend and "צופה במאנדיי לא יכול להסתיר" in legend
     page = (fd.__file__.rsplit("/app/", 1)[0] + "/frontend/finance.js")
     code = open(page, encoding="utf-8").read()

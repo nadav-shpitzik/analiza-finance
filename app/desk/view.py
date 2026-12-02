@@ -325,9 +325,12 @@ BOOKS_PROPOSAL = "הצעה"
 BOOKS_FILL_ALL = "לרשום את כל ההצעות"
 # Nadav 02.12 ("יש המון טקסט"): a month's gaps in two groups, one word each (finance.js GAP_FILL, GAP_CHECK)
 GAP_FILL_WORD, GAP_CHECK_WORD = "לרישום", "לבדיקה"
-# R5 (app/desk/dismissals.py): "לא פער" pressed on an alert of the books, "לא להציע" on a proposal of them, the list of what
+# R5 (app/desk/dismissals.py): "לא פער" pressed on an alert of the books, "זו לא החשבונית" on a proposal of them, the list of what
 # is hidden under each list of the books, and what an alert says when its evidence changed since it was hidden
-NAG_WORD, NAG_FILL_WORD, NAG_LIST_WORD, NAG_BACK_WORD = "לא פער", "לא להציע", "הוסתרו כלא פער", "חזר"
+NAG_WORD, NAG_FILL_WORD, NAG_LIST_WORD, NAG_BACK_WORD = "לא פער", "זו לא החשבונית", "הוסתרו כלא פער", "חזר"
+# Nadav 02.12 ("'לא להציע' זה מאוד מוזר ולא יגיד לחווה כלום. בוא נעשה את זה ברור"): a proposal is pressed away by saying
+# what it is not - the invoice it proposes, or, for D4's date alone (a row that already cites its invoice), the date
+NAG_DATE_WORD = "זה לא התאריך"
 # the gaps of the months in two sides (app/desk/b2b_books.py GAPS, held to this by tests/test_desk_b2b_books.py)
 _GAPS_SAID = (
     ("billed_no_ref", "row", "חויב במאנדיי, ואין אסמכתת חשבונית"),
@@ -346,7 +349,7 @@ _GAPS_SAID = (
     ("credit_names_nothing", "doc", "חשבונית זיכוי שלא מציינת איזו חשבונית ביטלה"),
     ("outlier", "doc", "סכום חריג: לבדוק בחשבשבת"),
 )
-# what a candidate row says under its document once the proposal to write the number in it was hidden ("לא להציע"):
+# what a candidate row says under its document once the proposal to write the number in it was hidden ("זו לא החשבונית"):
 # app/desk/dismissals.py `hide` (the review of 26.11: the proposal's line was gone and the row said nothing)
 NAG_FILL_WHY = "הוצע לרשום את המסמך בשורה הזו, וסומן \"%s\"" % NAG_FILL_WORD
 _NAG_KEPT = ("השולחן שומר מי הסתיר ומתי. לא מתבצע שינוי במאנדיי או בחשבשבת. כשמשהו מזה משתנה, מה שהוסתר חוזר למסך, וכתוב לידו "
@@ -492,11 +495,12 @@ LEGEND = {
          "יצירת השורה כשאין תאריך תקבול. באדום משבוע ומעלה. הרשימה של התור מסודרת מהוותיק לחדש."
          % _q(RECEIPT_QUEUE_LABEL)),
         # R5 (app/desk/dismissals.py): what the books say, hidden by a person while its evidence is the same
-        (" · ".join((NAG_WORD, NAG_FILL_WORD, NAG_LIST_WORD, NAG_BACK_WORD)),
-         "%s ליד סימון של חשבשבת בפרטים של תקבול ולצד מסמך ברשימה של מסמכים בלי חיוב, ו%s ליד הצעה של חשבשבת: מסתיר אותם "
+        (" · ".join((NAG_WORD, NAG_FILL_WORD, NAG_DATE_WORD, NAG_LIST_WORD, NAG_BACK_WORD)),
+         "%s ליד סימון של חשבשבת בפרטים של תקבול ולצד מסמך ברשימה של מסמכים בלי חיוב, ו%s ליד הצעה של חשבשבת (%s כשהיא "
+         "מציעה תאריך תקבול בלבד): מסתיר אותם "
          "לכולם, אחרי אישור. מה שהוסתר נשאר מוסתר כל עוד הנתונים שלו לא השתנו: בסימון - המספרים באסמכתת חשבונית, סכום ששולם, "
          "סטטוס תשלום, והמסמכים במספרים האלה בחשבשבת; במסמך - הסוג, הסכום, התאריך, השם בכרטיס והרשימה שהוא בה; בהצעה - "
-         "המספר והתאריך שהיא מציעה. %s" % ('"%s"' % NAG_WORD, '"%s"' % NAG_FILL_WORD, _NAG_KEPT)),
+         "המספר והתאריך שהיא מציעה. %s" % ('"%s"' % NAG_WORD, '"%s"' % NAG_FILL_WORD, '"%s"' % NAG_DATE_WORD, _NAG_KEPT)),
     ],
     "b2b": [
         ("חיוב", "שורה אחת בלוח B2B Charge. לחיצה על השם שלה פותחת אותה במאנדיי."),
@@ -590,9 +594,10 @@ LEGEND = {
                            "הביטחון) נספרים בנפרד, בשורה אחת. %s" % (BOOKS_ERA_SAID, _BOOKS_LATE)),
         _BOOKS_AS_OF, _BOOKS_DOC, _BOOKS_SUM, _BOOKS_UNCLEAR,
         # R5 (app/desk/dismissals.py)
-        (" · ".join((NAG_WORD, NAG_LIST_WORD, NAG_BACK_WORD)),
-         "%s ליד מסמך ברשימה של מסמכים בלי חיוב: מסתיר אותו לכולם, אחרי אישור. המסמך נשאר מוסתר כל עוד הוא בחשבשבת כמו "
-         "שהוא: הסוג, הסכום, התאריך, השם בכרטיס והרשימה שהוא בה. %s" % ('"%s"' % NAG_WORD, _NAG_KEPT)),
+        (" · ".join((NAG_WORD, NAG_FILL_WORD, NAG_LIST_WORD, NAG_BACK_WORD)),
+         "%s ליד מסמך ברשימה של מסמכים בלי חיוב, ו%s ליד חשבונית שחשבשבת מציעה לחיוב: מסתיר אותם לכולם, אחרי אישור. "
+         "המסמך נשאר מוסתר כל עוד הוא בחשבשבת כמו שהוא: הסוג, הסכום, התאריך, השם בכרטיס והרשימה שהוא בה. ההצעה נשארת "
+         "מוסתרת כל עוד המספר שהיא מציעה לא השתנה. %s" % ('"%s"' % NAG_WORD, '"%s"' % NAG_FILL_WORD, _NAG_KEPT)),
     ],
 }
 

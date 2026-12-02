@@ -215,7 +215,7 @@ def test_after_not_to_propose_the_row_it_was_for_says_so_under_its_document():
     assert "proposal" not in document
     candidate = next(c for c in document["candidates"] if c["id"] == "1")
     assert (candidate["why"], candidate["why_key"]) == (fd.NAG_FILL_WHY, "withdrawn")
-    assert "לא להציע" in candidate["why"]
+    assert "זו לא החשבונית" in candidate["why"]
     # nothing else of the document's candidates changes, and the part given is not changed
     before = next(e for e in part["students"] if e["number"] == "62601")
     assert [c for c in document["candidates"] if c["id"] != "1"] == [c for c in before["candidates"] if c["id"] != "1"]
@@ -391,8 +391,9 @@ def test_a_number_two_documents_of_one_list_carry_names_neither_and_neither_is_h
 
 
 def test_a_word_is_said_for_each_press_and_a_proposal_is_not_to_be_proposed():
-    assert {dz.WORD[k] for k in dz.FILL_KINDS} == {"לא להציע"}
-    assert {dz.WORD[k] for k in dz.ALL_FILL_KINDS} == {"לא להציע"}
+    # Nadav 02.12 ("'לא להציע' זה מאוד מוזר ולא יגיד לחווה כלום"): what the proposal is not - its invoice, or its date alone
+    assert {k: dz.WORD[k] for k in dz.ALL_FILL_KINDS} == {"books_ref_fill": "זו לא החשבונית", "books_date_fill": "זה לא התאריך",
+                                                          "books_b2b_ref_fill": "זו לא החשבונית"}
     assert {dz.WORD[k] for k in dz.KINDS if k not in dz.ALL_FILL_KINDS} == {"לא פער"}
 
 
@@ -417,7 +418,7 @@ def test_a_dismissed_proposal_leaves_its_row_and_its_documents_line_and_the_docu
     assert not row.get("books_fill") and db.FILL_ACTION not in row["actions"] and "books_ref_fill" not in row["flags"]
     entry = next(e for e in v["b2c"]["books"]["documents"] if e["number"] == "62601")
     assert "proposal" not in entry                                       # the document is still uncited: it stays
-    assert [x["word"] for x in v["b2c"]["books"]["hidden"]] == ["לא להציע"]
+    assert [x["word"] for x in v["b2c"]["books"]["hidden"]] == ["זו לא החשבונית"]
 
 
 def test_a_proposal_hidden_is_listed_only_where_proposals_are_laid():

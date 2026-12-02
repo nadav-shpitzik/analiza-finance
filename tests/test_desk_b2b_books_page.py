@@ -97,7 +97,7 @@ def test_the_month_says_monday_beside_the_books_and_the_charge_billed_with_no_nu
     gaps = [text_of(g) for g in re.findall(r'<td colspan="6" class="fin-gap">(.*?)</td>', html)]
     # the charge and the invoice the books hold for it, under "לרישום": no gap words on its line (the group says them), and
     # the invoice's card unsaid when it is the charge's company the line above names
-    assert gaps[0] == "קורס בדוי A784 · חברה א · 10,000 ₪ חשבונית מס 50701 · 04.11.26 · 10,000 ₪ רישום מחשבשבת לא להציע"
+    assert gaps[0] == "קורס בדוי A784 · חברה א · 10,000 ₪ חשבונית מס 50701 · 04.11.26 · 10,000 ₪ רישום מחשבשבת זו לא החשבונית"
     assert gaps[1].startswith("חשבונית בחשבשבת שאף חיוב במאנדיי לא מפנה אליה חשבונית מס 50702")
     # the proposed invoice is said under its charge, never as an invoice no charge cites
     assert "50701" not in gaps[1] and len(gaps) == 2
@@ -155,7 +155,7 @@ def test_a_reader_of_student_charge_alone_is_told_nothing_of_the_companies_and_t
 def test_each_box_is_in_one_card_with_its_button_and_the_books_button_is_beside_its_sentence():
     """Nadav 02.12 ("עיצוב השדות שם יכול להיות טוב יותר"): a box between "סימון שולם" and "סימון שולם חלקית" read as
     either's. Each action with a box is a card of its own - its box, its button - and what the books propose is a box of
-    its own: its sentence, "רישום מחשבשבת" and "לא להציע"."""
+    its own: its sentence, "רישום מחשבשבת" and "זו לא החשבונית"."""
     got = drive(body(served()), [{"show": {"tab": "b2b", "query": "", "b2": {"state": "", "view": "list", "customer": "",
                                                                              "open": {"1": True}}}}])
     page = got["steps"][0]["html"]
@@ -371,4 +371,16 @@ def test_a_proposals_card_is_said_when_it_is_not_the_charges_company():
             inv1(50702, excl="2500", day="2026-11-06")]
     gaps = [text_of(g) for g in re.findall(r'<td colspan="6" class="fin-gap">(.*?)</td>', months_html(served(docs=docs)))]
     assert gaps[0] == ("קורס בדוי A784 · חברה א · 10,000 ₪ חשבונית מס 50701 · שם אחר בכרטיס · 04.11.26 · 10,000 ₪ רישום "
-                       "מחשבשבת לא להציע")
+                       "מחשבשבת זו לא החשבונית")
+
+
+def test_a_proposals_press_says_what_it_is_not_and_its_box_says_a_number_alone():
+    # Nadav 02.12: "'לא להציע' זה מאוד מוזר ולא יגיד לחווה כלום" - the press says what the proposal is not, and its box
+    # what a company charge is proposed: a number, never a date
+    got = run([{"show": INVOICES}, {"click": [{"nag": "books_b2b_ref_fill:1", "nagFrom": "list"}]}])
+    shown, box = got["steps"][0]["html"], got["steps"][1]["html"]
+    assert 'data-nag="books_b2b_ref_fill:1" data-nag-from="list"' in shown and ">זו לא החשבונית</button>" in shown
+    assert "לא להציע" not in h.unescape(shown)
+    pop = h.unescape(box[box.index('class="fin-nag-box'):])
+    assert 'aria-label="זו לא החשבונית"' in pop[:200]
+    assert "ההצעה תוסתר לכל המשתמשים כל עוד המספר המוצע לחיוב לא השתנה." in pop and "והתאריך" not in pop
