@@ -109,6 +109,7 @@ from . import b2b_books
 from . import b2b_paid
 from . import dismissals as dz
 from . import invoices as inv
+from . import summary as sm
 from .dismissals_store import DismissalRefused
 from .reading import AC, ACCOUNTS_BOARD, B2, SC, masked
 from .view import (B2B_TASK_STATES, BOOKS_FILL_BUTTON, BOOKS_LIST_TITLE, BOOKS_UNCLEAR_TITLE, DESK_TZ, LEGEND_FLAGS,
@@ -858,7 +859,8 @@ def merge(view: dict, part: dict) -> dict:
     hidden as "לא פער" of it (`hidden`, with who and when; app/desk/dismissals.py `hide` took them out of the marks and the
     lists, so out of "לטיפול" and its counts too) and, by kind, how many are hidden and how many came back (`hidden_counts`,
     `returned_counts`): the students' tab its marks, proposals and documents, the companies' tab its documents,
-    `books_unclear` its own."""
+    `books_unclear` its own. The summary tab's part (02.12) gets the books' state and what it counts of the rows laid here
+    (`summary.with_books`)."""
     out = dict(view)
     out["books"] = public(part)
     marks, notes = part.get("marks") or {}, part.get("notes") or {}
@@ -952,6 +954,11 @@ def merge(view: dict, part: dict) -> dict:
                             # the invoices by month on cards whose side is not clear: counts and sums only, and only here,
                             # where a member of both charge boards is answered (view.visible_part)
                             "invoices": (invoices or {}).get("unclear") if invoices and "error" not in invoices else None}
+    # the summary tab (02.12): what the books say of the rows laid above - the era's marks of each tab, the documents with no
+    # charge, the charges typed with VAT - counted only from a current part, and said otherwise (summary.with_books)
+    if isinstance(view.get("summary"), dict) and view["summary"].get("state") == "ok":
+        shown = out["books"]
+        out["summary"] = sm.with_books(view["summary"], out, shown["state"], shown["as_of"], shown["said"], laid)
     return out
 
 

@@ -26,7 +26,9 @@ THE TRUTH RULES IT KEEPS (the same lessons as analiza-metrics app/pipeline.py):
    counted against the ids asked for. A short read says so on the page instead of numbers.
 3. Every row lands in exactly one group and one money bucket, and the totals are tied.
 4. Money is Decimal end to end (`json_safe` sends it as a string). Student money includes VAT,
-   company money does not, and the two are never added together (knowledge ADR-0095, rejected 3).
+   company money does not, and the two are never added together as they are (knowledge ADR-0095, rejected 3). The one
+   exception, the summary tab (app/desk/summary.py; Nadav 02.12, "הכל ללא מע"מ"), adds them only after converting the
+   student money to before VAT, once, by VAT_RATE (`summary.ex_vat`).
 5. "Empty" and "broken" differ: a paid row without an amount, a refund above its payment, a price
    that is not one clean number - each is counted and shown, never read as zero.
 
@@ -1785,6 +1787,19 @@ def _cohorts_of(snapshot: dict, rows: list[dict]) -> dict:
         return cohorts.not_shown("error", "crashed")
 
 
+def _summary_of(srows: list[dict], periods: list[dict], brows: list[dict], cohorts_part: dict, today: date) -> dict:
+    """The summary tab's part (app/desk/summary.py) of the rows and parts the two tabs show, imported here as the cohorts
+    are (summary.py builds on this module). A failure of it is its part's alone, as the cohorts': logged by its class,
+    never a row or an amount, and the part says so in place of its numbers ("error") - never `view_error` for the tabs."""
+    from . import summary
+
+    try:
+        return summary.build_summary(srows, periods, brows, cohorts_part, today)
+    except Exception as exc:  # noqa: BLE001 - said by class and on the part: the tabs stand without the summary
+        logger.error("desk summary not built (%s)", type(exc).__name__)
+        return summary.not_built(today)
+
+
 def build_view(snapshot: dict, today: date) -> dict:
     """snapshot: {'read_at', 'student_charge': {'items_count','rows'}, 'b2b_charge': {...}, and the items read by id:
     'enrollments', 'leads' (the deciding ones, since 12.11), 'cohorts', 'deals', 'accounts' (lists), 'lead_names'
@@ -1870,9 +1885,11 @@ def build_view(snapshot: dict, today: date) -> dict:
     notes["leads_missing"] = checks["leads_linked"] - checks["leads_found"]
     notes["deals_missing"] = checks["deals_linked"] - checks["deals_found"]
     notes["accounts_missing"] = checks["accounts_linked"] - checks["accounts_found"]
+    # D4's cohorts, once: the students' tab shows them, and the summary reads their vouchers (02.12)
+    cohorts_part = _cohorts_of(snapshot, srows)
     return {
         "schema": VIEW_SCHEMA, "read_at": snapshot.get("read_at"), "today": today.isoformat(), "boards": BOARDS,
-        "tabs": {"b2c": True, "b2b": True},
+        "tabs": {"b2c": True, "b2b": True, "summary": True},
         "b2c": {"rows": srows, "periods": periods, "states": _states_out(B2C_STATES), "legend": _legend_out("b2c"),
                 "tasks_about": TASKS_ABOUT["b2c"],
                 # round 3, slice 3: what the page may write from this tab, as the person (DESK_ACTIONS)
@@ -1882,7 +1899,7 @@ def build_view(snapshot: dict, today: date) -> dict:
                 "count": len(srows), "since": min((x["date"] for x in srows if x["date"]), default=""),
                 "dated_by_payment": sum(1 for x in srows if x["date_from"] == "paid"),
                 # D4 (backlog 0313): the students by cohort, from this reading and these very payments
-                "cohorts": _cohorts_of(snapshot, srows)},
+                "cohorts": cohorts_part},
         "b2b": {"rows": brows, "states": _states_out(B2B_STATES), "legend": _legend_out("b2b"), "tasks_about": TASKS_ABOUT["b2b"],
                 "actions": actions_out("b2"),
                 # the ledger's form for a customer's billing details, written by the person in the browser (ADR-0188)
@@ -1899,6 +1916,8 @@ def build_view(snapshot: dict, today: date) -> dict:
                 "overdue_no_terms": _dsum(x["amount"] for x in brows if x["state"] == "overdue" and "terms_missing" in x["flags"]),
                 "deals": b2b_counts["deals_distinct"], "accounts_count": len({x["account_id"] for x in brows if x["account_id"]}),
                 "vat_rate": VAT_RATE},
+        # the summary tab (02.12, backlog 0328): what the two tabs show, in one year's numbers, before VAT
+        "summary": _summary_of(srows, periods, brows, cohorts_part, today),
         "data_notes": {k: v for k, v in notes.items() if v},
         "label_drift": {col: n for (k, col), n in labels.items() if k == "drift"}, "checks": checks,
     }
@@ -1916,7 +1935,8 @@ def visible_part(view: dict, b2c: bool, b2b: bool) -> dict:
     """The answer for one reader: a tab whose board the reader is not on is removed, not hidden - its rows, its
     states, its checks and its notes never leave the server (spec §2.2); and no ID number leaves it at all."""
     out = dict(view)
-    out["tabs"] = {"b2c": bool(b2c), "b2b": bool(b2b)}
+    # the summary tab adds the two boards' money together: a member of both only (02.12, the spec §5), a viewer too
+    out["tabs"] = {"b2c": bool(b2c), "b2b": bool(b2b), "summary": bool(b2c and b2b)}
     if not b2c:
         out["b2c"] = None
     else:
@@ -1929,6 +1949,7 @@ def visible_part(view: dict, b2c: bool, b2b: bool) -> dict:
     # students' list and the marks are the students' tab's, the companies' list the companies' tab's, removed with them
     if not (b2c and b2b):
         out["books_unclear"] = None
+        out["summary"] = None
     keep = set((B2C_NOTES if b2c else ()) + (B2B_NOTES if b2b else ()))
     out["data_notes"] = {k: v for k, v in view["data_notes"].items() if k in keep}
     visible_cols = (B2C_COLUMNS if b2c else set()) | (set(B2.values()) if b2b else set())

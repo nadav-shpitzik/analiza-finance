@@ -4,7 +4,9 @@
 Ported on 24.11 from analiza-metrics app/usage.py at `da671b2`, faithfully: the same kinds, detail keys, ranges and
 alphabets, so a row written here reads like a row written there, and the history D5 imports (the desk move plan §4.4) is
 one vocabulary. New here: this paragraph, the note on `bill`, the one kind the ported page no longer sends, D4's
-`books_fill` with its count `rows`, and R5's three kinds of "לא פער" (`not_a_gap`, `not_a_gap_undo`, `not_a_gap_list`).
+`books_fill` with its count `rows`, R5's three kinds of "לא פער" (`not_a_gap`, `not_a_gap_undo`, `not_a_gap_list`), and
+the summary tab's (02.12, app/desk/summary.py): its `tab` word, its two filters (`sum_company`, `sum_due`), whose details
+are closed lists of their own (CHOICES), and the words it sends under kinds of before (SUMMARY_WORDS).
 Since the
 review of D2 (a32395f), three alphabets are narrower than analiza-metrics', each to what its page sends: the visit's id is
 letters only, a word carries no number (WORD_RUN, WORD_DIGITS), and a period is a period key the page can name - so a
@@ -34,7 +36,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 DESKS = ("finance",)
-TABS = ("", "b2c", "b2b")
+TABS = ("", "b2c", "b2b", "summary")
 MAX_EVENTS = 50
 # a page open for a week is a page left open; its age is kept, capped
 PAGE_MS_MAX = 7 * 24 * 3600 * 1000
@@ -83,10 +85,27 @@ KINDS: dict[str, tuple[str, ...]] = {
     "id_failed": ("code",),                    # not read: why, in the page's words for it
     "id_copied": ("code",),                    # copied ("" when it worked)
     "ask": (),                                 # "חסר כאן משהו? פנייה לנדב" pressed
+    # The summary tab (02.12; app/desk/summary.py): its company filter chosen - a company (`pick` one) or "כל החברות" again
+    # (all), never which one - and its filter "מועד העברה צפוי" set: the first and the last box of the range chosen
+    # (`first`, `last`: a key of SUMMARY_BOXES, "" for every date) and how (`by`: box, a box pressed; select, the two
+    # selects; all, "כל המועדים")
+    "sum_company": ("pick",),
+    "sum_due": ("first", "last", "by"),
 }
 # the detail keys that are numbers, and the largest each may be
 NUMBERS = {"ms": 600_000, "len": 200, "results": 100_000, "unfiltered": 100_000, "fields": 10, "rows": 100}
 FLAGS = frozenset({"refreshing", "open"})
+# The summary's boxes of "מתי החובות צפויים להיכנס", in their order (app/desk/summary.py BUCKETS: held equal by a test)
+SUMMARY_BOXES = ("late", "m0", "m1", "m2", "later", "no_date")
+# the detail keys whose value is one of a closed list of words, and nothing else (the summary's, 02.12: keys of their own,
+# never one another kind sends, so no word of before is narrowed)
+CHOICES = {"pick": ("one", "all"), "first": ("",) + SUMMARY_BOXES, "last": ("",) + SUMMARY_BOXES,
+           "by": ("box", "select", "all")}
+# the words the summary tab sends under kinds of before ({kind: {detail key: words}}): the switch between its two views
+# ("חובות לפי לקוח", "כל החשבוניות הפתוחות"), a company's line opened or closed, and a company opened in the companies'
+# tab from the summary (its name, or one of its invoices). Each passes this module's alphabet; docs/usage-data.md names them
+SUMMARY_WORDS = {"view": {"view": ("by_customer", "all_invoices")}, "row": {"state": ("sum_customer",)},
+                 "customer": {"from": ("summary", "summary_invoice")}}
 # a word: a state, an action, a code, a kind of search - lowercase Latin, digits and "_" after a first letter, or empty
 WORD = re.compile(r"(?:[a-z][a-z0-9_]{0,39})?")
 # ... and never a number: no run of WORD_RUN digits or more, and at most WORD_DIGITS digits in all, so an ID number, an item
@@ -119,6 +138,8 @@ def word_ok(v: Any) -> bool:
 
 
 def _value_ok(key: str, v: Any) -> bool:
+    if key in CHOICES:
+        return isinstance(v, str) and v in CHOICES[key]
     if key in NUMBERS:
         return type(v) is int and 0 <= v <= NUMBERS[key]
     if key in FLAGS:

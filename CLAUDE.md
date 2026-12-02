@@ -363,6 +363,32 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   cancels the invoice whole, `undone`) is no `ref_cancelled`. The proposal's line and each invoice of a month name a
   company once (`sameName`). The review of 02.12 (`test_review_less_text_*`).
   Tests: `tests/test_desk_b2b_books.py`, `tests/test_desk_b2b_books_page.py`.
+- **The summary tab "סיכום", the server half (02.12; Nadav: "פיני אמר בצדק שיש טאב ל-B2B ול-B2C וזה נחמד - אבל אנחנו
+  צריכים גם טאב סיכומי"; backlog 0328, the docs repo's `docs/design/finance-desk-summary-tab-spec.md` v2), read only:**
+  `app/desk/summary.py`, its docstring the rules, built once per reading in `build_view` (`_summary_of`, guarded as
+  `_cohorts_of`: an exception is `not_built`, state "error" with `CRASHED_SAID`, logged by class, never `view_error`) from
+  the rows and parts the two tabs show (the companies' rows, `b2c_periods`, the cohorts part built once for both), on
+  `view["summary"]`, to a member of both charge boards only (`visible_part`: `tabs.summary`, the part None otherwise, as
+  `books_unclear`), a viewer too. Every amount before VAT: one converted with VAT is divided by `VAT_RATE` once, to the
+  agora (`ex_vat`; view.py's truth rule 4, amended: the one place student and company money are added). Revenue: a charge
+  billed by index with an amount, any payment status, in its demand month (else its "B2B2C Month"), and each month's
+  students' "התקבלו" less "הוחזרו" converted per month, January to the current month; a row before the year, after the
+  current month or of no month is said apart (`months_outside`, the notes), never dropped. Debts: `open_money`, a partly
+  paid `balance` converted, or its whole amount when its paid amount is not typed (`partial_unknown`); an exception by the
+  same rule, a payment label the desk does not know none (`status_unknown`): the companies' "יתרה פתוחה" plus the
+  remainders. The expected date is the row's `due`, "עבר המועד" any debt past it (not the tab's "בפיגור"); six boxes
+  (`BUCKETS`) and every contiguous run of them, for all and for each company (`ranges`), summed here: the page picks, never
+  adds. "עוד יידרש": to bill, planned, and pending with an amount, by month, never a charge whose "קוד קורס" names a priced
+  voucher cohort (`voucher_excluded`); the vouchers: the cohorts' "יתרה לגבייה" and its approved part, converted, only when
+  that part is `ok`. Each listed company carries the same figures (its months, boxes, to be demanded, invoices).
+  `books.merge` lays `small.books` (the era's marks of each tab and the documents with no charge, only from a current part,
+  else said, never 0) and `small.amount_with_vat` (from the months in two sides laid on this reading) by
+  `summary.with_books`, never changing the cached view. Its own legend and words (`summary_legend`, `summary_words`: every
+  label a term), its notes as sentences (`notes_said`). Usage: `TABS` gains `summary`, the kinds `sum_company` (`pick`) and
+  `sum_due` (`first`, `last`, `by`) whose values are closed lists (`CHOICES`), and words under kinds of before
+  (`SUMMARY_WORDS`); the page owes the two kinds (`PAGE_OWES`, tests/test_desk_usage.py). No schema change, no read of its
+  own, no /health field. Tests: `tests/test_desk_summary.py` (every tie to the tabs, the boxes, the ranges, the months and
+  the companies, and an oracle of the contract's definitions over random readings). The page half is finance.js's, to come.
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

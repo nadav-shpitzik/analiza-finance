@@ -37,7 +37,8 @@ def test_a_member_of_both_boards_reads_both_tabs_and_amounts_are_strings(desk): 
     assert r1.status_code == 200 and r2.status_code == 200 and readings(desk.w) == 1
     body = r1.json()
     v = body["view"]
-    assert v["schema"] == fd.VIEW_SCHEMA and v["tabs"] == {"b2c": True, "b2b": True}
+    assert v["schema"] == fd.VIEW_SCHEMA and v["tabs"] == {"b2c": True, "b2b": True, "summary": True}
+    assert v["summary"]["state"] == "ok"   # the summary tab: a member of both charge boards (02.12)
     rows = {x["id"]: x for x in v["b2c"]["rows"]}
     assert rows["101"]["money_in"] == "4000" and rows["101"]["state"] == "receipt_pending"
     assert v["b2b"]["rows"][0]["amount"] == "1000" and v["b2b"]["rows"][0]["state"] == "pending"
@@ -49,10 +50,12 @@ def test_a_member_of_both_boards_reads_both_tabs_and_amounts_are_strings(desk): 
 
 def test_a_member_of_student_charge_only_never_receives_company_money(desk):  # noqa: F811
     body = desk.get(session_token(2)).json()
-    assert body["view"]["b2b"] is None and body["view"]["tabs"] == {"b2c": True, "b2b": False}
+    assert body["view"]["b2b"] is None and body["view"]["tabs"] == {"b2c": True, "b2b": False, "summary": False}
+    assert body["view"]["summary"] is None   # the summary adds company money: never to a member of one board
     assert "cards" not in body["view"] and not any(k.startswith(("b2b", "deals", "accounts")) for k in body["view"]["checks"])
     companies = desk.get(session_token(3)).json()
-    assert companies["view"]["b2c"] is None and companies["view"]["tabs"] == {"b2c": False, "b2b": True}
+    assert companies["view"]["b2c"] is None and companies["view"]["tabs"] == {"b2c": False, "b2b": True, "summary": False}
+    assert companies["view"]["summary"] is None
 
 
 def test_one_unreadable_member_list_is_try_again_not_no_access(desk):  # noqa: F811
@@ -60,7 +63,8 @@ def test_one_unreadable_member_list_is_try_again_not_no_access(desk):  # noqa: F
     desk.w.members_fail = {B2}
     body = desk.get(session_token(1)).json()
     assert body["tabs"] == {"b2c": True, "b2b": None}
-    assert body["view"]["tabs"] == {"b2c": True, "b2b": False} and body["view"]["b2b"] is None
+    assert body["view"]["tabs"] == {"b2c": True, "b2b": False, "summary": False} and body["view"]["b2b"] is None
+    assert body["view"]["summary"] is None   # an unreadable board is no membership of it: no summary either
     # and the tab whose members are unknown gives no total and no file either
     taken = quote(body["taken_at"])
     assert desk.client.get("/api/desk/totals?tab=b2b&taken=" + taken, headers=auth()).status_code == 403
@@ -142,7 +146,7 @@ def test_the_refresh_press_reads_again_and_is_rate_limited(desk, caplog):  # noq
         resp = desk.client.post("/api/desk/refresh", headers=auth())
     assert resp.status_code == 200 and readings(desk.w) == 2
     body = resp.json()
-    assert set(body) == set(first) and body["view"]["tabs"] == {"b2c": True, "b2b": True}
+    assert set(body) == set(first) and body["view"]["tabs"] == {"b2c": True, "b2b": True, "summary": True}
     # a reading of its own, named apart from the one before however soon after it came (to the microsecond), and
     # nothing left to come after the answer
     assert body["taken_at"] != first["taken_at"] and body["refreshing"] is False and body["age_seconds"] == 0
@@ -157,7 +161,8 @@ def test_the_refresh_press_reads_again_and_is_rate_limited(desk, caplog):  # noq
 
 def test_the_refresh_answers_each_reader_with_their_own_tabs(desk):  # noqa: F811
     body = desk.client.post("/api/desk/refresh", headers=auth(3)).json()
-    assert body["view"]["b2c"] is None and body["view"]["tabs"] == {"b2c": False, "b2b": True}
+    assert body["view"]["b2c"] is None and body["view"]["tabs"] == {"b2c": False, "b2b": True, "summary": False}
+    assert body["view"]["summary"] is None
 
 
 # --- the gate, on every route behind the sessionToken ------------------------------------------------------------------

@@ -122,7 +122,11 @@ def test_a_page_left_open_for_weeks_keeps_its_age_capped():
 # "חיפוש ללא סינון"). It stays in the vocabulary: analiza-metrics' history holds it, and D5 imports it into this table. The
 # billing edit is back from the browser (ADR-0188), so `bill` is sent again; and "חסר כאן משהו?" (2.2) is back with the QA
 # of 26.11 (G), so `ask` is sent again too.
-NOT_SENT = {"unfilter"}
+# The summary tab's two filters (02.12) are the server half's: the vocabulary keeps them before the page half sends them, and
+# the page owes them. The assert below fails the day the page sends one still listed here: then it leaves this set, and
+# every detail it sends is held like any other kind's. Empty it when the page has them.
+PAGE_OWES = {"sum_company", "sum_due"}
+NOT_SENT = {"unfilter"} | PAGE_OWES
 
 
 def _object_body(code: str, start: int) -> str:

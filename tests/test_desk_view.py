@@ -331,7 +331,8 @@ def test_a_linked_deal_monday_no_longer_returns_is_a_note_not_a_short_read():
 def test_a_tab_the_reader_may_not_see_is_removed_not_hidden():
     v = view([sc(1, invoice="")], [b2(1, billing="0"), b2(2, payment="2", account="A1", deal="D1")])
     part = fd.visible_part(v, b2c=True, b2b=False)
-    assert part["tabs"] == {"b2c": True, "b2b": False} and part["b2b"] is None
+    assert part["tabs"] == {"b2c": True, "b2b": False, "summary": False} and part["b2b"] is None
+    assert part["summary"] is None   # the summary tab: a member of both charge boards only (02.12)
     assert not any(k.startswith("b2b") or k.startswith("deals") for k in part["checks"])
     assert part["checks"]["ok"] is True
     assert fd.visible_part(v, b2c=False, b2b=True)["b2c"] is None
