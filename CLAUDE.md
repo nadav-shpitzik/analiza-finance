@@ -353,6 +353,15 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   each with its test): `tests/test_desk_b2b_books.py` and `_page.py`, the tests named `test_review_*`. "סימון חויב" is offered from every
   state in `BILLABLE` with an amount (`bill_blocked` says why not), its demand day today when empty or after today
   (`or_after_today`). A charge's details: each action with a box is a card, the books' proposal a box of its own (`fillBox`).
+  **Less text (Nadav 02.12: "יש המון טקסט"; no explanation open all the time):** a month's "הפרש" is the sum of its gaps'
+  shares (`said` in `months`: a gap's money on monday's side less on the books', zero within a shekel), so every shekel
+  of it is in a line under it and what no gap says - rounding, a number not yet read, a charge of two months' invoices
+  that balances - is in none; the totals' is the months'. Its gaps in two groups under one word each (`gap_split`,
+  view.py `GAP_FILL_WORD`/`GAP_CHECK_WORD`, the page's pills "N לרישום" and "M לבדיקה"): "לרישום", a laid FR-D2 proposal
+  (no gap words on its line, they are its title; "לרשום את כל ההצעות (N)" for the month, D4's batch `from` "month"
+  beside that press), "לבדיקה" every other. A cancellation monday recorded too (a live credit row citing the credit that
+  cancels the invoice whole, `undone`) is no `ref_cancelled`. The proposal's line and each invoice of a month name a
+  company once (`sameName`). The review of 02.12 (`test_review_less_text_*`).
   Tests: `tests/test_desk_b2b_books.py`, `tests/test_desk_b2b_books_page.py`.
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live

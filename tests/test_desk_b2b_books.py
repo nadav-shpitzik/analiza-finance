@@ -450,3 +450,69 @@ def test_the_gaps_split_into_what_a_press_writes_and_what_a_person_checks():
     # not laid (dismissed, or computed on another reading): nothing a press writes; 50701 is an invoice no charge cites
     shown = bb.shown_gaps(month(m)["gaps"], {})
     assert bb.gap_split(shown) == {"gap_count": 4, "fill_count": 0, "check_count": 4}
+
+
+# ---- the hostile review of 02.12 ("less text"): the month's "הפרש" is made of its gaps alone -------------------------------
+def test_review_less_text_1_rounding_of_several_pairs_is_no_difference():
+    raw = [charge(1, invoice="50601", name="A"), charge(2, invoice="50602", name="B"), charge(3, invoice="50603", name="C")]
+    docs = [inv1(50601, excl="10000.60"), inv1(50602, excl="10000.60", day="2026-11-04"),
+            inv1(50603, excl="10000.60", day="2026-11-05")]
+    _e, _f, m = run(raw, docs)
+    assert gaps(m) == [] and month(m)["difference"] == D("0")
+
+
+def test_review_less_text_1b_the_totals_are_the_months_differences():
+    raw = [charge(1, invoice="50601", name="A", due="2026-11-05"), charge(2, invoice="50602", name="B", due="2026-10-05"),
+           charge(3, invoice="50603", name="C", due="2026-09-05")]
+    docs = [inv1(50601, excl="10000.90", day="2026-11-03"), inv1(50602, excl="10000.90", day="2026-10-03"),
+            inv1(50603, excl="10000.90", day="2026-09-03")]
+    _e, _f, m = run(raw, docs)
+    assert [month(m, x)["difference"] for x in ("2026-11", "2026-10", "2026-09")] == [D("0")] * 3
+    assert m["totals"]["difference"] == D("0")
+    # one charge billing two invoices within their tolerance (FR-D1: a shekel per document) is no difference either
+    _e, _f, m = run([charge(1, invoice="50601, 50602", amount="20001.80")],
+                    [inv1(50601, excl="10000"), inv1(50602, excl="10000", day="2026-11-04")])
+    assert gaps(m) == [] and month(m)["difference"] == D("0")
+
+
+def test_review_less_text_2_what_no_gap_says_is_no_difference():
+    # a charge billing invoices of two months (it balances): neither month has a difference
+    _e, _f, m = run([charge(1, invoice="50601, 50602", amount="20000")],
+                    [inv1(50601, excl="10000", day="2026-10-20"), inv1(50602, excl="10000", day="2026-11-03")])
+    assert gaps(m) == gaps(m, "2026-10") == []
+    assert (month(m, "2026-10")["difference"], month(m)["difference"]) == (D("0"), D("0"))
+    # a billed charge with its amount left empty: in no sum, so in no difference
+    _e, _f, m = run([charge(1, invoice="50601", amount="")], [inv1(50601, excl="10000")])
+    assert gaps(m) == [] and month(m)["difference"] == D("0")
+    # a number not yet in the copy is no gap (the legend), so no difference
+    _e, _f, m = run([charge(1, invoice="50602")], [], not_yet=["50602"])
+    assert gaps(m) == [] and month(m)["difference"] == D("0")
+
+
+def test_review_less_text_3_a_cancellation_recorded_on_both_sides_is_no_gap():
+    # monday: +10,000 citing the invoice and its credit row -10,000 citing the credit that cancels it whole; the books:
+    # the invoice and that credit. Both sides are net zero: no gap, no difference
+    raw = [charge(1, invoice="50601", name="A"), charge(2, invoice="70501", amount="-10000", name="B")]
+    docs = [inv1(50601, excl="10000"), credit(70501, "10000", names=["50601"])]
+    _e, _f, m = run(raw, docs)
+    assert gaps(m) == [] and month(m)["difference"] == D("0")
+    # without monday's credit row the charge still bills an invoice the books cancelled: a gap, and its share
+    _e, _f, m = run([charge(1, invoice="50601", name="A")], docs)
+    assert gaps(m) == ["ref_cancelled"] and month(m)["difference"] == D("10000")
+
+
+def test_review_less_text_every_gap_says_its_share_once():
+    # a proposal and its invoice are one share (the charge's), never the invoice's again; an invoice of another company's
+    # card the charge cites is the charge's share less that invoice; a charge not billed citing a standing invoice is
+    # the books' side only
+    raw = [charge(1, name="A784"), charge(2, invoice="50703", amount="7000", name="X"),
+           charge(3, invoice="50704", amount="3000", billing="0", name="Y")]
+    accounts = ACCOUNTS + [{"id": "A2", "name": "חברה ב", fd.AC["terms"]: "", fd.AC["hash_key"]: "30002"}]
+    docs = [inv1(50701, codes=["A784"], day="2026-11-04", excl="10000.40"), inv1(50703, excl="7000", card="30002",
+            name="חברה ב"), inv1(50704, excl="3000", day="2026-11-08")]
+    _e, fills, m = run(raw, docs, accounts=accounts)
+    assert proposed(fills) == {"1": "50701"}
+    # the proposed invoice is still a raw gap here (shown_gaps says it under its charge), its share nothing
+    assert sorted(gaps(m)) == ["billed_no_ref", "doc_no_row", "ref_not_billed", "ref_other_company"]
+    # 10,000 - 10,000.40 (rounding: none) + 7,000 - 7,000 (none) - 3,000; billed less standing would say -3,000.40
+    assert month(m)["difference"] == D("-3000")

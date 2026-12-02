@@ -359,7 +359,7 @@ def test_the_pages_two_words_are_the_legends():
     assert words == (fd.GAP_FILL_WORD, fd.GAP_CHECK_WORD)
     legend = dict(fd.LEGEND["b2b"])
     term = "חויבו במאנדיי · הופקו בחשבשבת · הפרש · זיכויים · פערים"
-    assert all(w in legend[term] for w in words) and "הפרש: חויבו במאנדיי פחות הופקו בחשבשבת" in legend[term]
+    assert all(w in legend[term] for w in words) and "הפרש: סכום הפערים של החודש" in legend[term]
     assert [c for c in re.findall(r'\["([a-z]+)", "([^"]+)"\]', src[src.index("var SIDE_COLS"):src.index("var GAP_FILL")])] == [
         ("month", "חודש"), ("billed", "חויבו במאנדיי"), ("standing", "הופקו בחשבשבת"), ("difference", "הפרש"),
         ("credits", "זיכויים"), ("gaps", "פערים")]
