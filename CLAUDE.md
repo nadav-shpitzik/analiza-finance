@@ -386,9 +386,36 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `summary.with_books`, never changing the cached view. Its own legend and words (`summary_legend`, `summary_words`: every
   label a term), its notes as sentences (`notes_said`). Usage: `TABS` gains `summary`, the kinds `sum_company` (`pick`) and
   `sum_due` (`first`, `last`, `by`) whose values are closed lists (`CHOICES`), and words under kinds of before
-  (`SUMMARY_WORDS`); the page owes the two kinds (`PAGE_OWES`, tests/test_desk_usage.py). No schema change, no read of its
+  (`SUMMARY_WORDS`), each sent by the page half (below). No schema change, no read of its
   own, no /health field. Tests: `tests/test_desk_summary.py` (every tie to the tabs, the boxes, the ranges, the months and
-  the companies, and an oracle of the contract's definitions over random readings). The page half is finance.js's, to come.
+  the companies, and an oracle of the contract's definitions over random readings).
+  **The page half** (frontend/finance.js, its block "the summary tab"; finance.css `fin-sum-*`): the third tab, drawn only
+  when the server sends `tabs.summary` and the part (`tabOffered`; an answer without it draws the two tabs, and a summary
+  chosen falls back as any tab does), its words the part's own (`words`) and its legend the part's (`legendHtml` draws
+  `VIEW.summary.legend` unchanged). From the top: "חברה" (a select, "כל החברות" then each company by name, "ללא חברה"
+  last); three figures as cards; the boxes of "מועד העברה צפוי" (a box pressed chooses it, again every date; "ללא מועד"
+  only when it holds a debt); "חובות לפי לקוח" / "כל החשבוניות הפתוחות" with the two lists of the run (the second from the
+  first box on); the months with the year's total, what falls outside the year said under it and "עוד יידרש" by month;
+  four small cards; the notes, one muted line. **It picks, never adds money**: every total, a filtered one too, is the
+  part's (`sumRun`: `ranges[company or "*"]["<first>:<last>"]`, every date "late:no_date"; past due in a run is the box
+  "כבר עבר" when the run holds it), and `tests/test_desk_summary_page.py` holds every amount drawn to one of the part's own
+  (the books card adds two counts, never money, QA 11). A company chosen (`state.sum.company`) reads its own line - its
+  figures, boxes, months without the students, invoices - opens by itself, and the students' parts, the vouchers and the
+  notes leave the screen; a choice a newer reading lacks falls back (`sumFix`, as `scPeriod`). A company's line opens to its
+  invoices in the run (`data-sum-row`, the chevron of QA 6); its name or an invoice (`data-sum-co`, `data-sum-inv`) opens it
+  in the companies' tab (`openCompany(aid, "summary")`, an invoice's charge details open and brought into view,
+  `rowInView`) with its way back "חזרה לסיכום" (`state.b2.back.tab`, `backWord`; `leaveCompany` restores the tab and the
+  height), forgotten when the companies' tab is left by the tab bar. A small card opens its list (`sumGo`: "לפי מחזור",
+  "החזר לביצוע", "שולם, קבלה לטיפול", each tab's "לטיפול"). A search marks a company by its name and an invoice by its
+  number or amount, opens its company (closed under that search only, `SUM_SHUT`) and changes no number; `searchCounts`
+  counts the invoices it finds. Usage: `use()` sends `st` "" on the tab; `sum_company` (`pick`), `sum_due` (`first`,
+  `last`, `by`, written as literal chains for the static check: `sumDueUsed`), `view` (`by_customer`, `all_invoices`), `row`
+  (`sum_customer`), `customer` (`summary`, `summary_invoice`), sent on the summary's own tab; `PAGE_OWES` is empty again.
+  New controls join onClick, onKey, onChange, KEEP and listKey (each table its own scroll key). The page view of the tests is
+  the server's (`tests/desk_page_view.py` `summary_view`, a synthetic reading with every box filled). Tests:
+  `tests/test_desk_summary_page.py` (node: every run for every company and all, the figures, the months, the small numbers,
+  the way back, the search, the labels against `sm.legend_terms`, escaping, usage through `clean_batch`; Playwright at 1280
+  and 1400: everything fits, click and Enter, the way back to the height left).
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

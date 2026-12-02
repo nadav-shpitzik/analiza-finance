@@ -544,3 +544,72 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 /* QA 29.11 (5): what is left of an issued receipt, on its own line under the number in the details */
 #screen-finance .fin-rcpt-todo { display: block; margin-top: 2px; }
 #screen-finance .fin-rcpt-line { margin: 4px 0 0; font-size: 13px; }
+
+/* 02.12, the summary tab ("סיכום", frontend/finance.js its block "the summary tab"): the company and the VAT note on one
+   line; three figures as cards, the year's revenue the larger with its edge in the focus colour; the boxes of the expected
+   date, the chosen run tinted as a chosen tile is and what is past due in a light red; the debts by company or every
+   invoice; the months; four small cards that open their lists; and the notes, one muted line */
+#screen-finance .fin-sum .fin-panel { margin: 0 0 16px; }
+#screen-finance .fin-sum-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 14px; }
+#screen-finance .fin-sum-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
+#screen-finance .fin-sum-fig { background: var(--fin-panel); border: 1px solid var(--fin-line); border-radius: 10px; padding: 14px 16px 12px;
+  font-variant-numeric: tabular-nums; }
+#screen-finance .fin-sum-fig.fin-sum-main { border-color: var(--fin-focus); box-shadow: inset 0 0 0 1px var(--fin-focus); }
+#screen-finance .fin-sum-fig dl { margin: 0; }
+#screen-finance .fin-sum-fig dd { margin: 0; }
+#screen-finance .fin-sum-head dt { font-size: 14px; font-weight: 600; }
+#screen-finance .fin-sum-fig dd.fin-sum-big { font-size: 26px; font-weight: 600; line-height: 1.25; margin: 2px 0 6px; white-space: nowrap; }
+#screen-finance .fin-sum-main dd.fin-sum-big { font-size: 30px; }
+#screen-finance .fin-sum-line { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 13px; color: var(--fin-muted); line-height: 1.6; }
+#screen-finance .fin-sum-fig p { margin: 2px 0 0; font-size: 13px; color: var(--fin-muted); }
+#screen-finance .fin-sum-fig p.fin-sum-said { font-size: 12.5px; line-height: 1.45; }
+#screen-finance .fin-sum-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; padding: 0 16px 16px; }
+#screen-finance .fin-sum-box { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--fin-line);
+  border-radius: 10px; background: var(--fin-panel); cursor: pointer; text-align: right; font-variant-numeric: tabular-nums; }
+#screen-finance .fin-sum-box:hover { border-color: var(--fin-line-strong); }
+#screen-finance .fin-sum-box:focus-visible { outline: 2px solid var(--fin-ink); outline-offset: 2px; }
+#screen-finance .fin-sum-box .l { font-size: 13px; color: var(--fin-muted); }
+#screen-finance .fin-sum-box .m { font-size: 19px; font-weight: 600; white-space: nowrap; }
+#screen-finance .fin-sum-box .c { font-size: 12.5px; color: var(--fin-muted); }
+#screen-finance .fin-sum-box.late { background: var(--fin-bad); border-color: color-mix(in srgb, var(--fin-unpaid) 35%, var(--fin-line)); }
+#screen-finance .fin-sum-box.late .l, #screen-finance .fin-sum-box.late .m { color: var(--fin-bad-ink); }
+#screen-finance .fin-sum-box.zero .m { color: var(--fin-muted); font-weight: 400; }
+/* chosen: the light tint and a two-pixel edge, as a chosen tile (not the colour alone: the name in weight too) */
+#screen-finance .fin-sum-box.on { border-color: var(--fin-focus); box-shadow: inset 0 0 0 1px var(--fin-focus); background: var(--fin-sel); }
+#screen-finance .fin-sum-box.on .l { font-weight: 600; color: var(--fin-ink); }
+#screen-finance .fin-sum-filter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+#screen-finance .fin-sum-sel { min-width: 140px; }
+#screen-finance table.fin-sum-t td.n, #screen-finance table.fin-sum-t th.n { padding-inline: 8px; }
+#screen-finance table.fin-sum-t td.k-sum-company { min-width: 150px; }
+#screen-finance table.fin-sum-t td.k-sum-next, #screen-finance table.fin-sum-t td.k-sum-due,
+#screen-finance table.fin-sum-t td.k-sum-month, #screen-finance table.fin-sum-t td.k-sum-terms { white-space: nowrap; }
+#screen-finance table.fin-sum-t td.n .fin-sub-said { white-space: normal; }
+#screen-finance table.fin-sum-t .fin-sum-co { text-align: right; }
+/* a company's invoices under it, on the page's grey, indented; an invoice opens its company: the pointer and the hover */
+#screen-finance table.fin-sum-t tr.fin-subrow td { background: var(--fin-soft); font-size: 13px; }
+#screen-finance table.fin-sum-t tr.fin-subrow td.k-sum-company { padding-inline-start: 28px; }
+#screen-finance table.fin-sum-t tr.fin-sum-inv { cursor: pointer; }
+#screen-finance table.fin-sum-t tr.fin-sum-inv:hover td { background: var(--fin-sel); }
+#screen-finance table.fin-sum-t tr.fin-sum-inv:focus-visible { outline: 2px solid var(--fin-focus); outline-offset: -2px; }
+/* what a search found: tinted, its words marked (the numbers never change) */
+#screen-finance table.fin-sum-t tr.fin-subrow-found td, #screen-finance table.fin-sum-t tr.fin-sum-found td { background: var(--fin-sel); }
+#screen-finance table.fin-sum-months tr.fin-sum-now td { font-weight: 600; }
+#screen-finance table.fin-sum-months .fin-chip { font-weight: 400; margin-inline-start: 6px; }
+#screen-finance .fin-sum-tobe { margin: 0; padding: 10px 16px 12px; border-top: 1px solid var(--fin-line); font-size: 13px; color: var(--fin-muted);
+  line-height: 1.7; }
+#screen-finance .fin-sum-tobe .fin-sum-lab { color: var(--fin-ink); font-weight: 600; }
+#screen-finance .fin-sum-small { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 0 0 4px; }
+#screen-finance .fin-sum-card { padding: 12px 14px; border: 1px solid var(--fin-line); border-radius: 10px; background: var(--fin-panel);
+  font-variant-numeric: tabular-nums; }
+#screen-finance .fin-sum-card dl { margin: 0; }
+#screen-finance .fin-sum-card dt { font-size: 13px; color: var(--fin-muted); }
+#screen-finance .fin-sum-card dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; }
+#screen-finance .fin-sum-card p { margin: 4px 0 0; font-size: 12.5px; color: var(--fin-muted); line-height: 1.5; }
+#screen-finance .fin-sum-card .fin-linkbtn { font-size: 12.5px; }
+#screen-finance .fin-sum-go { cursor: pointer; }
+#screen-finance .fin-sum-go:hover { border-color: var(--fin-line-strong); }
+#screen-finance .fin-sum-go:focus-visible { outline: 2px solid var(--fin-ink); outline-offset: 2px; }
+#screen-finance .fin-sum-notes { margin: 12px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--fin-muted); }
+@media (max-width: 900px) {
+  #screen-finance .fin-sum-figs { grid-template-columns: minmax(0, 1fr); }
+}

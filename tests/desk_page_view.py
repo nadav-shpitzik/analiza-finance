@@ -5,7 +5,14 @@ tabs) - the shape D2's GET /api/desk answers under `view` - written by hand: fiv
 entry, the companies' aging and the billing form, and one or two actions per row. Names and numbers are invented and
 generic. It is not the server's output: whatever this view holds, the server's port answers its own, and the tests that
 hold the page to the server (its filters, its allowlist) wait for that port. What the server never sends is not here
-either: no ID number, no bank account, no ח.פ (the page reads those from monday as the person)."""
+either: no ID number, no bank account, no ח.פ (the page reads those from monday as the person).
+
+The summary tab (02.12, "סיכום") is the exception, and kept apart: `summary_view()` is the server's own view
+(app/desk/view.py build_view, then visible_part for a reader of both charge boards, as json_safe sends it) of a synthetic
+reading with every edge of the summary's rules (`summary_reading`) - so its part ties by construction: its boxes, ranges,
+months and companies sum as the server summed them (tests/test_desk_summary.py holds that), and the page's tests
+(tests/test_desk_summary_page.py) hold the page to picking them. `view()` above stays without a summary, as a server
+before it answered."""
 from __future__ import annotations
 
 import copy
@@ -199,3 +206,78 @@ def answer(v: dict | None = "default", **over) -> dict:
            "tabs": {"b2c": True, "b2b": True}, "reading": None}
     out.update(over)
     return out
+
+
+# ---- the summary tab (02.12): the server's own view of a synthetic reading ---------------------------------------------
+SUMMARY_TODAY = "2026-11-09"     # tests/desk_fixtures.py TODAY: the boxes are "כבר עבר", the rest of November, December,
+                                 # January 2027, "מאוחר יותר" (February on) and "ללא מועד"
+
+
+def summary_reading() -> dict:
+    """Every edge of app/desk/summary.py's rules, on five companies and one charge with none: a debt in every box, a partly
+    paid charge with its paid amount and one without, billed charges with no demand day (one with its "B2B2C Month"), one
+    billed before its demand day, an earlier year's debt, terms "אחר" and none, a payment label the desk does not know, the
+    three states not billed yet (one past its month, one with no amount, one of a voucher cohort), a cancelled charge; and
+    the students: months of money, a refund, an earlier year's payment, the receipts' queue, a refund to execute, and a
+    voucher student's deposit (cohort A700, priced, on the voucher track)."""
+    from tests.desk_fixtures import acct, b2, deal, sc, snap
+    from tests.test_desk_cohorts import coh, enr
+    from app.desk import view as fd
+
+    def charge(id_, billing="6", payment="2", amount="1000", account="A1", demand="2026-10-01", invoice="", paid="",
+               course="", month="", deal_="D1"):
+        r = b2(id_, billing=billing, payment=payment, amount=amount, account=account, deal=deal_, due=demand,
+               invoice=invoice, paid=paid)
+        r[fd.B2["course"]] = course
+        r[fd.B2["month"]] = month
+        return r
+
+    charges = [
+        charge(1, demand="2026-09-10", invoice="501"),                                        # due 30.10: past
+        charge(2, payment="0", amount="10000", paid="5900", account="A2", demand="2026-10-05", invoice="502"),
+        charge(3, payment="0", amount="2000", demand="2026-10-15", invoice="503"),            # its paid amount not typed
+        charge(4, payment="1", amount="3000", demand="2026-10-20", invoice="504"),            # paid: revenue only
+        charge(5, amount="4000", account="A4", demand="2026-11-02", invoice="505"),           # due 29.01.2027
+        charge(6, amount="250", demand="", invoice="506"),                                    # no demand day, no month
+        charge(7, amount="300", demand="", month="2026-08"),                                  # no number, August
+        charge(8, amount="400", demand="2026-12-15", invoice="508"),                          # billed before its day
+        charge(9, amount="1800", account="A5", demand="2026-11-02", invoice="509"),           # "שוטף": due 30.11
+        charge(10, amount="2200", demand="2026-11-03", invoice="510"),                        # due 30.12
+        charge(11, amount="3500", account="A4", demand="2026-12-05", invoice="511"),          # due 01.03.2027: later
+        charge(12, amount="1500", account="A2", demand="2025-11-01", invoice="517"),          # an earlier year's debt
+        charge(13, amount="600", account="", deal_="", demand="2026-10-10", invoice="518"),   # no company
+        charge(14, amount="200", account="A3", demand="2026-11-05", invoice="522"),           # "אחר": due its day
+        charge(15, billing="1", amount="700", demand="2026-11-20"),                           # to bill this month
+        charge(16, billing="0", amount="800", demand="2026-12-20"),                           # next month on
+        charge(17, billing="9", amount="900", account="A3", demand=""),                       # pending, an amount
+        charge(18, billing="7", amount="", account="A3", demand=""),                          # pending, none
+        charge(19, billing="7", amount="1200", account="A3", demand="", course="A700"),       # a voucher cohort's
+        charge(20, billing="2", amount="999", account="A5"),                                  # cancelled
+        charge(21, payment="31", amount="350", demand="2026-10-01", invoice="519"),           # a label not known
+        charge(22, billing="1", amount="650", account="A4", demand="2026-10-10"),             # to bill, its month past
+        charge(23, payment="1", amount="5000", account="A5", demand="2025-06-01", invoice="521"),
+    ]
+    payments = [
+        sc(1, paid="1180", paid_date="2026-01-15"), sc(2, paid="2360", paid_date="2026-11-03"),
+        sc(3, st="4", paid="1180", refund="1180", refund_date="2026-11-05", paid_date="2026-10-01"),
+        sc(4, st="5", paid="2360", refund="1180", paid_date="2026-10-02"),
+        sc(5, paid="1180", paid_date="2025-12-20"),
+        sc(6, receipt="0", paid="590", paid_date="2026-11-01"),
+        sc(7, credit_approved="236", paid="1180", paid_date="2026-09-10"),
+        sc(8, st="0", paid="", receipt="0"),
+        sc(9, receipt="0", paid="118", created="2026-10-20T10:00:00Z"),
+        sc(10, paid="2000", enr=["E1"], paid_date="2026-08-01"),
+    ]
+    accounts = [acct("A1", "שוטף+30"), acct("A2"), acct("A3", "אחר"), acct("A4", "שוטף+60"), acct("A5", "שוטף")]
+    return snap(payments, charges, cohorts=[coh("C1", "A700", price="10,000", roster=["E1"])],
+                enrollments=[enr("E1", "C1", voucher="1")], deals=[deal("D1")], accounts=accounts)
+
+
+def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True) -> dict:
+    """GET /api/desk's view of `reading` (summary_reading by default) as the server sends it to a reader of these boards."""
+    from datetime import date
+
+    from app.desk import view as fd
+
+    v = fd.build_view(reading or summary_reading(), date.fromisoformat(SUMMARY_TODAY))
+    return fd.json_safe(fd.visible_part(v, b2c, b2b))
