@@ -82,6 +82,11 @@ R_PENDING, R_SENT, R_NOT_RELEVANT = "0", "1", "2"
 BILLING = {"0": "לאישור הנהלת חשבונות", "1": "מאושר לחיוב", "2": "בוטל", "6": "חויב", "7": "בספירת תלמידים",
            "9": "ממתין לסכום"}
 B_APPROVAL, B_APPROVED, B_CANCELLED, B_BILLED = "0", "1", "2", "6"
+B_COUNTING, B_AWAITING = "7", "9"
+# Nadav 02.12 ("צריך שיהיה לה יכולת להעביר לחויב. כרגע רק יכולת להעביר לשולם"): "סימון חויב" from every state a charge is
+# billed from - the two before billing and the two waiting for data - not only "לחיוב החודש"; with an amount typed only (a
+# charge billed with none is "חריג, לבדיקה" the moment it is billed: `bill_blocked` says why it is not offered)
+BILLABLE = (B_APPROVAL, B_APPROVED, B_COUNTING, B_AWAITING)
 B2B_PAY = {"0": "שולם חלקית", "1": "שולם", "2": "לא שולם"}
 BP_PARTIAL, BP_PAID, BP_UNPAID = "0", "1", "2"
 STAGE_NO_CONTRACT = "160"   # "בהרצה ללא חוזה" (app/pipeline.py DEAL_STAGES)
@@ -321,6 +326,23 @@ BOOKS_FILL_ALL = "לרשום את כל ההצעות"
 # R5 (app/desk/dismissals.py): "לא פער" pressed on an alert of the books, "לא להציע" on a proposal of them, the list of what
 # is hidden under each list of the books, and what an alert says when its evidence changed since it was hidden
 NAG_WORD, NAG_FILL_WORD, NAG_LIST_WORD, NAG_BACK_WORD = "לא פער", "לא להציע", "הוסתרו כלא פער", "חזר"
+# the gaps of the months in two sides (app/desk/b2b_books.py GAPS, held to this by tests/test_desk_b2b_books.py)
+_GAPS_SAID = (
+    ("billed_no_ref", "row", "חויב במאנדיי, ואין אסמכתת חשבונית"),
+    ("ref_unreadable", "row", "אסמכתת חשבונית לא קריאה"),
+    ("ref_not_found", "row", "המספר באסמכתת חשבונית לא נמצא בחשבשבת"),
+    ("ref_twice", "row", "המספר באסמכתת חשבונית נמצא בחשבשבת על שני מסמכים"),
+    ("ref_draft", "row", "המספר באסמכתת חשבונית הוא טיוטה בחשבשבת"),
+    ("ref_not_invoice", "row", "המספר באסמכתת חשבונית אינו חשבונית"),
+    ("ref_cancelled", "row", "החשבונית באסמכתת חשבונית בוטלה בחשבונית זיכוי"),
+    ("ref_other_company", "row", "החשבונית באסמכתת חשבונית בכרטיס של חברה אחרת"),
+    ("ref_other_card", "row", "החשבונית באסמכתת חשבונית בכרטיס שאינו של החברה"),
+    ("amount_with_vat", "row", "סכום לחיוב (ללא מע\"מ) הוקלד כולל מע\"מ: הוא סכום החשבוניות כולל מע\"מ"),
+    ("amount_differs", "row", "סכום לחיוב (ללא מע\"מ) שונה מסכום החשבוניות ללא מע\"מ"),
+    ("doc_no_row", "doc", "חשבונית בחשבשבת שאף חיוב במאנדיי לא מפנה אליה"),
+    ("credit_names_nothing", "doc", "חשבונית זיכוי שלא מציינת איזו חשבונית ביטלה"),
+    ("outlier", "doc", "סכום חריג: לבדוק בחשבשבת"),
+)
 # what a candidate row says under its document once the proposal to write the number in it was hidden ("לא להציע"):
 # app/desk/dismissals.py `hide` (the review of 26.11: the proposal's line was gone and the row said nothing)
 NAG_FILL_WHY = "הוצע לרשום את המסמך בשורה הזו, וסומן \"%s\"" % NAG_FILL_WORD
@@ -525,6 +547,18 @@ LEGEND = {
          "בתצוגה \"חשבוניות לפי חודש\". חשבוניות: כמה חשבוניות הופקו בחודש, וסכום (ללא מע\"מ) הוא סכומן. זיכויים: חשבוניות "
          "זיכוי, וחשבוניות בסכום שלילי, של אותו חודש, וכמה הן בסוגריים. הן לא מקטינות את מספר החשבוניות. נטו: הסכום פחות "
          "הזיכויים."),
+        # Nadav 02.12 (app/desk/b2b_books.py): beside what the books issued, what monday billed, and every gap between them
+        ("חויבו במאנדיי · הופקו בחשבשבת · זיכויים · פערים",
+         "בתצוגה \"חשבוניות לפי חודש\", לצד כל חודש. חויבו במאנדיי: החיובים במצב חיוב %s בחודש של החשבונית שהם מפנים "
+         "אליה, ובלי חשבונית בחודש של מועד דרישת התשלום, ובלי שניהם בחודש שב-B2B2C Month; הסכום הוא סכום לחיוב (ללא "
+         "מע\"מ), וכמה הם בסוגריים. הופקו בחשבשבת: החשבוניות התקפות בכרטיסים של חברות, ללא מע\"מ, בלי חשבונית שבוטלה "
+         "כולה בחשבונית זיכוי שמציינת אותה: היא והזיכוי שלה מוצגים בנפרד, \"הופקו ובוטלו\". כרטיס של חברה: מפתח חשבשבת "
+         "שלה, או כרטיס שהחיובים שלה עצמה מפנים אליו באותו סכום, והוא מוצג בשם החברה. זיכויים: שאר חשבוניות הזיכוי של החודש. "
+         "פערים: כמה דברים בחודש לא מתאימים בין שני הצדדים, ולחיצה על החודש פותחת אותם, כל אחד במילים שלו." % _BILLED),
+        ("פערים",
+         "בחודש פתוח בתצוגה \"חשבוניות לפי חודש\": %s. חיוב שחויב בלי אסמכתת חשבונית, כשחשבשבת מחזיקה את החשבונית שלו, "
+         "מקבל הצעה ו-%s, כמו בפרטים שלו. מספר שעוד לא בעותק (הופק בשעה האחרונה) אינו פער. חיוב במצב %s בלי חודש בכלל נספר "
+         "מתחת לטבלה." % (" · ".join(w for _k, _x, w in _GAPS_SAID), BOOKS_FILL_BUTTON, _BILLED)),
         ("חסר", "במקום מועד דרישת תשלום: החיוב במצב חיוב %s, ואין לו מועד דרישת תשלום." % _BILLED),
         _RELATIVE_DAYS,
         ("סכום שלא נספר", "סכום לחיוב (ללא מע\"מ) של חיוב במצב חיוב %s: מוצג בקו חוצה, ולא נספר באף סכום."
@@ -652,6 +686,13 @@ LEGEND_FLAGS = {
                                                                        "ניתן לחשב את היתרה לגבייה."
                                                                        % _q(B2B_PAY[BP_PARTIAL])),
         ("billed_no_invoice", "חסרה אסמכתת חשבונית", "מצב חיוב %s, ואסמכתת חשבונית ריקה. לא משנה את השיבוץ." % _BILLED),
+        # FR-D2 (Nadav 02.12, app/desk/b2b_books.py): what the books propose for it, written only by the person
+        ("books_b2b_ref_fill", _BOOKS_REF_FILL,
+         "מצב חיוב %s, אסמכתת חשבונית ריקה, והשולחן מציע לפי נתוני חשבשבת מספר: החשבונית התקפה היחידה בכרטיס של החברה "
+         "(מפתח חשבשבת שלה, או כרטיס שהחיובים שלה עצמה מפנים אליו באותו סכום), ששום שורה בלוחות החיובים לא מפנה אליה, "
+         "שהסכום שלה ללא מע\"מ שווה לסכום לחיוב (ללא מע\"מ) עד שקל, ושהתאריך שלה עד %d יום ממועד דרישת התשלום (בלי מועד: בחודש שב-B2B2C "
+         "Month). חשבונית שיש בה קוד מחזור מוצעת רק לחיוב עם אותו קוד. ושום חיוב אחר לא מחכה לה. בפרטים, %s מעדכן אותה "
+         "במאנדיי בשמך, רק בתא ריק. לא משנה את השיבוץ." % (_BILLED, 45, BOOKS_FILL_BUTTON)),
         ("paid_not_billed", "\"שולם\" לפני \"חויב\"", "סטטוס תשלום %s, ומצב חיוב אינו %s." % (_q(B2B_PAY[BP_PAID]), _BILLED)),
         ("payer_mismatch", "החברה אינה Account משלם בעסקה", "החברה בחיוב אחרת מ-Account משלם בעסקה."),
         ("terms_missing", NO_TERMS, "תנאי תשלום של החברה ריק בלוח החברות, ולכן מועד הפירעון הוא מועד דרישת "
@@ -730,6 +771,7 @@ FLAG_ORDER = ["status_unknown", "credit_on_status", "refund_amount_on_status", "
               "refund_last_day_passed", "refund_overdue", "refund_exceeds_paid", "invoice_late", "no_contract",
               "over_deal_value", "refund_last_day_unknown", "invoice_missing",
               "books_ref_fill", "books_date_fill",   # D4: what the books propose, beside what is missing
+              "books_b2b_ref_fill",   # FR-D2 (02.12): the same on a company's charge
               "billed_no_invoice", "receipt_pending",
               "credit_ref_missing", "refund_amount_missing", "refund_amount_zero", "billed_no_due", "billed_before_demand",
               "partial_amount_unknown", "amount_missing", "terms_missing", "unlinked", "paid_not_billed", "payer_mismatch"]
@@ -813,13 +855,27 @@ DESK_ACTIONS = OrderedDict([
                                  {"column": SC["paid"], "title": "סכום ששולם", "kind": "number", "field": "paid_typed"}],
                     "after": "אסמכתת חשבונית ותאריך תקבול נכתבים רק כשהם ריקים במאנדיי, ורק מה שהשולחן מציע לפי נתוני חשבשבת."}),
     # a company charge billed: with its invoice's reference when typed (an empty box never clears one), and "מועד דרישת
-    # תשלום" today when it is empty (MON-92: a charge that moves to "חויב" without one gets the day it moved)
+    # תשלום" today when it is empty (MON-92: a charge that moves to "חויב" without one gets the day it moved) - and since
+    # Nadav 02.12, when it is after today too: a charge billed today was demanded today, and one billed before its demand
+    # day is "חויב לפני מועד דרישת התשלום", "חריג" (`billed_before_demand`). The reference box holds the number the books
+    # propose for the charge (`bill_offer`, app/desk/b2b_books.py), when they do
     ("billed", {"board": "b2", "button": "סימון %s" % _q(BILLING[B_BILLED]),
                 "steps": [[_set(B2["billing"], _BILLING_TITLE, BILLING, B_BILLED),
                            _typed(B2["invoice"], "אסמכתת חשבונית", "text", required=False, skip_empty=True),
                            {"column": B2["due"], "title": "מועד דרישת תשלום", "kind": "date", "today": True,
-                            "if_empty": True}]],
-                "after": "מועד דרישת תשלום נכתב רק כשהוא ריק במאנדיי, והוא היום."}),
+                            "if_empty": True, "or_after_today": True}]],
+                "after": "מועד דרישת תשלום נכתב רק כשהוא ריק במאנדיי או אחרי היום, והוא היום."}),
+    # FR-D2 (Nadav 02.12, app/desk/b2b_books.py): the number the books propose for a billed charge with none - as D4's
+    # `books_fill`, offered only on a charge that carries a proposal (books.merge lays it), never typed, only into an empty
+    # cell, and resting on its "מצב חיוב" (by index) and its amount, read with it and held to the reading before the write
+    ("b2b_ref_fill", {"board": "b2", "button": BOOKS_FILL_BUTTON,
+                        "steps": [[{"column": B2["invoice"], "title": "אסמכתת חשבונית", "kind": "text", "books": "number",
+                                    "if_empty": True}]],
+                        "rests_on": [{"column": B2["billing"], "title": _BILLING_TITLE, "kind": "status",
+                                      "field": "billing_idx"},
+                                     {"column": B2["amount"], "title": "סכום לחיוב (ללא מע\"מ)", "kind": "number",
+                                      "field": "amount"}],
+                        "after": "אסמכתת חשבונית נכתבת רק כשהיא ריקה במאנדיי, ורק המספר שהשולחן מציע לפי נתוני חשבשבת."}),
     ("b2b_paid", {"board": "b2", "button": "סימון %s" % _q(B2B_PAY[BP_PAID]),
                   "steps": [[_set(B2["payment"], _PAY_TITLE, B2B_PAY, BP_PAID)]]}),
     ("b2b_partial", {"board": "b2", "button": "סימון %s" % _q(B2B_PAY[BP_PARTIAL]),
@@ -873,9 +929,10 @@ def b2c_actions(row: dict) -> list[str]:
 
 
 def b2b_actions(row: dict) -> list[str]:
-    """The actions a company charge offers: "חויב" from "לחיוב החודש" (not from a charge planned for a later month, which
-    would be billed before its demand day), and "שולם" or "שולם חלקית" on a billed charge not paid in full."""
-    if row["billing_idx"] in (B_APPROVAL, B_APPROVED) and row["state"] == "to_bill":
+    """The actions a company charge offers: "חויב" from every state a charge is billed from, with an amount typed (BILLABLE,
+    Nadav 02.12 - until then "לחיוב החודש" alone; a charge planned for a later month is billed with today's demand day), and
+    "שולם" or "שולם חלקית" on a billed charge not paid in full."""
+    if row["billing_idx"] in BILLABLE and row.get("amount_known"):
         return ["billed"]
     if row["billing_idx"] == B_BILLED and row["payment_idx"] != BP_PAID:
         return ["b2b_paid", "b2b_partial"]
@@ -1423,6 +1480,8 @@ def _b2b_row(r: dict, terms: str, today: date, labels: Counter) -> dict:
         "due": due.isoformat() if due else "", "terms": terms if by_terms else "", "days_late": days_late,
         "invoice": (r.get(B2["invoice"]) or "").strip(), "flags": flags, "unnamed": unnamed_labels(r, B2B_UNNAMED),
         "paid_so_far": paid_so_far, "balance": balance, "amount_known": amt_typed is not None,
+        # why "סימון חויב" is not offered on a charge it would be (Nadav 02.12): no amount typed - the details say it
+        "bill_blocked": "no_amount" if b_idx in BILLABLE and amt_typed is None else "",
         # money still to collect on an invoiced charge (before VAT): every unpaid invoiced charge - with a due date
         # or without - whose payment label the desk knows; a partly paid one is never "open" money
         "open_money": amt if bucket == "unpaid" and known else ZERO,

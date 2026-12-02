@@ -315,6 +315,18 @@ body[data-theme="dark"] #screen-finance {
 #screen-finance table.fin-inv-t td.k-month { min-width: 150px; }
 #screen-finance table.fin-inv-t tr.fin-subrow td.k-month { padding-inline-start: 28px; white-space: normal; }
 #screen-finance table.fin-inv-t tr.fin-inv-none td { color: var(--fin-muted); }
+/* Nadav 02.12: the companies' months in two sides - a month's gaps first, each its words, what it names, its proposal */
+#screen-finance table.fin-sides-t td.k-billed, #screen-finance table.fin-sides-t td.k-standing,
+#screen-finance table.fin-sides-t td.k-credits { white-space: nowrap; }
+#screen-finance table.fin-sides-t td.k-gaps { width: 72px; }
+#screen-finance .fin-gapcount { display: inline-block; min-width: 22px; padding: 1px 7px; border-radius: 10px; font-weight: 600;
+  background: var(--fin-bad); color: var(--fin-bad-ink); text-align: center; }
+#screen-finance table.fin-sides-t tr.fin-gaprow td.fin-gap { padding-inline-start: 28px; white-space: normal;
+  border-inline-start: 3px solid var(--fin-bad-ink); }
+#screen-finance .fin-gap-words { display: block; font-weight: 600; color: var(--fin-bad-ink); }
+#screen-finance .fin-gap-who { display: block; margin-top: 2px; }
+#screen-finance table.fin-sides-t .fin-fill { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
+#screen-finance table.fin-sides-t .fin-fill .fin-btn { height: 26px; padding: 0 10px; font-size: 13px; }
 #screen-finance .fin-unpriced p { margin: 0 0 4px; }
 #screen-finance .fin-unpriced ul { margin: 6px 0 0; padding-inline-start: 18px; }
 
@@ -385,6 +397,16 @@ body[data-theme="dark"] #screen-finance {
 #screen-finance .fin-acts { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--fin-line); }
 #screen-finance .fin-act-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px; }
 #screen-finance .fin-act { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+/* Nadav 02.12 ("עיצוב השדות שם יכול להיות טוב יותר"): an action with a box is a card - the box and its button together */
+#screen-finance .fin-act-card { gap: 10px; padding: 8px 12px; border: 1px solid var(--fin-line); border-radius: 10px;
+  background: var(--fin-soft); }
+#screen-finance .fin-act-card .fin-input { width: 170px; }
+#screen-finance .fin-act-card .fin-input.num { min-width: 0; width: 130px; }
+/* what the books propose: its sentence, its button and "לא להציע" in one box under the actions */
+#screen-finance .fin-act-books { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px;
+  padding: 8px 12px; border: 1px solid var(--fin-line); border-radius: 10px; background: var(--fin-panel); }
+#screen-finance .fin-act-books .fin-fill-said { flex: 1 1 420px; margin: 0; }
+#screen-finance .fin-act-books .fin-act { flex: 0 0 auto; }
 #screen-finance .fin-act-field { display: inline-flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--fin-muted); }
 #screen-finance .fin-act-field > span { color: var(--fin-muted); }
 #screen-finance .fin-input { height: 34px; border: 1px solid var(--fin-line-strong); border-radius: 8px; background: var(--fin-panel);

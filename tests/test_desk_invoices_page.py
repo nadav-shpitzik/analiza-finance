@@ -72,12 +72,15 @@ def test_the_view_is_the_servers_twelve_months_with_their_sums_and_total_and_wha
     rows = re.findall(r'<tr class="fin-(?:rowbtn|inv-none)[^"]*"[^>]*>(.*?)</tr>', html)
     assert len(rows) == 12
     cells = [[text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", r)][1:] for r in rows]
-    assert cells[0] == ["נובמבר 2026", "2", "12,500.50 ₪", "1,000 ₪ (1)", "11,500.50 ₪"]
-    assert cells[1] == ["אוקטובר 2026", "1", "7,000 ₪", "-", "7,000 ₪"]
-    assert cells[2][:3] == ["ספטמבר 2026", "0", "-"]          # the vouchers' month: nothing of the companies'
+    # Nadav 02.12: beside the books' side, monday's, and the gaps between them (app/desk/b2b_books.py)
+    assert [h for h in re.findall(r'<th class="k-[a-z]+[^"]*">([^<]*)</th>', html) if h] == [
+        "חודש", "חויבו במאנדיי", "הופקו בחשבשבת", "זיכויים", "פערים"]
+    assert cells[0] == ["נובמבר 2026", "1,000 ₪ (1)", "12,500.50 ₪ (2)", "1,000 ₪ (1)", "3"]
+    assert cells[1] == ["אוקטובר 2026", "-", "7,000 ₪ (1)", "-", "1"]
+    assert cells[2][:3] == ["ספטמבר 2026", "-", "-"]          # the vouchers' month: nothing of the companies'
     assert cells[-1][0] == "דצמבר 2025"
     foot = text_of(html[html.index("<tfoot>"):html.index("</tfoot>")])
-    assert foot == "סה\"כ 12 החודשים 3 19,500.50 ₪ 1,000 ₪ (1) 18,500.50 ₪"
+    assert foot == "סה\"כ 12 החודשים 1,000 ₪ (1) 19,500.50 ₪ (3) 1,000 ₪ (1) 4"
     assert p["totals"]["count"] == 3
     page = text_of(html)
     assert "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון), מחוץ לטבלה: חשבונית אחת, 3,000.00 ₪." in page
@@ -88,11 +91,16 @@ def test_the_view_is_the_servers_twelve_months_with_their_sums_and_total_and_wha
 
 def test_a_month_opened_lists_its_documents_a_credit_under_credits_and_what_it_counted_apart():
     html = b2b_html(served(), view="invoices", months={"2026-11": True, "2026-09": True})
-    sub = re.findall(r'<tr class="fin-subrow[^"]*">(.*?)</tr>', html)
+    sub = re.findall(r'<tr class="fin-subrow(?! fin-gaprow)[^"]*">(.*?)</tr>', html)
     docs = [[text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", r)] for r in sub]
-    assert docs[0] == ["", "70500 חשבונית זיכוי חברה בדויה · חברה בדויה", "06.11.26", "", "-1,000 ₪", ""]
-    assert docs[1] == ["", "50601 חשבונית מס חברה בדויה · חברה שנייה", "05.11.26", "2,500.50 ₪", "", ""]
-    assert docs[2] == ["", "50600 חשבונית מס חברה בדויה · חברה בדויה", "03.11.26", "10,000 ₪", "", ""]
+    assert docs[0] == ["", "70500 חשבונית זיכוי חברה בדויה · חברה בדויה · 06.11.26", "", "", "-1,000 ₪", ""]
+    assert docs[1] == ["", "50601 חשבונית מס חברה בדויה · חברה שנייה · 05.11.26", "", "2,500.50 ₪", "", ""]
+    assert docs[2] == ["", "50600 חשבונית מס חברה בדויה · חברה בדויה · 03.11.26", "", "10,000 ₪", "", ""]
+    # the month's gaps first, each in its words (Nadav 02.12)
+    gaps = [text_of(g) for g in re.findall(r'<span class="fin-gap-words">(.*?)</span>', html)]
+    assert gaps == ["החשבונית באסמכתת חשבונית בכרטיס של חברה אחרת", "חשבונית בחשבשבת שאף חיוב במאנדיי לא מפנה אליה",
+                    "חשבונית זיכוי שלא מציינת איזו חשבונית ביטלה"]
+    assert html.index("fin-gaprow") < html.index('<bdi dir="ltr">70500</bdi> <span')
     notes = [text_of(c) for c in re.findall(r'<td colspan="6" class="fin-subnote">(.*?)</td>', html)]
     assert notes == ["בכרטיסים שלא ברור אם הם של סטודנט/ית או של חברה, מחוץ לטבלה: חשבונית אחת, 4,000.00 ₪",
                      "בכרטיס 10091 בחשבשבת (השוברים של משרד הביטחון), מחוץ לטבלה: חשבונית אחת, 3,000.00 ₪"]
@@ -114,7 +122,7 @@ def test_a_search_opens_the_months_holding_what_it_finds_marks_it_and_changes_no
     assert 'data-b2month="2026-11" tabindex="0" aria-expanded="false"' in html
     assert "חשבונית אחת מתאימה לחיפוש. הסכומים בטבלה הם של החודשים כולם" in text_of(html)
     foot = text_of(html[html.index("<tfoot>"):html.index("</tfoot>")])
-    assert foot.startswith("סה\"כ 12 החודשים 3 19,500.50 ₪")
+    assert foot.startswith("סה\"כ 12 החודשים 1,000 ₪ (1) 19,500.50 ₪ (3)")
 
 
 def test_without_the_books_no_figure_and_no_view_and_a_failure_is_said_where_the_view_is():
@@ -182,8 +190,9 @@ def test_in_a_browser_the_view_fits_monday_a_click_and_enter_open_a_month_and_no
     for size in ("1280x748", "1400x748"):
         s = got["steps"][size]
         assert s["fits"] and s["open"] == "true" and s["pressed"] == "true", (size, s)
-        # November's three documents and its line of what it counted apart (the unclear card: a member of both boards)
-        assert s["sub"] == 4, (size, s)
+        # November's three gaps (Nadav 02.12), its three documents and its line of what it counted apart (the unclear
+        # card: a member of both boards)
+        assert s["sub"] == 7, (size, s)
         assert "חשבוניות שהופקו החודש" in s["figures"]
         assert s["kb"] == "true" and s["closed"] == "false", (size, s)
 
@@ -196,7 +205,7 @@ def test_a_document_without_a_total_or_not_found_is_said_on_its_line_and_its_mon
     assert "חשבשבת ענתה שלא נמצא בקריאה האחרונה. נספר עד שיתברר שנמחק" in page
     assert "מסמך אחד: אין לו בעותק נתוני חשבשבת סכום ללא מע\"מ, ולכן הוא לא בסכום" in page
     row = re.findall(r'<tr class="fin-rowbtn[^"]*"[^>]*data-b2month="2026-11"[^>]*>(.*?)</tr>', html)[0]
-    assert [text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row)][1:3] == ["נובמבר 2026", "2"]
+    assert [text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row)][1:4] == ["נובמבר 2026", "1,000 ₪ (1)", "10,000 ₪ (2)"]
 
 
 def test_a_part_held_from_the_month_before_is_not_this_months_figure_and_an_undated_document_is_said():

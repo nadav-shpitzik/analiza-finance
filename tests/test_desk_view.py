@@ -820,10 +820,11 @@ def test_billed_writes_its_invoice_only_when_typed_and_the_demand_day_only_when_
     step, = fd.DESK_ACTIONS["billed"]["steps"]
     by = {w["column"]: w for w in step}
     assert by[fd.B2["invoice"]]["skip_empty"] is True and by[fd.B2["invoice"]]["required"] is False
+    # Nadav 02.12: today also when the demand day is still to come - a charge billed today was demanded today
     assert by[fd.B2["due"]] == {"column": fd.B2["due"], "title": "מועד דרישת תשלום", "kind": "date", "today": True,
-                                "if_empty": True}
+                                "if_empty": True, "or_after_today": True}
     # what it says to the person, without the task's number (MON-92, QA 24.11: kept in the comment)
-    assert fd.DESK_ACTIONS["billed"]["after"] == "מועד דרישת תשלום נכתב רק כשהוא ריק במאנדיי, והוא היום."
+    assert fd.DESK_ACTIONS["billed"]["after"] == "מועד דרישת תשלום נכתב רק כשהוא ריק במאנדיי או אחרי היום, והוא היום."
 
 
 @pytest.mark.parametrize("row, offers", [
@@ -845,12 +846,14 @@ def test_each_payment_offers_the_actions_of_its_state(row, offers):
 @pytest.mark.parametrize("row, offers", [
     (b2(1, billing="0", payment="2", due="2026-11-20"), ["billed"]),     # לחיוב החודש
     (b2(2, billing="1", payment="2", due=""), ["billed"]),
-    (b2(3, billing="1", payment="2", due="2026-12-20"), []),             # planned for a later month: not billed early
+    # Nadav 02.12 ("צריך שיהיה לה יכולת להעביר לחויב"): from every state a charge is billed from, with an amount typed
+    (b2(3, billing="1", payment="2", due="2026-12-20"), ["billed"]),     # planned for a later month: its demand day today
+    (b2(11, billing="7", payment="2"), ["billed"]), (b2(12, billing="9", payment=""), ["billed"]),
     (b2(4, billing="6", payment="2", due="2026-09-01"), ["b2b_paid", "b2b_partial"]),   # בפיגור
     (b2(5, billing="6", payment="0", paid="100"), ["b2b_paid", "b2b_partial"]),         # שולם חלקית
     (b2(6, billing="6", payment="", due="2026-11-05"), ["b2b_paid", "b2b_partial"]),    # billed, payment empty
     (b2(7, billing="6", payment="1"), []), (b2(8, billing="2"), []), (b2(9, billing="7", amount=""), []),
-    (b2(10, billing="0", payment="1"), []),                              # "שולם" before "חויב": an exception, not to bill
+    (b2(10, billing="0", payment="1"), ["billed"]),     # "שולם" before "חויב": billing it records what happened
 ])
 def test_each_company_charge_offers_the_actions_of_its_state(row, offers):
     v = view([sc(1)], [row])
@@ -1076,3 +1079,11 @@ def test_every_exception_says_why_in_a_chip_of_its_tabs_legend():
     """A flag that puts a row in "חריג, לבדיקה" has a chip, so the page's "מה לבדוק" and the Excel files say why."""
     for tab, exceptions in (("b2c", fd.B2C_EXCEPTIONS), ("b2b", fd.B2B_EXCEPTIONS)):
         assert exceptions <= {k for k, _t, _x in fd.LEGEND_FLAGS[tab]} and exceptions <= set(fd.FLAG_ORDER), tab
+
+
+def test_a_charge_that_would_be_billed_but_has_no_amount_says_why_and_no_other_does():
+    """Nadav 02.12: "סימון חויב" is not offered on a charge with no "סכום לחיוב (ללא מע"מ)" - it would be "חריג" the moment
+    it is billed - and the row says why (`bill_blocked`), so its details can say it."""
+    v = view([sc(1)], [b2(1, billing="7", amount=""), b2(2, billing="0", amount="1000"), b2(3, billing="6", amount="")])
+    assert [(b2row(v, i)["actions"], b2row(v, i)["bill_blocked"]) for i in (1, 2, 3)] == [
+        ([], "no_amount"), (["billed"], ""), ([], "")]

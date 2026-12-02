@@ -38,17 +38,21 @@ UNCLEAR_DOC = doc(50501, doc_type=1, card="20099", name="כרטיס לא ברו�
 PAID_INVOICE = doc(50502, doc_type=1, card="30001", name="חברה בדויה", total="11800", day="2026-11-02")
 PAID_RECEIPT = dict(doc(80700, doc_type=31, card="30001", name="חברה בדויה", total="11800", day="2026-11-05"),
                     refs_in_text=["50502"])
-ALL_DOCS = DOCS + [UNCLEAR_DOC, PAID_INVOICE, PAID_RECEIPT]
+# FR-D2 (02.12): the one uncited tax invoice of the Account's card at a billed charge's amount, in its window (50503: next
+# to 50502, so the series holds no hole)
+B2B_PROPOSED = doc(50503, doc_type=1, card="30001", name="חברה בדויה", total="5900", day="2026-11-03")
+ALL_DOCS = DOCS + [UNCLEAR_DOC, PAID_INVOICE, PAID_RECEIPT, B2B_PROPOSED]
 # one alert of each kind in ROWS and ALL_DOCS: (kind, its subject)
 ONE_OF_EACH = {"books_receipt_unpaid": "7", "books_ref_invalid": "8", "books_amount_differs": "9", "books_ref_fill": "1",
                "books_date_fill": "3", "books_doc_students": "62606", "books_doc_companies": "62614",
-               "books_doc_unclear": "50501", "books_b2b_paid": "70"}
+               "books_doc_unclear": "50501", "books_b2b_paid": "70", "books_b2b_ref_fill": "71"}
 
 
 # the B2B Charge row the paid invoice is cited by: "חויב", "לא שולם" (tests/desk_fixtures.b2)
 from tests.desk_fixtures import b2 as b2_row  # noqa: E402
 
-B2B = B2B + [b2_row(70, billing="6", payment="2", amount="10000", invoice="50502")]
+B2B = B2B + [b2_row(70, billing="6", payment="2", amount="10000", invoice="50502"),
+             b2_row(71, billing="6", payment="2", amount="5000", invoice="", due="2026-11-01")]
 
 
 # the charges' Account as the desk's reading holds it, with its "מפתח חשבשבת": FR-D3's mark reads the cards there
@@ -65,7 +69,7 @@ def computed(rows=ROWS, docs=ALL_DOCS, b2b=B2B, keys=KEYS) -> tuple:
 def alerts(part: dict) -> dict:
     """{(kind, subject): evidence} of every alert in a part compute gave."""
     out = {(m["kind"], i): m["evidence"] for i, ms in part["marks"].items() for m in ms}
-    out.update({(f["mark"]["kind"], i): f["mark"]["evidence"] for i, f in part["fills"].items()})
+    out.update({(f["mark"]["kind"], i): f["mark"]["evidence"] for k in ("fills", "b2b_fills") for i, f in part[k].items()})
     out.update({(e["kind"], e["subject"]): e["evidence"] for p in dz.DOC_KINDS for e in part[p] if e.get("evidence")})
     return out
 
@@ -314,6 +318,8 @@ MOVES = {
     "books_doc_unclear": ("docs", 50501, {"total_incl": Decimal("5901")}),
     # the receipt that paid it moved a day: the mark stays, its evidence moved
     "books_b2b_paid": ("docs", 80700, {"value_date": TODAY.replace(day=6)}),
+    # FR-D2 (02.12): the one invoice of its amount is another number now - still proposed, its evidence moved
+    "books_b2b_ref_fill": ("docs", 50503, {"doc_number": "50504"}),
 }
 
 
@@ -336,7 +342,7 @@ def shown_in(v: dict, kind: str, subject: str) -> list:
     """Where the merged view still shows the alert: on its row (its `books`), or in its list."""
     if kind in dz.DOC_KINDS.values():
         return [e for e in tab_of(v, kind)["documents"] if e["subject"] == subject]
-    row = next(r for r in v["b2b" if kind in dz.B2B_MARK_KINDS else "b2c"]["rows"] if r["id"] == subject)
+    row = next(r for r in v["b2b" if dz.TAB[kind] == "b2b" else "b2c"]["rows"] if r["id"] == subject)
     return [b for b in row.get("books") or [] if b["kind"] == kind]
 
 
@@ -386,7 +392,8 @@ def test_a_number_two_documents_of_one_list_carry_names_neither_and_neither_is_h
 
 def test_a_word_is_said_for_each_press_and_a_proposal_is_not_to_be_proposed():
     assert {dz.WORD[k] for k in dz.FILL_KINDS} == {"לא להציע"}
-    assert {dz.WORD[k] for k in dz.KINDS if k not in dz.FILL_KINDS} == {"לא פער"}
+    assert {dz.WORD[k] for k in dz.ALL_FILL_KINDS} == {"לא להציע"}
+    assert {dz.WORD[k] for k in dz.KINDS if k not in dz.ALL_FILL_KINDS} == {"לא פער"}
 
 
 def test_a_hidden_mark_leaves_tasks_and_its_count_and_its_row_keeps_its_state():

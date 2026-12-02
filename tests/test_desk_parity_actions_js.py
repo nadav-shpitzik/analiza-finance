@@ -622,3 +622,52 @@ def test_an_arabic_letter_mark_is_refused_like_the_other_bidi_marks():
     out = run([{"write": [SC_BOARD, "1", {fd.SC["credit_ref"]: "ZK؜-7"}]}], body_of([sc(1)]))
     assert out["steps"][0]["refused"] == "write_refused"
     # D2: the ledger's form refused the mark too; the form is not ported (ADR-0188), so neither is that case
+
+
+# ---- Nadav 02.12: "סימון חויב" from every state a charge is billed from, today's demand day, the books' number ---------------
+def with_b2_row(first: dict, item_id: str, **fields) -> dict:
+    """The answer, one of its charges with more fields (as app/desk/books.py merge lays them)."""
+    body = json.loads(json.dumps(first))
+    for r in body["body"]["view"]["b2b"]["rows"]:
+        if r["id"] == item_id:
+            r.update(fields)
+    return body
+
+
+def test_billed_writes_today_over_a_demand_day_still_to_come():
+    row = b2(1, billing="1", payment="2", due="2026-12-20")
+    item = {"board": B2_BOARD, "name": "חיוב", "cells": {fd.B2["billing"]: status_cell(fd.BILLING, "1"),
+                                                          fd.B2["due"]: {"text": "2026-12-20"}}}
+    out = run([{"act": ["b2:1", "billed"], "typed": {fd.B2["invoice"]: ""}}, {"confirm": True}],
+              body_of([sc(9)], [row]), {"1": item}, board=B2_BOARD)
+    assert out["steps"][0]["plan"] == [["מצב חיוב", False, False, "חויב"], ["מועד דרישת תשלום", False, False, "2026-11-11"]]
+    assert mutations(out) == [(B2_BOARD, "1", {fd.B2["billing"]: {"index": 6}, fd.B2["due"]: {"date": "2026-11-11"}})]
+    # a demand day already past is kept, as before
+    item["cells"][fd.B2["due"]] = {"text": "2026-11-02"}
+    out = run([{"act": ["b2:1", "billed"], "typed": {fd.B2["invoice"]: ""}}, {"confirm": True}],
+              body_of([sc(9)], [b2(1, billing="1", payment="2", due="2026-11-02")]), {"1": item}, board=B2_BOARD)
+    assert mutations(out) == [(B2_BOARD, "1", {fd.B2["billing"]: {"index": 6}})]
+
+
+def test_billed_holds_the_number_the_books_hold_for_it_and_writes_it_unless_changed():
+    row = b2(1, billing="7", payment="2", due="2026-11-05", invoice="")
+    item = {"board": B2_BOARD, "name": "חיוב", "cells": {fd.B2["billing"]: status_cell(fd.BILLING, "7"),
+                                                          fd.B2["due"]: {"text": "2026-11-05"}}}
+    first = with_b2_row(body_of([sc(9)], [row]), "1", bill_offer={"number": "50934", "said": "בחשבשבת יש ..."})
+    out = run([{"act": ["b2:1", "billed"]}, {"confirm": True}], first, {"1": item}, board=B2_BOARD)
+    assert mutations(out) == [(B2_BOARD, "1", {fd.B2["billing"]: {"index": 6}, fd.B2["invoice"]: "50934"})]
+    # typed over, it is hers
+    out = run([{"act": ["b2:1", "billed"], "typed": {fd.B2["invoice"]: "50935"}}, {"confirm": True}], first, {"1": item},
+              board=B2_BOARD)
+    assert mutations(out)[0][2][fd.B2["invoice"]] == "50935"
+
+
+def test_the_details_say_the_books_number_under_billed_and_why_billed_is_not_offered_without_an_amount():
+    from tests.test_desk_page import drive
+    first = with_b2_row(body_of([sc(9)], [b2(1, billing="0", payment="2", invoice=""), b2(2, billing="7", amount="")]),
+                        "1", bill_offer={"number": "50934", "said": "בחשבשבת יש חשבונית מס 50934."})
+    got = drive(first["body"], [{"show": {"tab": "b2b", "query": "", "b2": {"state": "", "view": "list", "customer": "",
+                                                                            "open": {"1": True, "2": True}}}}])
+    page = got["steps"][0]["html"]
+    assert 'value="50934"' in page and "בחשבשבת יש חשבונית מס 50934." in page
+    assert "סימון &quot;חויב&quot; לא מוצע: סכום לחיוב (ללא מע&quot;מ) ריק במאנדיי." in page

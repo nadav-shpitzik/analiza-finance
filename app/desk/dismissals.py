@@ -81,22 +81,26 @@ B2B_MARK_KINDS = ("books_b2b_paid",)
 # a document's kind by the list it is in (app/desk/books.py `compute`: the students', the companies', the unclear)
 DOC_KINDS = {"students": "books_doc_students", "companies": "books_doc_companies", "unclear": "books_doc_unclear"}
 FILL_KINDS = ("books_ref_fill", "books_date_fill")
-KINDS = MARK_KINDS + B2B_MARK_KINDS + tuple(DOC_KINDS.values()) + FILL_KINDS
+# FR-D2 (Nadav 02.12, app/desk/b2b_books.py): a company charge's number the books propose - "לא להציע" as D4's, its subject
+# the charge's item id, on B2B Charge
+B2B_FILL_KINDS = ("books_b2b_ref_fill",)
+ALL_FILL_KINDS = FILL_KINDS + B2B_FILL_KINDS
+KINDS = MARK_KINDS + B2B_MARK_KINDS + tuple(DOC_KINDS.values()) + ALL_FILL_KINDS
 # whose each kind is: the boards a reader must be a member of (spec §6.4.1; app/desk/gate.py Visitor's tabs)
-BOARDS = {**{k: ("b2c",) for k in MARK_KINDS + FILL_KINDS}, **{k: ("b2b",) for k in B2B_MARK_KINDS},
+BOARDS = {**{k: ("b2c",) for k in MARK_KINDS + FILL_KINDS}, **{k: ("b2b",) for k in B2B_MARK_KINDS + B2B_FILL_KINDS},
           "books_doc_students": ("b2c",), "books_doc_companies": ("b2b",), "books_doc_unclear": ("b2c", "b2b")}
 # which part of the answer a kind's hidden ones are listed in: the students' tab, the companies', or the unclear list
-TAB = {**{k: "b2c" for k in MARK_KINDS + FILL_KINDS}, **{k: "b2b" for k in B2B_MARK_KINDS},
+TAB = {**{k: "b2c" for k in MARK_KINDS + FILL_KINDS}, **{k: "b2b" for k in B2B_MARK_KINDS + B2B_FILL_KINDS},
        "books_doc_students": "b2c", "books_doc_companies": "b2b",
        "books_doc_unclear": "unclear"}
 # the press's word, the legend's (app/desk/view.py; frontend/finance.js NAG_WORD holds the same, by a test)
-WORD = {k: NAG_FILL_WORD if k in FILL_KINDS else NAG_WORD for k in KINDS}
+WORD = {k: NAG_FILL_WORD if k in ALL_FILL_KINDS else NAG_WORD for k in KINDS}
 # Each kind's fields, in the order the functions below build them (a test holds the two together)
 EVIDENCE = {**{k: ("kind", "row", "cited", "amount", "status", "documents", "not_yet", "group") for k in MARK_KINDS},
             **{k: ("kind", "row", "cited", "billing", "payment", "invoices") for k in B2B_MARK_KINDS},
             **{k: ("kind", "number", "type", "status", "total", "total_excl", "date", "card", "side")
                for k in DOC_KINDS.values()},
-            **{k: ("kind", "row", "number", "date") for k in FILL_KINDS}}
+            **{k: ("kind", "row", "number", "date") for k in ALL_FILL_KINDS}}
 # a subject: an item id or a document's number, digits only (migrations/008 checks the same)
 SUBJECT_MAX = 20
 
@@ -239,6 +243,22 @@ def hide(part: dict, live: Iterable[dict]) -> dict:
             fill = dict(fill, mark=dict(m, returned=_by(d)))
         fills[item_id] = fill
     out["fills"] = fills
+    # FR-D2's proposals on the companies' charges (Nadav 02.12): hidden under the companies' tab, as D4's under the students'
+    b2_fills: dict = {}
+    for item_id, fill in (part.get("b2b_fills") or {}).items():
+        if not fill.get("mark"):   # an offer on a charge not billed yet: a value in its box, never an alert
+            b2_fills[item_id] = fill
+            continue
+        m = fill["mark"]
+        how, d = judge(m["kind"], str(item_id), m.get("evidence"))
+        if how == "hidden":
+            hidden["b2b"].append(_row_item(m["kind"], item_id, m, d))
+            continue
+        if how == "returned":
+            fill = dict(fill, mark=dict(m, returned=_by(d)))
+        b2_fills[item_id] = fill
+    if "b2b_fills" in part:
+        out["b2b_fills"] = b2_fills
     # a payment's receipt "found" by its proposal (app/desk/books.py `receipt_in_books`) goes with the proposal: "לא להציע"
     # says the document is not this row's, so none is identified for it (the second review of 26.11)
     if withdrawn and part.get("receipts"):

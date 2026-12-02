@@ -494,6 +494,18 @@ class BooksStore:
         return summarize_series(rows)
 
 
+# app/desk/b2b_books.py CODE, the same pattern: "A" and three digits, no letter or digit before it, no digit after it
+CODE_PATTERN = "(?:^|[^A-Za-z0-9])(A[0-9]{3})(?![0-9])"
+CODES_SQL = (
+    "SELECT stock_id, array_agg(DISTINCT code) FROM ("
+    " SELECT d.stock_id, (regexp_matches(coalesce(d.remarks, '') || ' ' || coalesce(d.details, '') || ' ' ||"
+    " coalesce(d.reference, ''), %(p)s, 'g'))[1] AS code FROM books_documents d WHERE d.company = %%s AND d.gone_at IS NULL"
+    " UNION ALL"
+    " SELECT l.stock_id, (regexp_matches(coalesce(l.item_name, '') || ' ' || coalesce(l.details, ''), %(p)s, 'g'))[1]"
+    " FROM books_lines l WHERE l.company = %%s"
+    ") found GROUP BY stock_id" % {"p": "'" + CODE_PATTERN + "'"})
+
+
 def _snapshot(conn, company: str, wide: bool) -> dict:
     """matching_snapshot's one repeatable-read transaction on `conn`. `wide` (the desk, D3; FR-C2) adds each document's
     card, total before VAT and the numbers its text names (`refs_in_text`, since 30.11), and the last finished run's id
@@ -514,6 +526,10 @@ def _snapshot(conn, company: str, wide: bool) -> dict:
             "AND finished_at IS NOT NULL ORDER BY run_id DESC LIMIT 1", (company,)).fetchone()
         ever = conn.execute(
             "SELECT EXISTS (SELECT 1 FROM books_sync_runs WHERE company = %s AND complete)", (company,)).fetchone()[0]
+        # Nadav 02.12 (app/desk/b2b_books.py FR-D2 (5)): each document's cohort codes, "A" and three digits, as its remarks,
+        # details, reference and lines name them - found here, so no text of the books (a line may name a student) leaves
+        # the database for it
+        codes = dict(conn.execute(CODES_SQL, (company, company)).fetchall()) if wide else {}
     documents = []
     for r in rows:
         doc = {"stock_id": r[0], "doc_type": r[1], "doc_number": r[2], "status": r[3], "value_date": r[4],
@@ -521,7 +537,8 @@ def _snapshot(conn, company: str, wide: bool) -> dict:
         if wide:
             # refs_in_text: the document numbers its remarks, details and reference name (spec §3.4), read before the
             # cleaning - how a receipt names the invoice it pays (FR-L10; the desk's FR-D3 mark, app/desk/b2b_paid.py)
-            doc.update(total_excl=r[7], account_key=r[8], account_name=r[9], refs_in_text=list(r[10] or []))
+            doc.update(total_excl=r[7], account_key=r[8], account_name=r[9], refs_in_text=list(r[10] or []),
+                       codes=sorted(codes.get(r[0]) or []))
         documents.append(doc)
     out = {"documents": documents, "retry_waiting": waiting, "last_run_complete": bool(last and last[0]),
            "last_run_ok": bool(last and last[1]), "last_run_reasons": list(last[2] or []) if last else [],
