@@ -50,18 +50,19 @@ def rows_of(raw, accounts=ACCOUNTS):
     return rows
 
 
-def run(raw, docs, accounts=ACCOUNTS, sc_cited=(), not_yet=()):
+def run(raw, docs, accounts=ACCOUNTS, sc_cited=(), not_yet=(), keys=None, elsewhere=()):
     """(the evidence, the proposals, the months) as app/desk/books.py compute makes them."""
     rows = rows_of(raw, accounts)
     books = Books(docs)
-    ev = bb.evidence(rows, books, accounts, card_sides(docs, account_keys_of(accounts)), sc_cited)
-    sides = card_sides(docs, bb.keys_with(account_keys_of(accounts), ev))
+    ev = bb.evidence(rows, books, accounts, dict(account_keys_of(accounts), **(keys or {})), sc_cited)
+    sides = card_sides(docs, bb.keys_with(dict(account_keys_of(accounts), **(keys or {})), ev))
     cited = set(sc_cited)
     for r in rows:
         cited |= set(bb.refs_of(r)[0])
-    fills = bb.proposals(rows, docs, books, ev, cited)
+    fills = bb.proposals(rows, docs, books, ev, cited, elsewhere)
+    fills.pop(None)
     months = bb.months(rows, docs, books, ev, lambda d: inv.where_of(d, sides), fills, cited, TODAY,
-                       lambda n: n in set(not_yet), bb.keys_with(account_keys_of(accounts), ev))
+                       lambda n: n in set(not_yet), bb.keys_with(dict(account_keys_of(accounts), **(keys or {})), ev))
     return ev, fills, months
 
 
@@ -147,12 +148,12 @@ def test_one_candidate_held_by_one_charge_only():
 
 
 def test_the_cohort_code_links_and_never_contradicts():
-    raw = [charge(1, name="קורסי חברה - A584"), charge(2, name="קורסי חברה - A585")]
-    docs = [inv1(50929, codes=["A584"]), inv1(50930, codes=["A585"])]
-    assert proposed(run(raw, docs)[1]) == {"1": "50929", "2": "50930"}
+    raw = [charge(1, name="קורסי חברה - A784"), charge(2, name="קורסי חברה - A785")]
+    docs = [inv1(51929, codes=["A784"]), inv1(51930, codes=["A785"])]
+    assert proposed(run(raw, docs)[1]) == {"1": "51929", "2": "51930"}
     # a code of another cohort never goes to it, and a charge's own code wins over an uncoded twin
-    assert proposed(run([charge(1, name="A584")], [inv1(50930, codes=["A585"])])[1]) == {}
-    assert proposed(run([charge(1, name="A584")], [inv1(50929, codes=["A584"]), inv1(50931)])[1]) == {"1": "50929"}
+    assert proposed(run([charge(1, name="A784")], [inv1(51930, codes=["A785"])])[1]) == {}
+    assert proposed(run([charge(1, name="A784")], [inv1(51929, codes=["A784"]), inv1(51931)])[1]) == {"1": "51929"}
 
 
 def test_no_proposal_for_what_is_not_a_billed_charge_with_an_empty_cell_and_an_amount():
@@ -243,15 +244,16 @@ def test_every_gap_kind_has_its_words_once():
 
 
 def test_codes_are_cohort_codes_only():
-    assert bb.codes_of("A584 בניית אתרים · פתיחת קורס 28.10.26 A583") == {"A584", "A583"}
-    assert bb.codes_of("BA584 A5841 A58") == set()
+    assert bb.codes_of("A784 בניית אתרים · פתיחת קורס 28.10.26 A783") == {"A784", "A783"}
+    assert bb.codes_of("BA784 A7841 A58") == set()
 
 
 def test_a_students_card_is_never_named_in_a_companys_gap():
     raw = [charge(1, invoice="63001", amount="4000")]
     _e, _f, m = run(raw, [doc(63001, total="4720", excl="4000", doc_type=2, card="20001", name="דנה לוי")])
     g = month(m)["gaps"][0]
-    assert g["kind"] == "ref_other_card" and g["document"]["card"] == ""
+    # its number alone: never its kind, day, amount or card (the hostile review of 02.12, 2a)
+    assert g["kind"] == "ref_other_card" and g["document"] == {"number": "63001"}
 
 
 def test_a_card_a_students_row_cites_is_never_a_companys():
@@ -260,7 +262,7 @@ def test_a_card_a_students_row_cites_is_never_a_companys():
 
 
 def test_a_card_its_documents_call_a_students_is_a_companys_only_by_a_tax_invoice():
-    # Defence's 10067: invoice-receipts and no proforma, so a student's by its documents - a company's by its tax invoice
+    # a company's card of invoice-receipts and no proforma: a student's by its documents - a company's by its tax invoice
     docs = [inv1(50700, card="30009"), inv1(63002, excl="500", card="30009", doc_type=2)]
     assert run([charge(1, invoice="50700")], docs)[0]["extra"] == {"A1": {"30009"}}
     docs = [inv1(63001, card="30009", doc_type=2)]
@@ -285,18 +287,18 @@ def test_the_desks_snapshot_carries_each_documents_cohort_codes(pg):
 
     from app.books.store import BooksStore
 
-    seed(pg, [inv1(50914), inv1(50929), inv1(50930), inv1(50931)])
+    seed(pg, [inv1(51914), inv1(51929), inv1(51930), inv1(51931)])
     with psycopg.connect(pg, autocommit=True) as conn:
-        conn.execute("UPDATE books_documents SET remarks = 'פתיחת קורס 28.10.26 A583', details = 'BA584 A5841' "
-                     "WHERE stock_id = 50914")
-        for move, stock, item in ((1, 50929, "A584 בניית אתרים ואפליקציות"), (2, 50929, "A584 שוב, ו-A586"),
-                                  (3, 50930, "קורס מוקלט - שם בדוי"), (4, 50931, "A5850 · XA585")):
+        conn.execute("UPDATE books_documents SET remarks = 'פתיחת קורס 28.10.26 A783', details = 'BA784 A7841' "
+                     "WHERE stock_id = 51914")
+        for move, stock, item in ((1, 51929, "A784 בניית אתרים ואפליקציות"), (2, 51929, "A784 שוב, ו-A786"),
+                                  (3, 51930, "קורס מוקלט - שם בדוי"), (4, 51931, "A7850 · XA785")):
             conn.execute("INSERT INTO books_lines (company, move_id, stock_id, item_name) VALUES (%s, %s, %s, %s)",
                          (ANALIZA, move, stock, item))
     got = {d["doc_number"]: d["codes"] for d in BooksStore(pg).desk_snapshot(ANALIZA)["documents"]}
-    assert got == {"50914": ["A583"], "50929": ["A584", "A586"], "50930": [], "50931": []}
+    assert got == {"51914": ["A783"], "51929": ["A784", "A786"], "51930": [], "51931": []}
     # the same as the module's own reading of a text
-    assert bb.codes_of("פתיחת קורס 28.10.26 A583 BA584 A5841") == {"A583"}
+    assert bb.codes_of("פתיחת קורס 28.10.26 A783 BA784 A7841") == {"A783"}
 
 
 def test_a_charge_not_billed_yet_is_offered_the_invoice_the_books_hold_for_its_billed_mark():
@@ -310,8 +312,109 @@ def test_a_charge_not_billed_yet_is_offered_the_invoice_the_books_hold_for_its_b
     assert offered(both) == {} and proposed(both) == {"2": "50701"}
     two = run([charge(1, billing="0"), charge(2), charge(3)], [inv1(50701)])[1]
     assert offered(two) == {} and proposed(two) == {}       # two billed charges: neither, and not the one not billed
-    _e, fills, m = run([charge(1, billing="0", name="A584")], [inv1(50701, codes=["A584"])])
+    _e, fills, m = run([charge(1, billing="0", name="A784")], [inv1(50701, codes=["A784"])])
     g = next(g for g in month(m)["gaps"] if g["kind"] == "doc_no_row")
     assert g["offered_to"]["id"] == "1"
     assert bb.shown_gaps([g], {})[0].get("offered_to") is None          # its offer not shown: said as before
     assert bb.shown_gaps([g], fills)[0]["offered_to"]["id"] == "1"
+
+
+
+# ---- the hostile review of 02.12: each finding with its test --------------------------------------------------------------
+def test_review_1_another_accounts_key_on_the_whole_board_is_never_taken():
+    """The reading holds only the charges' Accounts; a key of a company with no charge is on the whole board alone."""
+    keys = {"30007": ["חברה ז"]}
+    raw = [charge(1, invoice="50700"), charge(2)]
+    ev, fills, m = run(raw, [inv1(50700, card="30007", name="חברה ז"), inv1(50701, card="30007", name="חברה ז")], keys=keys)
+    assert ev["extra"] == {} and proposed(fills) == {}
+    g = next(g for g in month(m)["gaps"] if g.get("row", {}).get("id") == "1")
+    assert g["kind"] == "ref_other_company" and g["accounts"] == ["חברה ז"]
+
+
+def test_review_2b_a_card_of_invoice_receipts_alone_is_never_taken_by_evidence():
+    docs = [inv1(63001, card="20005", doc_type=2), inv1(63003, excl="1000", card="20005", doc_type=2),
+            inv1(70001, excl="9", card="20005", doc_type=78)]
+    ev, _f, m = run([charge(1, invoice="63001")], docs)
+    assert ev["extra"] == {}
+    assert month(m)["gaps"][0]["kind"] == "ref_other_card" and month(m)["gaps"][0]["document"] == {"number": "63001"}
+
+
+def test_review_2c_a_number_d4_proposes_to_a_student_is_never_proposed_to_a_company_and_said_back():
+    rows, docs = rows_of([charge(1)]), [inv1(50701)]
+    books = Books(docs)
+    ev = bb.evidence(rows, books, ACCOUNTS, account_keys_of(ACCOUNTS))
+    assert bb.proposals(rows, docs, books, ev, set())["1"]["values"] == {"number": "50701"}
+    fills = bb.proposals(rows, docs, books, ev, set(), {"50701"})
+    assert fills.pop(None) == {"50701"} and fills == {}
+
+
+def test_review_3_a_cancelled_charge_is_no_evidence_and_bills_nothing():
+    raw = [charge(1, invoice="50700", billing="2"), charge(2)]
+    ev, fills, _m = run(raw, [inv1(50700, card="30009"), inv1(50701, card="30009")])
+    assert ev["extra"] == {} and proposed(fills) == {}
+    _e, _f, m = run([charge(1, invoice="50700"), charge(2, invoice="50700", billing="2")], [inv1(50700)])
+    assert "amount_differs" not in gaps(m)
+
+
+def test_review_4_a_charge_not_billed_that_cites_a_standing_invoice_is_a_gap():
+    for billing in ("1", "2", "7"):
+        _e, _f, m = run([charge(1, invoice="50700", billing=billing)], [inv1(50700)])
+        g = month(m)["gaps"]
+        assert [x["kind"] for x in g] == ["ref_not_billed"], billing
+        assert g[0]["row"]["billing"] == fd.BILLING[billing]
+    # its invoice cancelled whole: nothing to say
+    _e, _f, m = run([charge(1, invoice="50700", billing="2")], [inv1(50700), credit(70001, "10000", ["50700"])])
+    assert "ref_not_billed" not in gaps(m)
+
+
+def test_review_5_one_card_two_companies_evidence_names_is_neither_companys():
+    raw = [charge(1, invoice="50700"), charge(2, invoice="50710", account="A3"), charge(3)]
+    docs = [inv1(50700, card="30009"), inv1(50710, card="30009"), inv1(50711, card="30009", day="2026-11-10")]
+    ev, fills, _m = run(raw, docs)
+    assert ev["extra"] == {} and proposed(fills) == {}
+
+
+def test_review_6_a_number_not_yet_in_the_copy_hides_no_other_numbers_gap():
+    for cell in ("50606, 50698", "50698, 50606"):
+        _e, _f, m = run([charge(1, invoice=cell)], [inv1(50606, card="30777")], not_yet={"50698"})
+        assert gaps(m) == ["ref_other_card"], cell
+
+
+def test_review_7a_a_charge_is_in_its_proposed_invoices_month_and_never_lost():
+    _e, fills, m = run([charge(1, due="2026-12-05")], [inv1(50701, day="2026-11-20")])
+    assert proposed(fills) == {"1": "50701"}
+    shown = bb.shown_gaps(month(m)["gaps"], fills)
+    assert [g["kind"] for g in shown] == ["billed_no_ref"] and shown[0]["offer"]["number"] == "50701"
+    assert m["later"]["count"] == 0
+
+
+def test_review_7b_a_credit_cancelling_an_invoice_before_the_view_is_a_credit_of_its_month():
+    docs = [inv1(50500, day="2025-11-20"), credit(70001, "10000", ["50500"], day="2025-12-10")]
+    _e, _f, m = run([], docs)
+    assert month(m, "2025-12")["credits"] == {"count": 1, "total": D("10000")}
+    assert month(m, "2025-12")["cancelled"]["count"] == 0
+
+
+def test_review_7c_an_invoice_two_credits_cancel_whole_is_cancelled_by_neither_whatever_the_order():
+    docs = [inv1(50701), inv1(50702, excl="3000"), credit(70001, "13000", ["50701", "50702"]),
+            credit(70002, "10000", ["50701"])]
+    for order in (docs, list(reversed(docs))):
+        books = Books(order)
+        assert bb.cancelled_pairs(order, books) == {}
+        _e, _f, m = run([], order)
+        x = month(m)
+        assert x["standing"]["total"] == D("13000") and x["cancelled"]["count"] == 0 and x["credits"]["total"] == D("23000")
+
+
+def test_review_9_an_unreadable_cell_with_no_number_a_masked_card_and_an_amount_of_zero():
+    _e, _f, m = run([charge(1, invoice="ראה מייל")], [])
+    assert gaps(m) == ["ref_unreadable"]
+    _e, _f, m = run([charge(1, invoice="50700")], [inv1(50700, card="#")])
+    assert gaps(m) == []                   # whose the card is the desk cannot know: no card gap
+    v = rows_of([charge(1, billing="0", amount="0")])[0]
+    assert v["actions"] == [] and v["bill_blocked"] == "no_amount"
+
+
+def test_review_9b_another_accounts_unreadable_cell_naming_the_number_is_no_evidence():
+    raw = [charge(1, invoice="50700"), charge(2, invoice="50700 (נובמבר)", account="A3")]
+    assert run(raw, [inv1(50700, card="30009")])[0]["extra"] == {}

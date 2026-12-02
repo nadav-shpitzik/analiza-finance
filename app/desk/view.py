@@ -339,6 +339,7 @@ _GAPS_SAID = (
     ("ref_other_card", "row", "החשבונית באסמכתת חשבונית בכרטיס שאינו של החברה"),
     ("amount_with_vat", "row", "סכום לחיוב (ללא מע\"מ) הוקלד כולל מע\"מ: הוא סכום החשבוניות כולל מע\"מ"),
     ("amount_differs", "row", "סכום לחיוב (ללא מע\"מ) שונה מסכום החשבוניות ללא מע\"מ"),
+    ("ref_not_billed", "row", "יש אסמכתת חשבונית בחיוב, אבל מצב החיוב אינו \"חויב\""),
     ("doc_no_row", "doc", "חשבונית בחשבשבת שאף חיוב במאנדיי לא מפנה אליה"),
     ("credit_names_nothing", "doc", "חשבונית זיכוי שלא מציינת איזו חשבונית ביטלה"),
     ("outlier", "doc", "סכום חריג: לבדוק בחשבשבת"),
@@ -932,7 +933,7 @@ def b2b_actions(row: dict) -> list[str]:
     """The actions a company charge offers: "חויב" from every state a charge is billed from, with an amount typed (BILLABLE,
     Nadav 02.12 - until then "לחיוב החודש" alone; a charge planned for a later month is billed with today's demand day), and
     "שולם" or "שולם חלקית" on a billed charge not paid in full."""
-    if row["billing_idx"] in BILLABLE and row.get("amount_known"):
+    if row["billing_idx"] in BILLABLE and row.get("amount_known") and row["amount"] > 0:
         return ["billed"]
     if row["billing_idx"] == B_BILLED and row["payment_idx"] != BP_PAID:
         return ["b2b_paid", "b2b_partial"]
@@ -1481,7 +1482,7 @@ def _b2b_row(r: dict, terms: str, today: date, labels: Counter) -> dict:
         "invoice": (r.get(B2["invoice"]) or "").strip(), "flags": flags, "unnamed": unnamed_labels(r, B2B_UNNAMED),
         "paid_so_far": paid_so_far, "balance": balance, "amount_known": amt_typed is not None,
         # why "סימון חויב" is not offered on a charge it would be (Nadav 02.12): no amount typed - the details say it
-        "bill_blocked": "no_amount" if b_idx in BILLABLE and amt_typed is None else "",
+        "bill_blocked": "no_amount" if b_idx in BILLABLE and (amt_typed is None or amt_typed <= 0) else "",
         # money still to collect on an invoiced charge (before VAT): every unpaid invoiced charge - with a due date
         # or without - whose payment label the desk knows; a partly paid one is never "open" money
         "open_money": amt if bucket == "unpaid" and known else ZERO,

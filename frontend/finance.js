@@ -1874,7 +1874,9 @@
       if (NAG === nag) { NAG = null; }
       took(body); VIEW = body.view || VIEW; index(VIEW);
       landed();
-      flash("הוסתר כ\"" + nagWord(nag.kind) + "\". אפשר להחזיר מ\"" + NAG_LIST_WORD + "\", מתחת לרשימה.");
+      /* from the companies' months view, which lists nothing hidden: where it can be brought back (the review of 02.12, 5) */
+      flash("הוסתר כ\"" + nagWord(nag.kind) + "\". אפשר להחזיר מ\"" + NAG_LIST_WORD + "\", " +
+        (state.tab === "b2b" && state.b2.view === "invoices" ? "ב\"לטיפול\", מתחת לרשימת המסמכים." : "מתחת לרשימה."));
       followUp(body);
     }, function (e) {
       var word = (e && e.error) || "";
@@ -2264,23 +2266,35 @@
         esc(p && p.error ? INV_FAILED : INV_NONE) + "</p>" + asof + "</div><div class=\"fin-actions\">" + views + "</div></div>";
     }
     var unclear = invUnclear(), q = searchQ();
-    var found = q ? invFoundCount(p, q) : 0;
+    var found = q ? invFoundCount(p, q) : 0, charges = q ? sidesChargesFound(p, q) : 0;
     var head = "<div class=\"fin-listhead\"><div><h2>" + esc(INV_WORD) + "</h2><div class=\"fin-subtle\">" +
-      (q ? (found ? plural(found, "חשבונית אחת מתאימה", "חשבוניות מתאימות") : "אין חשבונית שמתאימה") +
-        " לחיפוש. הסכומים בטבלה הם של החודשים כולם" : "12 חודשים, מהחדש לישן") + "</div>" +
+      (q ? foundSaid(found, charges) + " לחיפוש. הסכומים בטבלה הם של החודשים כולם" : "12 חודשים, מהחדש לישן") + "</div>" +
       "<p class=\"fin-about\">" + esc(p.about) + "</p>" + asof + "</div><div class=\"fin-actions\">" + views + "</div></div>";
     if (tab === "b2b" && hasSides(p)) {
       return head + b2BatchBox() + sidesTable(p, unclear) + sidesApartHtml(p) + invApartHtml(tab, p, unclear);
     }
-    return head + (tab === "b2b" && p.sides_error ? "<p class=\"fin-badtext\">" + esc(SIDES_FAILED) + "</p>" : "") +
+    /* the review of 02.12 (8): a batch's box is drawn here whichever table is shown - a newer reading may come without
+       the months in two sides while its confirmation is open */
+    return head + (tab === "b2b" ? b2BatchBox() : "") +
+      (tab === "b2b" && p.sides_error ? "<p class=\"fin-badtext\">" + esc(SIDES_FAILED) + "</p>" : "") +
+      (tab === "b2b" && p.sides_pending ? "<p class=\"fin-subtle\">" + esc(SIDES_PENDING) + "</p>" : "") +
       invTable(tab, p, unclear) + invApartHtml(tab, p, unclear);
   }
   function invFoundCount(p, q) {
-    return p.months.reduce(function (a, m) {
-      return a + m.documents.filter(function (e) { return invMatch(e, q); }).length +
-        /* a charge's gap: a document's is the document itself, already counted in the month's list */
-        ((m.sides || {}).gaps || []).filter(function (g) { return !!g.row && gapMatch(g, q); }).length;
-    }, 0);
+    return p.months.reduce(function (a, m) { return a + m.documents.filter(function (e) { return invMatch(e, q); }).length; }, 0);
+  }
+  /* the review of 02.12 (4): the charges a search finds in the months' gaps (and in no month), counted as charges - an
+     invoice is counted once, in its month's list */
+  function sidesChargesFound(p, q) {
+    if (!hasSides(p)) { return 0; }
+    var gaps = [].concat.apply(((p.no_month || {}).gaps || []).slice(), p.months.map(function (m) { return (m.sides || {}).gaps || []; }));
+    return gaps.filter(function (g) { return !!g.row && gapMatch(g, q); }).length;
+  }
+  function foundSaid(docs, charges) {
+    if (!docs && !charges) { return "אין חשבונית שמתאימה"; }
+    if (!charges) { return plural(docs, "חשבונית אחת מתאימה", "חשבוניות מתאימות"); }
+    if (!docs) { return plural(charges, "חיוב אחד מתאים", "חיובים מתאימים"); }
+    return plural(docs, "חשבונית אחת", "חשבוניות") + " ו" + plural(charges, "חיוב אחד", "חיובים") + " מתאימים";
   }
   /* ---------- the companies' months in two sides (Nadav 02.12: "'חשבוניות לפי חודש' נבנית רק מחשבשבת - זה לא נשמע משהו
      נכון"; app/desk/b2b_books.py `months`, laid on each month as `sides` by app/desk/books.py invoices_out) ----------
@@ -2293,6 +2307,8 @@
   var SIDE_COLS = [["month", "חודש"], ["billed", "חויבו במאנדיי"], ["standing", "הופקו בחשבשבת"], ["credits", "זיכויים"],
     ["gaps", "פערים"]];
   var SIDES_FAILED = "לא הצלחנו להשוות עכשיו לחיובים במאנדיי. מוצגות החשבוניות מחשבשבת בלבד.";
+  /* the review of 02.12 (8): monday's side is laid only from a computation of the reading on the screen */
+  var SIDES_PENDING = "ההשוואה לחיובים במאנדיי תוצג כשהחישוב יתעדכן לקריאה הזו. בינתיים מוצגות החשבוניות מחשבשבת בלבד.";
   function hasSides(p) { return !!(p && !p.error && !p.sides_error && p.months && p.months.length && p.months[0].sides); }
   function sideMoney(x) {
     return x && x.count ? cash(x.total) + " <small class=\"fin-subtle\">(" + NF.format(x.count) + ")</small>" : NOT_SET;
@@ -2313,6 +2329,8 @@
      none), its day and its total before VAT */
   function gapDoc(x) {
     if (!x) { return ""; }
+    /* a document the desk does not count as a company's comes as its number alone (the review of 02.12, 2a) */
+    if (!x.type_name) { return "מספר " + ltr(x.number); }
     return [esc(x.type_name || "") + " " + ltr(x.number), x.card ? esc(x.card) : "", x.date ? esc(d(x.date)) : "",
       x.amount != null ? cash(x.amount) + " ללא מע\"מ" : ""].filter(Boolean).join(" · ");
   }
@@ -2324,6 +2342,7 @@
   function gapMore(g) {
     var out = [];
     if (g.cell) { out.push("באסמכתת חשבונית: " + esc(g.cell)); }
+    if (g.kind === "ref_not_billed" && g.row && g.row.billing) { out.push("מצב חיוב: " + esc(g.row.billing)); }
     if (g.number && !g.document) { out.push("המספר " + ltr(g.number)); }
     if (g.document && g.row) { out.push(gapDoc(g.document)); }
     if (g.accounts && g.accounts.length) { out.push("החברה בכרטיס: " + g.accounts.map(esc).join(", ")); }
@@ -2344,10 +2363,15 @@
     var r = g.row ? rowByKey("b2:" + g.row.id) : null, m = r ? booksMark(r, "books_b2b_ref_fill") : null;
     if (!g.offer || !r || (!m && !r.written)) { return ""; }
     var a = rowFill(r);
+    var wrote = r.written && wroteField(r, "invoice");   /* the review of 02.12 (7): a write of another column is not this */
     return "<div class=\"fin-fill\" data-books-at=\"" + esc(rowKey(r)) + "\">" + esc("הצעה: ") + gapDoc(g.offer) +
-      (r.written ? writtenMark(r) : a && fillable(r) ? " <button type=\"button\" class=\"fin-btn fin-fill-btn\" data-books-fill=\"" +
+      (wrote ? writtenMark(r) : a && fillable(r) ? " <button type=\"button\" class=\"fin-btn fin-fill-btn\" data-books-fill=\"" +
         esc(rowKey(r)) + "\" data-books-from=\"list\"" + (busy() ? " disabled" : "") + ">" + esc(a.button) + "</button>" : "") +
       (m ? " " + nagButton(m.kind, r.id, m.evidence, "list") + nagBack(m) : "") + "</div>";
+  }
+  function wroteField(r, f) {
+    var w = WRITTEN[rowKey(r)];
+    return !!(w && w.fields && Object.prototype.hasOwnProperty.call(w.fields, f));
   }
   function gapMatch(g, q) {
     return !!q && [(g.row || {}).name, (g.row || {}).account, (g.document || {}).number, (g.document || {}).card, g.number,
@@ -2409,10 +2433,11 @@
   }
   /* under the table: the charges billed with no month at all, and those dated after the desk's month - never lost */
   function sidesApartHtml(p) {
-    var out = [], nm = p.no_month || { billed: {}, gaps: [] }, q = searchQ();
-    if (nm.billed && nm.billed.count) {
-      out.push("<p>" + esc(plural(nm.billed.count, "חיוב אחד", "חיובים") + " במצב \"חויב\" בלי חודש בכלל (אין חשבונית, מועד דרישת " +
-        "תשלום או B2B2C Month), " + amountText(nm.billed.total) + ", לא באף חודש בטבלה:") + "</p>" +
+    var out = [], nm = p.no_month || { billed: {}, gaps: [] }, q = searchQ(), n = (nm.gaps || []).length;
+    /* the review of 02.12 (6): every gap with no month is said, a charge with no amount too (it is in no sum) */
+    if (n || (nm.billed && nm.billed.count)) {
+      out.push("<p>" + esc(plural(Math.max(n, (nm.billed || {}).count || 0), "חיוב אחד", "חיובים") + " במצב \"חויב\" בלי חודש בכלל (אין חשבונית, מועד דרישת " +
+        "תשלום או B2B2C Month)" + (nm.billed && nm.billed.count ? ", " + amountText(nm.billed.total) : "") + ", לא באף חודש בטבלה:") + "</p>" +
         (nm.gaps.length ? "<table class=\"fin-t fin-cohorts-t fin-inv-t fin-sides-t\"><tbody>" +
           nm.gaps.map(function (g) { return gapHtml(g, q, 2); }).join("") + "</tbody></table>" : ""));
     }
@@ -2516,7 +2541,7 @@
         !q && f.customer && f.state !== "" ? "<button class=\"fin-linkbtn\" type=\"button\" data-b2state=\"\">כל החיובים של החברה</button>" : "");
     OUTSIDE = null;
     var bpart = VIEW.b2b && VIEW.b2b.books, b2Hidden = f.state === "tasks" && !f.customer && !q && bpart && VIEW.books &&
-      VIEW.books.state !== "off" ? nagListHtml("b2b_marks", bpart, function (x) { return !!NAG_MARKS[x.kind] || !!NAG_FILLS[x.kind]; }) : "";
+      VIEW.books.state !== "off" ? nagListHtml("b2b_marks", bpart, function (x) { return !!NAG_MARKS[x.kind]; }) : "";
     return company + figures + b2Tiles(b) + panel(head + b2BatchBox() + list + b2Hidden) +
       (f.state === "tasks" && !f.customer && !q ? booksHtml("b2b") : "");
   }
@@ -2777,7 +2802,7 @@
   function sameValue(kind, v, text) {
     return kind === "number" ? text !== "" && Number(text) === Number(v) : String(v) === String(text);
   }
-  function planAction(a, live, typed, today, untouched) {
+  function planAction(a, live, typed, today, untouched, offered) {
     var steps = [], lines = [], problems = [];
     a.steps.forEach(function (step, si) {
       var values = {};
@@ -2811,6 +2836,11 @@
           /* a box she did not touch holds the reading's value: when monday holds another one now, that is a change made
              since, never written over - "חויב" wrote an old reference back (review 11.11). Typed, it is hers. */
           if (untouched && untouched[w.column]) { line.kept = true; lines.push(line); return; }
+          /* Nadav 02.12: the books' number in the box goes only into an empty cell, as FR-D2's own (if_empty) - a reference
+             typed in monday since the reading is never written over by a proposal (the review of 02.12, 3) */
+          if (offered && offered[w.column] !== undefined && v === offered[w.column] && cell.text) {
+            line.kept = true; lines.push(line); return;
+          }
           values[w.column] = v;
           line.to = v;
         }
@@ -2992,7 +3022,7 @@
     });
   }
   function settlePlan(act, live) {
-    var plan = planAction(act.a, live, act.typed, israelToday(), act.untouched);
+    var plan = planAction(act.a, live, act.typed, israelToday(), act.untouched, act.offered);
     act.live = live;
     act.plan = plan;
     if (plan.problems.length) {
@@ -3016,18 +3046,21 @@
     if (!a || CAN.state === "no" || busy()) { return; }
     if (BATCH && !busyBatch()) { BATCH = null; }          /* a batch's confirmation, not being written, gives way */
     NAG = null;                                           /* and one of "לא פער" (R5): busy() says none is being saved */
-    var typed = {}, untouched = {}, bad = "";
+    var typed = {}, untouched = {}, offered = {}, bad = "";
     stepWrites(a).forEach(function (w) {
       if (!w.input) { return; }
       var mine = Object.prototype.hasOwnProperty.call(DRAFT, rk + ":" + w.column), offer = mine ? "" : offerOf(r, w);
       var raw = mine ? DRAFT[rk + ":" + w.column] : offer || defaultDraft(r, w);
-      /* the books' number (Nadav 02.12) is what the box holds, as if typed: it is written unless she changes it */
+      /* the books' number (Nadav 02.12) is what the box holds, as if typed: it is written unless she changes it - but as
+         a proposal: only into an empty cell, only while the reading on the screen still proposes it, and only when no
+         other row of the board cites it right before the write (offered; offerWritten, confirmAction, recheckAct) */
       if (!mine && !offer) { untouched[w.column] = true; }
       var got = cleanInput(w, raw);
       if (got.error) { bad = bad || got.error; } else { typed[w.column] = got.value; }
+      if (offer && !got.error) { offered[w.column] = got.value; }
     });
     var act = ACT = { key: rk, action: key, a: a, button: a.button, after: a.after || "", phase: bad ? "invalid" : "reading",
-      error: bad, typed: typed, untouched: untouched, warn: bad ? "" : planWarning(r, a, typed), notice: "" };
+      error: bad, typed: typed, untouched: untouched, offered: offered, warn: bad ? "" : planWarning(r, a, typed), notice: "" };
     use("act", { action: key, phase: bad ? "invalid" : "start" });
     redraw();
     if (bad) { return; }
@@ -3035,6 +3068,43 @@
     readRow(boardIdOf(r), r.id, act.cols).then(function (live) {
       if (ACT === act) { settlePlan(act, live); }        /* not when closed meanwhile */
     }, function (e) { if (ACT === act) { failAct(act, e); } });
+  }
+  /* the books' number a plan writes from the box (startAction's `offered`): { column, value }, or null */
+  function offerWritten(act) {
+    var out = null;
+    Object.keys(act.offered || {}).forEach(function (c) {
+      ((act.plan || {}).steps || []).forEach(function (st) { if (st[c] !== undefined && String(st[c]) === act.offered[c]) { out = { column: c, value: act.offered[c] }; } });
+    });
+    return out;
+  }
+  var OFFER_GONE = "בקריאה החדשה של הלוחות כבר אין הצעה מחשבשבת למספר שבאסמכתת חשבונית.";
+  /* right before the books' number is written: the rows of the board whose cell already holds it, read as the person in
+     one request (READ_CITING). "" when none but this row; a check that cannot be made stops the write, never passes it */
+  function offerCited(boardId, o, row) {
+    return mondayCall(READ_CITING, { b: String(boardId), c: o.column, v: [o.value] }).then(function (data) {
+      var page = data && data.items_page_by_column_values;
+      if (!page || !Array.isArray(page.items)) { return CITED_UNCHECKED + "."; }
+      var others = page.items.filter(function (x) { return x && x.id != null && String(x.id) !== String(row.id); });
+      return others.length ? "כבר יש \"" + o.value + "\" באסמכתת חשבונית של שורה אחרת במאנדיי: \"" + (others[0].name || others[0].id) + "\"." : "";
+    }, function () { return CITED_UNCHECKED + "."; });
+  }
+  function stopOffer(act, why) {
+    act.phase = "invalid";
+    act.error = why + " לא נשמרו שינויים. אפשר ללחוץ שוב, או לשנות או למחוק את המספר בתיבה.";
+    use("act", { action: act.action, phase: "failed", code: "offer" });
+    redraw();
+    return null;
+  }
+  /* a newer reading landed while a plan that writes the books' number is on the screen: one that no longer proposes it
+     closes the plan, and says why (as recheckBatch does a batch's) */
+  function recheckAct() {
+    var act = ACT;
+    if (!act || act.phase !== "confirm") { return; }
+    var o = offerWritten(act);
+    if (o && offerOf(rowByKey(act.key), { column: o.column }) !== o.value) {
+      act.phase = "invalid";
+      act.error = OFFER_GONE + " לא נשמרו שינויים. אפשר ללחוץ שוב.";
+    }
   }
   function confirmAction() {
     var act = ACT;
@@ -3050,14 +3120,22 @@
       if (ACT !== act) { return null; }
       /* the cells, and also the labels the indexes stand for: a label renamed meanwhile went out under its old index, its
          new name on the row (review 11.11). A plan made now that is not the plan shown is shown, never written. */
-      var now = planAction(act.a, live, act.typed, israelToday(), act.untouched), moved = changedSince(act.live, live, act.cols);
+      var now = planAction(act.a, live, act.typed, israelToday(), act.untouched, act.offered), moved = changedSince(act.live, live, act.cols);
       if (moved || now.problems.length || JSON.stringify(now.steps) !== JSON.stringify(act.plan.steps)) {
         act.notice = moved ? "השורה השתנתה במאנדיי מאז הצגת האישור. יש לבדוק את השינויים המוצעים מחדש."
           : "מה שהפעולה מעדכנת השתנה מאז הצגת האישור. יש לבדוק את השינויים המוצעים מחדש.";
         settlePlan(act, live);
         return null;
       }
-      return runSteps(boardIdOf(r), r.id, act.plan.steps);
+      /* the review of 02.12 (1): the books' number the box held is written only while the reading on the screen still
+         proposes it, and when no other row of the board cites it now - as "רישום מחשבשבת" (FILL_GONE, citedElsewhere) */
+      var o = offerWritten(act);
+      if (!o) { return runSteps(boardIdOf(r), r.id, act.plan.steps); }
+      if (offerOf(rowByKey(act.key), { column: o.column }) !== o.value) { return stopOffer(act, OFFER_GONE); }
+      return offerCited(boardIdOf(r), o, r).then(function (why) {
+        if (ACT !== act) { return null; }
+        return why ? stopOffer(act, why) : runSteps(boardIdOf(r), r.id, act.plan.steps);
+      });
     }).then(function (cells) {
       if (cells === null) { return; }
       /* what was typed is written: the boxes show the row's own value again */
@@ -3426,7 +3504,10 @@
     var books = fillAction(a);
     /* `bar`: the list's bar was there when it was pressed, so its place is held while the batch is on the screen */
     var batch = BATCH = { action: actionKey, a: a, items: items, phase: "reading", at: 0, total: 0, error: "",
-      from: BATCH_FROM[from] ? from : "bar", left: left, bar: !books || scRows().some(pickable) };
+      from: BATCH_FROM[from] ? from : "bar", left: left,
+      /* the review of 02.12 (2): a batch of a company's charge has no bar, and never reads the students' list - which a
+         member of B2B Charge alone is not sent (VIEW.b2c null) */
+      bar: !books || (String(items[0].key).indexOf("sc:") === 0 && !!VIEW.b2c && scRows().some(pickable)) };
     use("act", { action: actionKey, phase: "batch_start" });
     if (books) { use("books_fill", { from: from === "all" ? "all" : from === "list" ? "list" : "detail", rows: Math.min(items.length, 100) }); }
     redraw();
@@ -3486,7 +3567,7 @@
   function batchShown() {
     /* Nadav 02.12 (FR-D2): a batch of a company's charge is drawn in the companies' list and in its months view */
     if (BATCH && batchTab(BATCH) === "b2b") {
-      return state.tab === "b2b" && (state.b2.view === "list" || (state.b2.view === "invoices" && hasSides(invPart("b2b"))));
+      return state.tab === "b2b" && (state.b2.view === "list" || (state.b2.view === "invoices" && invOffered("b2b")));
     }
     return state.tab === "b2c" && !(state.sc.view === "cohorts" && cohortsPart()) && !(state.sc.view === "invoices" && invOffered("b2c"));
   }
@@ -4631,6 +4712,7 @@
     /* D4's review: a confirmation of the books' proposals on the screen is held to this reading */
     recheckBatch();
     recheckNag();   /* R5: and one of "לא פער" to its alert */
+    recheckAct();   /* the review of 02.12 (1): and a plan writing the books' number to that number */
   }
   function errorText(e) {
     var key = e && e.error;

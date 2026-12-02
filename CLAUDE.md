@@ -330,21 +330,27 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   (the desk's own month whatever period is chosen), the view the third of "רשימה | לפי מחזור".
 - **The companies' months in two sides (02.12; Nadav: "'חשבוניות לפי חודש' נבנית רק מחשבשבת - זה לא נשמע משהו נכון"; ADR-0197
   in the docs repo, which replaces ADR-0196 §1 for the companies' tab), read only:** `app/desk/b2b_books.py`, its docstring
-  the rules. (1) An Account's cards are its key's and, by evidence (ADR-0086 §1), those its own charges cite at their amount
-  before or with VAT - never another Account's key, never a card a Student Charge row cites, a card its documents call a
-  student's only by a cited tax invoice; a card found so is shown by its Account's name (`named_by_account`), and nothing is
+  the rules. (1) An Account's cards are its key's and, by evidence (ADR-0086 §1), those its own live charges cite at their
+  amount before or with VAT, a tax invoice among the cited documents - never any Account's key on the whole board
+  (`all_keys`: the reading holds only the charges' Accounts), never a card a Student Charge row cites, never one another
+  Account's charges cite or may cite; a card found so is shown by its Account's name (`named_by_account`), and nothing is
   written to the Account (ADR-0086 §2). `keys_with` lays them over the keys in `books.compute`, so every side the desk judges
-  sees them (Defence's 10067 is no longer a student's card); FR-C2 and A1 still read the copy as it is. (2) FR-D2: a billed
+  sees them (a company's card of invoice-receipts is no longer a student's); FR-C2 and A1 still read the copy as it is. (2) FR-D2: a billed
   charge with an empty "אסמכתת חשבונית" is proposed the one counting invoice of its cards no row of either board cites,
   within 1 ₪ before VAT, within `WINDOW_DAYS` (45) of its demand day or in its "B2B2C Month", its cohort codes (A and three
   digits, found in SQL by `CODES_SQL` in the desk's snapshot: no text leaves the database) never another charge's, held by
-  one charge only - a billed one first; a charge not billed yet is offered what is left, in its "סימון חויב" box
-  (`bill_offer`). Written by the person: the action `b2b_ref_fill` (D4's batch of one row, its box drawn in the companies'
+  one charge only - a billed one first, and never a number D4 proposes to a student (`collisions`: dropped from both); a
+  charge not billed yet is offered what is left, in its "סימון חויב" box (`bill_offer`: as typed, but only into an empty
+  cell, held to the reading on the screen, and checked right before the write against the board's other rows -
+  `offerWritten`, `recheckAct`, `offerCited`). Written by the person: the action `b2b_ref_fill` (D4's batch of one row, its box drawn in the companies'
   tab, `batchTab`), "לא להציע" (`books_b2b_ref_fill`, dismissals' `B2B_FILL_KINDS`). (3) `months`: per month what monday
   billed (a charge in its cited invoice's month, else its demand day's, else its "B2B2C Month", else `no_month`), the books'
   invoices standing, the pairs a credit cancelled whole (apart), the credits, and every gap in a closed word (`GAPS`, the
   legend's `_GAPS_SAID` in view.py; a number just past its series' end is no gap; a document of `OUTLIER` or more is said).
-  `invoices_out` lays them as `sides`; `shown_gaps` says a proposal only while it is laid. "סימון חויב" is offered from every
+  `invoices_out` lays them as `sides`, only from a part of the reading shown (`laid`; else `sides_pending`); `shown_gaps`
+  says a proposal only while it is laid; a charge not billed whose cell cites a standing invoice is `ref_not_billed`; a
+  document the desk does not count as a company's is said by its number alone. The hostile review of 02.12 (18 findings,
+  each with its test): `tests/test_desk_b2b_books.py` and `_page.py`, the tests named `test_review_*`. "סימון חויב" is offered from every
   state in `BILLABLE` with an amount (`bill_blocked` says why not), its demand day today when empty or after today
   (`or_after_today`). A charge's details: each action with a box is a card, the books' proposal a box of its own (`fillBox`).
   Tests: `tests/test_desk_b2b_books.py`, `tests/test_desk_b2b_books_page.py`.

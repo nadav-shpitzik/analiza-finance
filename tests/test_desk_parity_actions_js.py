@@ -94,7 +94,7 @@ function answer(key) {
 /* a usage batch (16.11) is answered and left out of the requests a case compares */
 const deps = { api: (p) => answer("GET " + p), post: (p, body) => { if (p === "/api/usage") { return Promise.resolve({ stored: 0, refused: 0 }); }
     posts.push([p, body === undefined ? null : body]); return answer("POST " + p); },
-  monday: monday, board: input.board || "5093448677", later: (fn) => fn(), today: () => "2026-11-11",
+  monday: monday, board: input.board || "5193448677", later: (fn) => fn(), today: () => "2026-11-11",
   mondayWaitMs: input.mondayWaitMs };
 /* a request with no answer never settles, and nothing keeps node waiting for it: a page that asks a path the case does
    not answer (the port moved /api/finance to /api/desk) never mounts, and node ended with nothing printed - said here */
@@ -653,9 +653,12 @@ def test_billed_holds_the_number_the_books_hold_for_it_and_writes_it_unless_chan
     row = b2(1, billing="7", payment="2", due="2026-11-05", invoice="")
     item = {"board": B2_BOARD, "name": "חיוב", "cells": {fd.B2["billing"]: status_cell(fd.BILLING, "7"),
                                                           fd.B2["due"]: {"text": "2026-11-05"}}}
-    first = with_b2_row(body_of([sc(9)], [row]), "1", bill_offer={"number": "50934", "said": "בחשבשבת יש ..."})
+    first = with_b2_row(body_of([sc(9)], [row]), "1", bill_offer={"number": "51934", "said": "בחשבשבת יש ..."})
+    # the books' number is written only once monday answers that no other row cites it (the hostile review of 02.12):
+    # this harness answers no such read, so the write stops - a check that cannot be made never passes it (the write
+    # itself: tests/test_desk_b2b_books_page.py test_review_1)
     out = run([{"act": ["b2:1", "billed"]}, {"confirm": True}], first, {"1": item}, board=B2_BOARD)
-    assert mutations(out) == [(B2_BOARD, "1", {fd.B2["billing"]: {"index": 6}, fd.B2["invoice"]: "50934"})]
+    assert mutations(out) == [] and out["steps"][-1]["phase"] == "invalid"
     # typed over, it is hers
     out = run([{"act": ["b2:1", "billed"], "typed": {fd.B2["invoice"]: "50935"}}, {"confirm": True}], first, {"1": item},
               board=B2_BOARD)
@@ -665,9 +668,9 @@ def test_billed_holds_the_number_the_books_hold_for_it_and_writes_it_unless_chan
 def test_the_details_say_the_books_number_under_billed_and_why_billed_is_not_offered_without_an_amount():
     from tests.test_desk_page import drive
     first = with_b2_row(body_of([sc(9)], [b2(1, billing="0", payment="2", invoice=""), b2(2, billing="7", amount="")]),
-                        "1", bill_offer={"number": "50934", "said": "בחשבשבת יש חשבונית מס 50934."})
+                        "1", bill_offer={"number": "51934", "said": "בחשבשבת יש חשבונית מס 51934."})
     got = drive(first["body"], [{"show": {"tab": "b2b", "query": "", "b2": {"state": "", "view": "list", "customer": "",
                                                                             "open": {"1": True, "2": True}}}}])
     page = got["steps"][0]["html"]
-    assert 'value="50934"' in page and "בחשבשבת יש חשבונית מס 50934." in page
+    assert 'value="51934"' in page and "בחשבשבת יש חשבונית מס 51934." in page
     assert "סימון &quot;חויב&quot; לא מוצע: סכום לחיוב (ללא מע&quot;מ) ריק במאנדיי." in page

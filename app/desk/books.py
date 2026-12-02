@@ -653,13 +653,15 @@ def invoices_of(documents: list, sides: dict, keys: dict, today: Any, b2b_cited:
 
 
 def b2b_part(rows: list, documents: list, ev: dict, sides: dict, cited: set, today: Any,
-             keys: Optional[dict] = None) -> tuple:
-    """(FR-D2's proposals with their marks, the months in two sides) of the companies' charges (app/desk/b2b_books.py) - or
-    ({}, {"error": its class}) when they cannot be computed: the rest of the part is shown all the same, and the page says
-    the months are missing (as `invoices_of`)."""
+             keys: Optional[dict] = None, d4_numbers: Any = ()) -> tuple:
+    """(FR-D2's proposals with their marks, the months in two sides, the numbers D4 proposes that a company's charge
+    could take too - held by two) of the companies' charges (app/desk/b2b_books.py) - or ({}, {"error": its class}, set())
+    when they cannot be computed: the rest of the part is shown all the same, and the page says the months are missing
+    (as `invoices_of`)."""
     try:
         books = b2b_paid.Books(documents)
-        fills = b2b_books.proposals(rows, documents, books, ev, cited)
+        fills = b2b_books.proposals(rows, documents, books, ev, cited, d4_numbers)
+        collide = fills.pop(None, set())
         by_id = {str(r["id"]): r for r in rows}
         for item_id, fill in fills.items():
             if not fill["billed"]:   # a charge not billed yet: its "סימון חויב" holds the number (Nadav 02.12)
@@ -671,10 +673,10 @@ def b2b_part(rows: list, documents: list, ev: dict, sides: dict, cited: set, tod
         ends = series_ends(documents)
         months = b2b_books.months(rows, documents, books, ev, lambda d: inv.where_of(d, sides), fills, cited,
                                   date.fromisoformat(str(today)), lambda n: not_yet_read(n, ends), keys)
-        return {i: {k: v for k, v in f.items() if k != "doc"} for i, f in fills.items()}, months
+        return {i: {k: v for k, v in f.items() if k != "doc"} for i, f in fills.items()}, months, set(collide)
     except Exception as exc:  # noqa: BLE001 - said by class: no document, name or amount reaches the log
         logger.error("desk books: the companies' months were not computed (%s)", type(exc).__name__)
-        return {}, {"error": type(exc).__name__}
+        return {}, {"error": type(exc).__name__}, set()
 
 
 def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
@@ -709,6 +711,21 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
         name = next((r.get("name", "") for r in (view.get("b2b") or {}).get("rows") or [] if r["id"] == item_id), "")
         marks[item_id] = [dict(m, name=name)]
     fills = proposals(sc_raw, b2_raw, documents, keys, rows_by_id, c2)
+    # Nadav 02.12 (app/desk/b2b_books.py): each Account's cards by evidence (ADR-0086 §1) beside its key's, the documents of
+    # a card found so shown by its Account's name, and every side the lists and the months judge on them. FR-C2 and A1
+    # above read the copy as it is: the desk's proposals stay ref_fill.plan's (tests/test_desk_books_fill.py). A number D4
+    # proposes to a student's payment that FR-D2 would propose to a company's charge is held by two: proposed to neither
+    # (the hostile review of 02.12, 2c) - so this runs before D4's proposals are laid on anything below
+    cited = cited_numbers(sc_raw, a1.REF_COLUMN) | cited_numbers(b2_raw, B2["invoice"])
+    b2_view = (view.get("b2b") or {}).get("rows") or []
+    sc_cited = cited_numbers(sc_raw, a1.REF_COLUMN) | cited_numbers(sc_raw, SC["credit_ref"])
+    ev = b2b_books.evidence(b2_view, b2b_paid.Books(documents), reading.get("accounts") or [], keys, sc_cited)
+    keys = b2b_books.keys_with(keys, ev)
+    shown_docs = b2b_books.named_by_account(documents, ev)
+    sides = card_sides(shown_docs, keys)
+    d4_numbers = {f["values"]["number"] for f in fills.values() if "number" in f["values"]}
+    b2_fills, b2_months, collide = b2b_part(b2_view, shown_docs, ev, sides, cited, view.get("today"), keys, d4_numbers)
+    fills = {i: f for i, f in fills.items() if f["values"].get("number") not in collide}
     for item_id, fill in fills.items():
         fill["mark"] = fill_mark(fill, idx)
         fill["mark"].update(name=rows_by_id[item_id].get("name", ""), evidence=dz.digest(dz.fill_evidence(
@@ -720,19 +737,8 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
     proposed = {idx["by_number"][f["values"]["number"]][0]["stock_id"]: (i, f["values"]["number"])
                 for i, f in fills.items() if "number" in f["values"]}
 
-    cited = cited_numbers(sc_raw, a1.REF_COLUMN) | cited_numbers(b2_raw, B2["invoice"])
-    # Nadav 02.12 (app/desk/b2b_books.py): each Account's cards by evidence (ADR-0086 §1) beside its key's, the documents of
-    # a card found so shown by its Account's name, and every side the lists and the months judge on them. FR-C2 and A1
-    # above read the copy as it is: the desk's proposals stay ref_fill.plan's (tests/test_desk_books_fill.py)
-    b2_view = (view.get("b2b") or {}).get("rows") or []
-    sc_cited = cited_numbers(sc_raw, a1.REF_COLUMN) | cited_numbers(sc_raw, SC["credit_ref"])
-    ev = b2b_books.evidence(b2_view, b2b_paid.Books(documents), reading.get("accounts") or [],
-                            card_sides(documents, keys), sc_cited)
-    keys = b2b_books.keys_with(keys, ev)
-    documents = b2b_books.named_by_account(documents, ev)
-    sides = card_sides(documents, keys)
+    documents = shown_docs
     invoices = invoices_of(documents, sides, keys, view.get("today"), cited_numbers(b2_raw, B2["invoice"]))
-    b2_fills, b2_months = b2b_part(b2_view, documents, ev, sides, cited, view.get("today"), keys)
     by_words: dict = defaultdict(list)
     for r in view_rows:
         words = name_words(person_name(r.get("name")))  # "X | השלמת תשלום" is X's row; its full name is shown
@@ -932,7 +938,9 @@ def merge(view: dict, part: dict) -> dict:
             "returned_counts": _by_kind(came_back),
             # Chava and Pini 30.11: what the books say was invoiced to the companies, by month (app/desk/invoices.py); since
             # Nadav 02.12 beside what monday billed, with every gap between them (app/desk/b2b_books.py)
-            "invoices": invoices_out(invoices, months=part.get("b2b_months"),
+            # the hostile review of 02.12 (8): monday's side only from a part of this very reading (`laid`), as a proposal
+            "invoices": invoices_out(invoices, months=part.get("b2b_months") if laid else
+                                     ({"pending": True} if part.get("b2b_months") else None),
                                      fills={i: f for i, f in b2_fills.items() if any(
                                          x["id"] == i and (x.get("books_fill") or x.get("bill_offer")) for x in b2rows)}),
             # FR-D3 (30.11): the part of "יתרה פתוחה" the books say was paid, and "לטיפול"'s rows beyond its states
@@ -967,6 +975,8 @@ def invoices_out(invoices: Optional[dict], part: str = "companies", months: Opti
         return out
     if "error" in months:
         return dict(out, sides_error=months["error"])
+    if months.get("pending"):
+        return dict(out, sides_pending=True)
     fills = fills or {}
     by_month = {}
     for m in months["months"]:

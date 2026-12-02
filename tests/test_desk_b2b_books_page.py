@@ -36,8 +36,8 @@ def charge(id_, invoice="", amount="10000", due="2026-11-05", name="חיוב"):
     return r
 
 
-ROWS = [charge(1, name="קורס בדוי A584"), charge(2, invoice="50600", name="קורס בדוי A583")]
-DOCS = [inv1(50600, day="2026-11-02", codes=["A583"]), inv1(50701, day="2026-11-04", codes=["A584"]),
+ROWS = [charge(1, name="קורס בדוי A784"), charge(2, invoice="50600", name="קורס בדוי A783")]
+DOCS = [inv1(50600, day="2026-11-02", codes=["A783"]), inv1(50701, day="2026-11-04", codes=["A784"]),
         inv1(50702, excl="2500", day="2026-11-06")]
 
 
@@ -93,7 +93,7 @@ def test_the_month_says_monday_beside_the_books_and_the_charge_billed_with_no_nu
     assert [text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row)][1:] == [
         "נובמבר 2026", "20,000 ₪ (2)", "22,500 ₪ (3)", "-", "2"]
     gaps = [text_of(g) for g in re.findall(r'<td colspan="5" class="fin-gap">(.*?)</td>', html)]
-    assert gaps[0].startswith("חויב במאנדיי, ואין אסמכתת חשבונית קורס בדוי A584 · חברה א · 10,000 ₪ הצעה: חשבונית מס 50701 · "
+    assert gaps[0].startswith("חויב במאנדיי, ואין אסמכתת חשבונית קורס בדוי A784 · חברה א · 10,000 ₪ הצעה: חשבונית מס 50701 · "
                               "חברה א · 04.11.26 · 10,000 ₪ ללא מע\"מ רישום מחשבשבת לא להציע")
     assert gaps[1].startswith("חשבונית בחשבשבת שאף חיוב במאנדיי לא מפנה אליה חשבונית מס 50702")
     # the proposed invoice is said under its charge, never as an invoice no charge cites
@@ -107,7 +107,7 @@ def test_the_charges_details_carry_the_chip_its_sentence_and_the_action():
     page = h.unescape(got["steps"][0]["html"])
     assert "בחשבשבת: 50701" in page
     assert ("בחשבשבת יש חשבונית מס 50701 מ-04.11.2026 על 10,000.00 ₪ ללא מע\"מ, בכרטיס של החברה, ששום שורה בלוחות החיובים לא "
-            "מפנה אליה: היחידה בסכום הזה בתוך 45 יום ממועד דרישת התשלום, עם קוד המחזור A584. רישום מחשבשבת מעדכן את המספר "
+            "מפנה אליה: היחידה בסכום הזה בתוך 45 יום ממועד דרישת התשלום, עם קוד המחזור A784. רישום מחשבשבת מעדכן את המספר "
             "באסמכתת חשבונית.") in page
     assert 'data-books-fill="b2:1" data-books-from="detail"' in got["steps"][0]["html"]
 
@@ -118,7 +118,7 @@ def test_from_the_months_view_one_confirmation_one_write_of_exactly_the_number()
     assert plan["batch"]["phase"] == "confirm"
     assert plan["batch"]["items"] == [{"key": "b2:1", "verdict": "write", "why": "", "result": None}]
     page = h.unescape(plan["html"])
-    assert '<li><b>קורס בדוי A584</b> · אסמכתת חשבונית: אין ערך כרגע, ייכתב "50701"</li>' in page
+    assert '<li><b>קורס בדוי A784</b> · אסמכתת חשבונית: אין ערך כרגע, ייכתב "50701"</li>' in page
     # the box floats in this view, beside the proposal pressed
     assert page.index("<h2>חשבוניות לפי חודש</h2>") < page.index("fin-batch-plan fin-pop") < page.index("fin-sides-t")
     first, again, cited = [s for s in got["sent"] if s["kind"] == "query"]
@@ -164,3 +164,121 @@ def test_each_box_is_in_one_card_with_its_button_and_the_books_button_is_beside_
     assert 'data-act="b2:1:b2b_paid"' in plain and "data-act-input" not in plain      # the button alone comes first
     books = acts[acts.index('<div class="fin-act-books">'):]
     assert books.index("fin-fill-said") < books.index('data-books-fill="b2:1"') and 'data-nag="books_b2b_ref_fill:1"' in books
+
+
+# ---- the hostile review of 02.12, the page: each finding with its test ----------------------------------------------------
+from app.desk import dismissals as dz  # noqa: E402
+from tests.desk_fixtures import TODAY as _TODAY  # noqa: E402,F401
+
+DUE_COL = B2["due"]
+OPEN5 = {"tab": "b2b", "query": "", "b2": {"state": "", "view": "list", "customer": "", "open": {"5": True}}}
+
+
+def notbilled(id_, name="קורס בדוי", invoice="", billing="1"):
+    r = b2(id_, billing=billing, payment="2", amount="10000", due="2026-11-05", invoice=invoice)
+    r["name"] = name
+    return r
+
+
+def board_of(number="", other=""):
+    lab = dict(fd.BILLING)
+    return {"boards": {B2B_CHARGE: {"5": {"__name": "קורס בדוי", NUMBER_COL: number, AMOUNT_COL: "10000", DUE_COL: "2026-11-05",
+                                          BILLING_COL: {"text": lab["1"], "index": 1, "label": lab["1"]}},
+                                    "6": {"__name": "חיוב אחר", NUMBER_COL: other, AMOUNT_COL: "10000",
+                                          BILLING_COL: {"text": lab["6"], "index": 6, "label": lab["6"]}}}},
+            "labels": {B2B_CHARGE: {BILLING_COL: lab}}}
+
+
+def mutations(got):
+    return [(s["variables"]["i"], json.loads(s["variables"]["v"])) for s in got["sent"] if s["kind"] == "mutation"]
+
+
+def test_review_1_billed_never_writes_the_books_number_a_newer_reading_withdrew_or_another_charge_cites():
+    v = served(rows=[notbilled(5)], docs=[inv1(50801, day="2026-11-04")])
+    assert next(r for r in v["b2b"]["rows"] if r["id"] == "5")["bill_offer"]["number"] == "50801"
+    v2 = served(rows=[notbilled(5), notbilled(6, name="חיוב אחר", invoice="50801", billing="6")],
+                docs=[inv1(50801, day="2026-11-04")])
+    # a newer reading while the confirmation is open: it closes, says why, and nothing is written
+    got = drive(steps=[{"show": OPEN5}, {"click": [{"act": "b2:5:billed"}]}, {"click": [{"refresh": "1"}]},
+                       {"click": [{"actGo": "1"}]}], monday=board_of(), context=WRITES,
+                answers={"GET /api/desk": [{"body": body(v)}], "POST /api/desk/refresh": [{"body": body(v2, LATER)}]})
+    assert got["steps"][1]["phase"] == "confirm" and got["steps"][2]["phase"] == "invalid"
+    assert "כבר אין הצעה מחשבשבת" in h.unescape(got["steps"][2]["html"]) and mutations(got) == []
+    # no newer reading, but another charge cites it in monday now: the check right before the write stops it
+    got = drive(steps=[{"show": OPEN5}, {"click": [{"act": "b2:5:billed"}]}, {"click": [{"actGo": "1"}]}],
+                monday=board_of(other="50801"), context=WRITES, answers={"GET /api/desk": [{"body": body(v)}]})
+    assert mutations(got) == [] and got["steps"][-1]["phase"] == "invalid"
+    assert 'כבר יש "50801" באסמכתת חשבונית של שורה אחרת במאנדיי' in h.unescape(got["steps"][-1]["html"])
+    # neither: written with the status, as before
+    got = drive(steps=[{"show": OPEN5}, {"click": [{"act": "b2:5:billed"}]}, {"click": [{"actGo": "1"}]}],
+                monday=board_of(), context=WRITES, answers={"GET /api/desk": [{"body": body(v)}]})
+    assert mutations(got) == [("5", {BILLING_COL: {"index": 6}, NUMBER_COL: "50801"})]
+
+
+def test_review_3_the_books_number_never_overwrites_a_reference_typed_in_monday_since():
+    v = served(rows=[notbilled(5)], docs=[inv1(50801, day="2026-11-04")])
+    got = drive(steps=[{"show": OPEN5}, {"click": [{"act": "b2:5:billed"}]}, {"click": [{"actGo": "1"}]}],
+                monday=board_of(number="49999"), context=WRITES, answers={"GET /api/desk": [{"body": body(v)}]})
+    assert mutations(got) == [("5", {BILLING_COL: {"index": 6}})]
+
+
+def test_review_2_a_member_of_b2b_charge_alone_writes_a_proposal_without_an_error():
+    v = served(b2c=False)
+    got = run_view(v, [{"show": INVOICES}, {"click": [{"booksFill": "b2:1", "booksFrom": "list"}]}])
+    assert got["steps"][-1]["batch"]["phase"] == "confirm" and not got.get("errors")
+
+
+def run_view(v, steps, monday=None):
+    return drive(steps=steps, monday=monday or monday_of(), context=WRITES, answers={"GET /api/desk": [{"body": body(v)}]})
+
+
+def test_review_4_the_search_counts_invoices_and_charges_apart():
+    def head(q):
+        got = drive(body(served()), [{"show": dict(INVOICES, query=q)}])
+        return text_of(re.search(r'<h2>חשבוניות לפי חודש</h2><div class="fin-subtle">(.*?)</div>', got["steps"][0]["html"]).group(1))
+    assert head("50701").startswith("חשבונית אחת וחיוב אחד מתאימים לחיפוש")
+    assert head("חברה א").startswith("3 חשבוניות וחיוב אחד מתאימים לחיפוש")
+    assert head("50702").startswith("חשבונית אחת מתאימה לחיפוש")
+
+
+def test_review_5_a_hidden_proposal_is_listed_once_where_proposals_are():
+    reading = reading_of(snap([], list(ROWS), accounts=ACCOUNTS))
+    view = fd.build_view(reading, TODAY)
+    part = db.compute(reading, view, copy(list(DOCS)), {"30001": ["חברה א"]})
+    live = [{"id": 1, "kind": "books_b2b_ref_fill", "subject": "1", "evidence": part["b2b_fills"]["1"]["mark"]["evidence"],
+             "by": 7, "at": "2026-11-26T10:00:00+00:00"}]
+    part = dict(dz.hide(part, live), state="ok", reasons=[], as_of="2026-11-26T10:00:00+00:00", key="k-1")
+    v = json_safe(fd.visible_part(db.merge(view, part), True, True))
+    got = drive(body(v), [{"show": {"tab": "b2b", "query": "", "b2": {"state": "tasks", "view": "list", "customer": ""}}}])
+    assert len(re.findall(r'data-nag-list="[^"]+"[^>]*>הוסתרו כלא פער \(1\)', got["steps"][0]["html"])) == 1
+
+
+def test_review_6_a_charge_with_no_month_and_no_amount_is_said():
+    rows = list(ROWS) + [charge(3, amount="", due="", name="חיוב בלי סכום ובלי חודש")]
+    got = drive(body(served(rows=rows)), [{"show": INVOICES}])
+    assert "חיוב בלי סכום ובלי חודש" in h.unescape(got["steps"][0]["html"])
+
+
+def test_review_8_a_confirmation_stays_on_the_screen_when_a_newer_reading_has_no_months_in_two_sides():
+    import copy as cp
+    v = served()
+    v2 = cp.deepcopy(v)
+    v2["b2b"]["books"]["invoices"]["sides_error"] = "ValueError"
+    for m in v2["b2b"]["books"]["invoices"]["months"]:
+        m.pop("sides", None)
+    got = drive(steps=[{"show": INVOICES}, {"click": [{"booksFill": "b2:1", "booksFrom": "list"}]}, {"click": [{"refresh": "1"}]}],
+                monday=monday_of(), context=WRITES,
+                answers={"GET /api/desk": [{"body": body(v)}], "POST /api/desk/refresh": [{"body": body(v2, LATER)}]})
+    last = got["steps"][-1]
+    assert last["batch"]["phase"] == "confirm" and "fin-batch-plan fin-pop" in last["html"]
+
+
+def test_review_7_the_proposals_line_says_saved_only_once_its_number_was_written():
+    pay_col = B2["payment"]
+    board = monday_of(**{"1": {pay_col: {"text": fd.B2B_PAY["2"], "index": 2, "label": fd.B2B_PAY["2"]}}})
+    board["labels"] = {B2B_CHARGE: {pay_col: dict(fd.B2B_PAY)}}
+    got = drive(steps=[{"show": {"tab": "b2b", "query": "", "b2": {"state": "", "view": "list", "customer": "", "open": {"1": True}}}},
+                       {"click": [{"act": "b2:1:b2b_paid"}]}, {"click": [{"actGo": "1"}]}, {"show": INVOICES}],
+                monday=board, context=WRITES, answers={"GET /api/desk": [{"body": body(served())}]})
+    line = re.findall(r'<div class="fin-fill" data-books-at="b2:1">(.*?)</div>', got["steps"][-1]["html"])
+    assert mutations(got) == [("1", {pay_col: {"index": 1}})] and line and "נשמר, מתעדכן" not in line[0]

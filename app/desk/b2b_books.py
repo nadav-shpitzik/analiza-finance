@@ -14,9 +14,9 @@ nowhere. This module sets monday's side beside the books', and names every gap b
    is corrected): its charge is a gap, `ref_other_company`. Nor a student's: a card a Student Charge row's reference sits
    on, or one its documents alone call a student's with no tax invoice cited on it (`evidence`'s two guards); and a card
    found so is shown by its Account's name, never its own (`named_by_account`). Nothing is written to the Account: ADR-0086 §2 (MON-43) keeps a
-   company of several cards (Defence: five) with no key, since one column cannot hold them. The deep check of 02.12 found
-   16 invoices of 2026 of Defence and Labor on such cards (10067, 10090, 10645), out of the companies' table, and one of
-   509,209.35 counted as a student's (10067 holds invoice-receipts and no proforma). `keys_with` lays the evidenced cards
+   company of several cards (one customer has five) with no key, since one column cannot hold them. The deep check of
+   02.12 (the docs repo) found invoices of 2026 on such cards out of the companies' table, and one counted as a student's
+   (its card holds invoice-receipts and no proforma). `keys_with` lays the evidenced cards
    over the Accounts' keys, so every side the desk judges (cards.card_sides) sees them.
 
 2. FR-D2, A NUMBER FOR A BILLED CHARGE WITH NONE (`proposals`; the rules' §5.2). A charge whose "מצב חיוב" is "חויב", whose
@@ -24,11 +24,12 @@ nowhere. This module sets monday's side beside the books', and names every gap b
    Account's cards (1) that counts (b2b_paid.Books.counts: the one valid document of its number, a tax invoice or an
    invoice-receipt, not "not found", from 27.11.2025, named by no cancellation), (2) that no row of either charge board
    cites, (3) whose total before VAT equals the charge's amount within 1 ₪, (4) dated within WINDOW_DAYS of the charge's
-   "מועד דרישת תשלום" - or, with none, in its "B2B2C Month" - since prices repeat (Malam holds seven uncited invoices of
-   12,000 back to 12.2025, each a false link to a new charge without the window), and (5) whose cohort codes (A and three
+   "מועד דרישת תשלום" - or, with none, in its "B2B2C Month" - since prices repeat (one customer holds several uncited
+   invoices of one price a year back, each a false link to a new charge without the window), and (5) whose cohort codes (A and three
    digits, in its remarks, details, reference or lines: `codes`, read by the copy's snapshot) do not contradict the
    charge's: a document carrying a code goes only to a charge carrying it, and when some candidates carry the charge's own
-   code, only they remain (Malam's 50929-50931 carry A584-A586: the code is the link the amount cannot be). A charge with
+   code, only they remain (three invoices of one price, each its course's code: the code is the link the amount cannot
+   be). A charge with
    one candidate, a candidate no other charge holds: proposed. Anything else is left to a person, never guessed.
 
 3. THE MONTHS IN TWO SIDES (`months`). For each month of the view (invoices.months_back): what monday billed - the charges
@@ -43,7 +44,7 @@ nowhere. This module sets monday's side beside the books', and names every gap b
    not the customer's, charges typed with VAT (their sum is their invoices' with it), charges whose sum is not their
    invoices', an invoice no charge cites (or one the books hold for a charge not billed yet, `offered_to`), a credit that
    names no invoice (with the one uncited invoice of its card and amount, if there is one, as a candidate only), and a
-   document of OUTLIER or more (the deep check: 21,600,000 ₪, 8,000 x 2,700, on Synergy's card in 05.2026), counted where
+   document of OUTLIER or more (the deep check found one of a quantity typed a thousand times over), counted where
    it belongs and said.
 
 Nothing is stored or logged. Money is Decimal (view.json_safe sends it as text). What leaves goes to B2B Charge's members
@@ -63,7 +64,7 @@ from ..recon import receipt_dates as a1
 from ..recon.cards import INVOICE, INVOICE_RECEIPT, card_of, day_of, money_of, number_of, type_name
 from .b2b_paid import Books, account_cards, numbers_named
 from .invoices import kind_of, label_of, month_of, months_back
-from .view import _GAPS_SAID, B_BILLED, BILLABLE, BILLING, BOOKS_FILL_BUTTON, LEGEND_FLAGS, NO_ACCOUNT
+from .view import _GAPS_SAID, B_BILLED, B_CANCELLED, BILLABLE, BILLING, BOOKS_FILL_BUTTON, LEGEND_FLAGS, NO_ACCOUNT
 
 TOL = a1.TOLERANCE_PER_DOC        # 1 ₪ a document, the contract's §0.3
 WINDOW_DAYS = 45                  # FR-D2 (4): the deep check, 66 charges citing one invoice: 58 within 45 days of the demand
@@ -83,7 +84,7 @@ GAP_ORDER = {k: i for i, (k, _who, _w) in enumerate(GAPS)}
 
 # ---- small readers ---------------------------------------------------------------------------------------------------
 def codes_of(text: Any) -> set:
-    """The cohort codes a text names: "A584" in "A584 בניית אתרים" or "פתיחת קורס 28.10.26 A583"."""
+    """The cohort codes a text names: "A123" in "A123 קורס בדוי" or "פתיחת קורס 01.01.26 A124"."""
     return set(CODE.findall(str(text or "")))
 
 
@@ -107,7 +108,7 @@ def signed_excl(d: dict) -> Optional[Decimal]:
 
 
 def signed_incl(d: dict) -> Optional[Decimal]:
-    """The same with VAT: a charge typed with VAT (FR-D5; Labor's two of 11.2026, 63,000 and 42,000) bills this."""
+    """The same with VAT: a charge typed with VAT (FR-D5; the deep check found two) bills this."""
     k, total = kind_of(d), money_of(d.get("total_incl"))
     if k is None or total is None:
         return None
@@ -129,8 +130,14 @@ def _real_account(r: dict) -> bool:
 
 
 # ---- 1. the customer's cards by evidence ---------------------------------------------------------------------------------
+def _live(r: dict) -> bool:
+    """A charge that bills: not "בוטל" (as b2b_paid's groups: a cancelled row bills nothing, and is no evidence - the
+    hostile review of 02.12, 3)."""
+    return str(r.get("billing_idx") or "") != str(B_CANCELLED)
+
+
 def _groups(rows: list) -> list:
-    """The charges with a readable citation, joined through the numbers they share: [(rows, numbers)]."""
+    """The live charges with a readable citation, joined through the numbers they share: [(rows, numbers)]."""
     parent: dict = {}
 
     def find(x: tuple) -> tuple:
@@ -139,7 +146,7 @@ def _groups(rows: list) -> list:
             x = parent[x]
         return x
 
-    cited = [(r, refs_of(r)) for r in rows]
+    cited = [(r, refs_of(r)) for r in rows if _live(r)]
     for r, (nums, readable) in cited:
         if readable:
             for n in nums:
@@ -158,27 +165,38 @@ def _balanced(billed: Decimal, signed: list) -> bool:
     return bool(signed) and all(s is not None for s in signed) and abs(billed - sum(signed, ZERO)) <= TOL * len(signed)
 
 
-def evidence(rows: list, books: Books, accounts: list, plain_sides: Optional[dict] = None,
+def evidence(rows: list, books: Books, accounts: list, all_keys: Optional[dict] = None,
              student_cited: Iterable = ()) -> dict:
     """{"cards": {Account id: its cards}, "extra": {Account id: the cards evidence adds}, "names": {Account id: name}} -
-    rule 1 of the docstring. `rows`: the view's B2B Charge rows (app/desk/view.py), `accounts`: the reading's Accounts.
-    Two guards keep a student's card a student's (this module's own review, 02.12: a company's charge citing a student's
-    invoice-receipt at its amount pulled the student's card, and with it the student's name, into the companies' tab):
-    a card any number of `student_cited` (Student Charge's references) sits on is never taken, and a card its documents
-    alone say is a student's (`plain_sides`, cards.card_sides on the Accounts' keys: an invoice-receipt and no proforma -
-    Defence's 10067 is judged so) is taken only when a tax invoice among the cited documents sits on it, which a student's
-    card is not issued as a company's charge."""
+    rule 1 of the docstring. `rows`: the view's B2B Charge rows (app/desk/view.py); `accounts`: the reading's Accounts
+    (the charges' own, with their keys); `all_keys`: every Account's key on the whole board ({card: [names]},
+    books.AccountKeys), since the reading holds only the Accounts its rows name (the hostile review of 02.12, 1: another
+    company's keyed card was taken). A card is the Account's by evidence only when all of these hold:
+    1. a group of live charges citing documents on it (`_groups`: a cancelled charge bills nothing) is the Account's alone,
+       and no other Account's charge cites or may cite (an unreadable cell's numbers) one of its numbers;
+    2. each number is the one valid document carrying it (FR-3), and the charges bill them: their amounts sum to the
+       documents' totals before VAT, or with VAT, within the tolerance per document;
+    3. the card is no Account's key on the whole board, no Student Charge row's reference sits on it, and a TAX INVOICE
+       among the cited documents sits on it: a company is issued tax invoices, and a card of invoice-receipts alone may be
+       a person's (the same review, 2: one invoice-receipt cited at its amount took a person's card, and the person's own
+       payment moved into the companies' tab);
+    4. no other Account's evidence names the same card (5: one card made two Accounts', its documents shown by the last).
+    A card found so is shown by its Account's name (`named_by_account`), never by the name in the books."""
     own = account_cards(accounts)
+    keyed = set(all_keys or {}) | {c for cs in own.values() for c in cs}
     student_cards = {card_of(d) for n in student_cited for d in books.holders.get(str(n), []) if card_of(d)}
-    plain_sides = plain_sides or {}
-    owners: dict = defaultdict(set)
-    for aid, cs in own.items():
-        for c in cs:
-            owners[c].add(aid)
-    extra: dict = defaultdict(set)
+    may_cite: dict = defaultdict(set)          # number -> the Accounts whose live charges cite or may cite it
+    for r in rows:
+        if _live(r) and _real_account(r):
+            for n in refs_of(r)[0]:
+                may_cite[n].add(r.get("account_id"))
+    claims: dict = defaultdict(set)            # card -> the Accounts whose evidence names it
     for g_rows, g_nums in _groups(rows):
         aids = {r.get("account_id") for r in g_rows}
         if len(aids) != 1 or not all(_real_account(r) and r.get("amount_known") for r in g_rows):
+            continue
+        aid = next(iter(aids))
+        if any(may_cite.get(n, set()) - {aid} for n in g_nums):
             continue
         docs = {n: _one(books, n) for n in g_nums}
         if any(d is None for d in docs.values()):
@@ -186,15 +204,16 @@ def evidence(rows: list, books: Books, accounts: list, plain_sides: Optional[dic
         billed = sum((money_of(r.get("amount")) or ZERO for r in g_rows), ZERO)
         if not any(_balanced(billed, [f(d) for d in docs.values()]) for f in (signed_excl, signed_incl)):
             continue
-        aid = aids.pop()
         for d in docs.values():
             c = card_of(d)
-            if not c or c in own.get(aid, set()) or (owners.get(c, set()) - {aid}) or c in student_cards:
+            if not c or c in keyed or c in student_cards:
                 continue
-            if (plain_sides.get(c) or ("",))[0] == "student" and not any(
-                    card_of(x) == c and role(x.get("doc_type")) == INVOICE for x in docs.values()):
-                continue
-            extra[aid].add(c)
+            if any(card_of(x) == c and role(x.get("doc_type")) == INVOICE for x in docs.values()):
+                claims[c].add(aid)
+    extra: dict = defaultdict(set)
+    for c, aids in claims.items():
+        if len(aids) == 1:
+            extra[next(iter(aids))].add(c)
     names = {str(a.get("id")): str(a.get("name") or "") for a in accounts or ()}
     cards = {aid: set(own.get(aid, set())) | extra.get(aid, set()) for aid in set(own) | set(extra)}
     return {"cards": cards, "extra": {a: set(c) for a, c in extra.items()}, "names": names}
@@ -253,45 +272,62 @@ def wants_offer(r: dict) -> bool:
     return str(r.get("billing_idx") or "") in BILLABLE and _open_cell(r)
 
 
-def candidates(r: dict, documents: list, books: Books, cards: set, cited: set) -> list:
-    """FR-D2 (1)-(5) for one charge: the documents it may be proposed, codes applied."""
+def candidates(r: dict, by_card: dict, books: Books, cards: set, cited: set) -> list:
+    """FR-D2 (1)-(5) for one charge: the documents it may be proposed, codes applied. `by_card`: the documents by card
+    (`proposals`; the review of 02.12: rows times documents grew to seconds a computation)."""
     amount = money_of(r.get("amount"))
     mine = row_codes(r)
     out = []
-    for d in documents:
-        n = number_of(d)
-        if n is None or n in cited or books.counts(n, cards, (INVOICE, INVOICE_RECEIPT)) is not d:
-            continue
-        excl = money_of(d.get("total_excl"))
-        if excl is None or abs(excl - amount) > TOL or not in_window(r, d):
-            continue
-        theirs = set(d.get("codes") or ())
-        if theirs and not (theirs & mine):
-            continue
-        out.append(d)
+    for c in cards:
+        for d in by_card.get(c, ()):
+            n = number_of(d)
+            if n is None or n in cited or books.counts(n, cards, (INVOICE, INVOICE_RECEIPT)) is not d:
+                continue
+            excl = money_of(d.get("total_excl"))
+            if excl is None or abs(excl - amount) > TOL or not in_window(r, d):
+                continue
+            theirs = set(d.get("codes") or ())
+            if theirs and not (theirs & mine):
+                continue
+            out.append(d)
+    out.sort(key=lambda d: int(number_of(d) or 0))
     coded = [d for d in out if set(d.get("codes") or ()) & mine]
     return coded or out
 
 
-def proposals(rows: list, documents: list, books: Books, ev: dict, cited: set) -> dict:
+def proposals(rows: list, documents: list, books: Books, ev: dict, cited: set, elsewhere: Iterable = ()) -> dict:
     """{item id: {"values": {"number"}, "documents": [number], "doc": the document, "billed": bool}} - rule 2: one
     candidate, held by no other charge. `cited`: every number a row of either charge board cites (loose numbers of an
-    unreadable cell too: a document a row may cite is never proposed). A billed charge claims first (monday says its
-    invoice was issued): the charges not billed yet are offered only what no billed charge could take - the live copy of
-    02.12 showed why, a monthly charge's next month, not billed yet and of the same amount, took Fastlane's November
-    invoice from its billed charge, and neither was proposed."""
+    unreadable cell too: a document a row may cite is never proposed). `elsewhere`: the numbers D4 proposes to the
+    students' payments - one of them a charge could take is held by two, and is proposed to neither (app/desk/books.py
+    drops it from D4 too: `collisions`). A billed charge claims first (monday says its invoice was issued): the charges
+    not billed yet are offered only what no billed charge could take - the live copy of 02.12 showed why, a monthly
+    charge's next month, not billed yet and of the same amount, took the billed month's invoice, and neither was
+    proposed. Returns the proposals and, under the key None, the numbers held with D4's (`collisions`)."""
     cards = ev.get("cards") or {}
+    by_card: dict = defaultdict(list)
+    for d in documents:
+        c = card_of(d)
+        if c:
+            by_card[c].append(d)
+    elsewhere = set(elsewhere)
     out: dict = {}
     taken: set = set()
+    collide: set = set()
     for billed, wants in ((True, wants_number), (False, wants_offer)):
-        found = {r["id"]: [d for d in candidates(r, documents, books, cards.get(r["account_id"], set()), cited)
-                           if number_of(d) not in taken] for r in rows if wants(r)}
+        found = {}
+        for r in rows:
+            if wants(r):
+                ds = candidates(r, by_card, books, cards.get(r["account_id"], set()), cited)
+                collide |= {number_of(d) for d in ds if number_of(d) in elsewhere}
+                found[r["id"]] = [d for d in ds if number_of(d) not in taken and number_of(d) not in elsewhere]
         held = Counter(number_of(d) for ds in found.values() for d in ds)
         for item_id, ds in found.items():
             if len(ds) == 1 and held[number_of(ds[0])] == 1:
                 n = number_of(ds[0])
                 out[item_id] = {"values": {"number": n}, "documents": [n], "doc": ds[0], "billed": billed}
         taken |= set(held)       # every candidate of a billed charge, proposed or not: never offered to one not billed
+    out[None] = collide
     return out
 
 
@@ -299,8 +335,11 @@ def proposals(rows: list, documents: list, books: Books, ev: dict, cited: set) -
 def cancelled_pairs(documents: list, books: Books) -> dict:
     """{invoice number: the credit's number} of every invoice a credit cancels whole: a valid credit (a credit note, or an
     invoice below zero: FR-4's kind) that names numbers, each the one valid invoice carrying it, whose total before VAT is
-    theirs together within the tolerance per invoice. A credit of part cancels nothing here: it stays a credit."""
-    out = {}
+    theirs together within the tolerance per invoice. A credit of part cancels nothing here: it stays a credit. An invoice
+    two such credits name is cancelled by neither, and a credit one of whose invoices is so is no pair (the review of
+    02.12, 7c: the answer depended on the documents' order, and one invoice was counted twice)."""
+    whole: dict = {}             # credit number -> the invoices it cancels whole
+    claims: dict = defaultdict(set)
     for c in documents:
         if c.get("status") != VALID_STATUS or kind_of(c) != "credit":
             continue
@@ -310,17 +349,27 @@ def cancelled_pairs(documents: list, books: Books) -> dict:
             continue
         totals = [money_of(d.get("total_excl")) for _n, d in invoices]
         size = money_of(c.get("total_excl"))
-        if size is None or any(t is None for t in totals):
+        if size is None or any(t is None for t in totals) or number_of(c) is None:
             continue
         if abs(abs(size) - sum((abs(t) for t in totals), ZERO)) <= TOL * len(totals):
+            whole[number_of(c)] = [n for n, _d in invoices]
             for n, _d in invoices:
-                out[n] = number_of(c) or ""
+                claims[n].add(number_of(c))
+    out = {}
+    for credit, invoices in whole.items():
+        if all(claims[n] == {credit} for n in invoices):
+            for n in invoices:
+                out[n] = credit
     return out
 
 
-def row_month(r: dict, nums: list, books: Books) -> Optional[str]:
-    """A charge's month: the earliest of the documents it cites, else its demand day's, else its "B2B2C Month"."""
+def row_month(r: dict, nums: list, books: Books, fill: Optional[dict] = None) -> Optional[str]:
+    """A charge's month: the earliest of the documents it cites, else the one FR-D2 proposes it (the review of 02.12,
+    7a: a charge billed with a demand day after its invoice's month was in no month while its invoice was said under it),
+    else its demand day's, else its "B2B2C Month"."""
     days = [day_of(d.get("value_date")) for d in (_one(books, n) for n in nums) if d is not None]
+    if fill and fill.get("doc"):
+        days.append(day_of(fill["doc"].get("value_date")))
     days = [x for x in days if x is not None]
     if days:
         return month_of(min(days))
@@ -337,23 +386,28 @@ def _gap(kind: str, **more: Any) -> dict:
 
 def _row_ref(r: dict) -> dict:
     return {"id": str(r["id"]), "name": str(r.get("name") or ""), "account": str(r.get("account") or ""),
-            "amount": money_of(r.get("amount")) if r.get("amount_known") else None}
+            "amount": money_of(r.get("amount")) if r.get("amount_known") else None, "billing": str(r.get("billing") or "")}
 
 
-def _doc_ref(d: dict, show_card: bool = True) -> dict:
-    """A document as a gap says it. `show_card` False: a card that is no company's (a student's, keyed by an ID number in
-    the books) is never named in the companies' tab - a charge citing a student's document by mistake says only that."""
+def _doc_ref(d: dict, company: bool = True) -> dict:
+    """A document as a gap says it. A document the desk does not count as a company's (a student's, an unclear card's) is
+    said by its number alone - the number the charge itself cites - never its kind, day, amount or card (the hostile
+    review of 02.12, 2a: a member of B2B Charge alone was sent a student's payment's day and amount)."""
+    if not company:
+        return {"number": number_of(d) or ""}
     return {"number": number_of(d) or "", "type": d.get("doc_type"), "type_name": type_name(d.get("doc_type")),
-            "date": _iso(day_of(d.get("value_date"))), "card": str(d.get("account_name") or "") if show_card else "",
+            "date": _iso(day_of(d.get("value_date"))), "card": str(d.get("account_name") or ""),
             "amount": money_of(d.get("total_excl"))}
 
 
 def row_gap(r: dict, nums: list, readable: bool, books: Books, keys: dict, cards: set, pairs: dict,
             not_yet: Callable[[str], bool], company_doc: Callable[[dict], bool]) -> Optional[dict]:
     """The first gap of a billed charge, in GAPS' order, or None when its numbers are its invoices. A number not yet in the
-    copy (`not_yet`: just past the end of its series) is no gap: the next hourly tick reads it. `keys`: every company's
-    cards ({card: [Account names]}, the Accounts' keys with evidence's); `company_doc(d)`: whether the desk counts the
-    document as a company's - only then is its card named (a student's card never is)."""
+    copy (`not_yet`: just past the end of its series) is no gap, and the numbers after it are judged all the same (the
+    review of 02.12, 6). `keys`: every company's cards ({card: [Account names]}, the Accounts' keys with evidence's);
+    `company_doc(d)`: whether the desk counts the document as a company's - only then is more than its number said. A
+    document on a card the copy masked ("#": a key of six digits or more) names no card, and its card is not judged: the
+    desk cannot know whose it is (9)."""
     if not readable:
         return _gap("ref_unreadable", row=_row_ref(r), cell=str(r.get("invoice") or ""))
     negative = (money_of(r.get("amount")) or ZERO) < 0
@@ -362,7 +416,7 @@ def row_gap(r: dict, nums: list, readable: bool, books: Books, keys: dict, cards
         valid = [d for d in held if d.get("status") == VALID_STATUS]
         if not held:
             if not_yet(n):
-                return None
+                continue
             return _gap("ref_not_found", row=_row_ref(r), number=n)
         if len(held) > 1:
             return _gap("ref_twice", row=_row_ref(r), number=n)
@@ -370,13 +424,13 @@ def row_gap(r: dict, nums: list, readable: bool, books: Books, keys: dict, cards
             return _gap("ref_draft", row=_row_ref(r), number=n)
         d = valid[0]
         k, c = kind_of(d), card_of(d)
-        ref = _doc_ref(d, show_card=company_doc(d))
+        ref = _doc_ref(d, company=company_doc(d))
         if k is None or (k == "credit") != negative:
             return _gap("ref_not_invoice", row=_row_ref(r), number=n, document=ref)
         if k == "invoice" and n in pairs:
             return _gap("ref_cancelled", row=_row_ref(r), number=n, credit=pairs[n], document=ref)
-        if _real_account(r) and c not in cards:
-            others = sorted(set((keys or {}).get(c) or []) - {"", str(r.get("account") or "")}) if c else []
+        if _real_account(r) and c and c not in cards:
+            others = sorted(set((keys or {}).get(c) or []) - {"", str(r.get("account") or "")})
             if others:
                 return _gap("ref_other_company", row=_row_ref(r), number=n, document=ref, accounts=others)
             return _gap("ref_other_card", row=_row_ref(r), number=n, document=ref)
@@ -391,16 +445,19 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
     either board cites; `fills`: FR-D2's proposals (`proposals`). An invoice no charge cites that FR-D2 proposes is a gap
     `doc_no_row` with `proposed_to`, its charge: app/desk/books.py `merge` says it under that charge while the proposal is
     shown, and as an invoice no charge cites once it is not ("לא להציע", or a part held from another reading) -
-    `shown_gaps`."""
+    `shown_gaps`. A charge that is not billed and cites a standing invoice of a company is a gap too, `ref_not_billed`
+    (the review of 02.12, 4: the invoice was cited and the charge not billed, so neither side said it)."""
     shown = months_back(today)
     span = set(shown)
     cards_of = ev.get("cards") or {}
     keys = keys if keys is not None else {c: [(ev.get("names") or {}).get(a, "") for a in aids]
                                           for c, aids in owners_of(ev).items()}
     pairs = cancelled_pairs(documents, books)
-    proposed = {f["values"]["number"]: item_id for item_id, f in (fills or {}).items() if f.get("billed", True)}
-    offered = {f["values"]["number"]: item_id for item_id, f in (fills or {}).items() if not f.get("billed", True)}
+    fills = {k: v for k, v in (fills or {}).items() if k is not None}
+    proposed = {f["values"]["number"]: item_id for item_id, f in fills.items() if f.get("billed", True)}
+    offered = {f["values"]["number"]: item_id for item_id, f in fills.items() if not f.get("billed", True)}
     by_id = {str(r["id"]): r for r in rows}
+    company_doc = lambda d: sides_where(d) == "companies"   # noqa: E731
 
     def sums() -> dict:
         return {"count": 0, "total": ZERO}
@@ -415,28 +472,40 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
     group_of = {r["id"]: i for i, (g_rows, _g_nums) in enumerate(all_groups) for r in g_rows}
     judged_groups: set = set()
     for r in rows:
-        if str(r.get("billing_idx") or "") != str(B_BILLED):
-            continue
         nums, readable = refs_of(r)
-        m = row_month(r, nums if readable else [], books)
-        place = out[m] if m in span else no_month if m is None else None
+        if str(r.get("billing_idx") or "") != str(B_BILLED):
+            # the review of 02.12 (4): a charge not billed whose cell cites a company's standing invoice
+            for n in (nums if readable else []):
+                d = _one(books, n)
+                if d is None or kind_of(d) != "invoice" or n in pairs or not company_doc(d):
+                    continue
+                day = day_of(d.get("value_date"))
+                if day is not None and month_of(day) in span:
+                    out[month_of(day)]["gaps"].append(_gap("ref_not_billed", row=_row_ref(r), number=n,
+                                                           document=_doc_ref(d)))
+            continue
+        fill = fills.get(str(r["id"]))
+        m = row_month(r, nums if readable else [], books, fill)
         if m is not None and m not in span:
             if m > shown[0]:
                 later["count"] += 1
             continue
+        place = out[m] if m is not None else no_month
         amount = money_of(r.get("amount")) if r.get("amount_known") else None
         if amount is not None and amount > 0:
             place["billed"]["count"] += 1
             place["billed"]["total"] += amount
         cards = cards_of.get(r.get("account_id"), set())
+        if not readable:   # the review of 02.12 (9): "ראה מייל" names no number and is no empty cell
+            place["gaps"].append(_gap("ref_unreadable", row=_row_ref(r), cell=str(r.get("invoice") or "")))
+            continue
         if not nums:
-            fill = fills.get(str(r["id"])) if fills else None
             g = _gap("billed_no_ref", row=_row_ref(r))
             if fill:
                 g["offer"] = dict(_doc_ref(fill["doc"]), number=fill["values"]["number"])
             place["gaps"].append(g)
             continue
-        g = row_gap(r, nums, readable, books, keys, cards, pairs, not_yet, lambda d: sides_where(d) == "companies")
+        g = row_gap(r, nums, readable, books, keys, cards, pairs, not_yet, company_doc)
         if g is not None:
             place["gaps"].append(g)
             continue
@@ -458,9 +527,16 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
                                       difference=billed - issued))
 
     # the books' side: every invoice and credit of the companies' cards, in its own month
+    def month_held(n: str) -> bool:
+        """Whether the invoice a pair cancels is in one of the view's months: else its credit is counted as a credit (the
+        review of 02.12, 7b: a credit of the view's first month cancelling an invoice before it was in no column)."""
+        d = _one(books, n)
+        day = day_of(d.get("value_date")) if d else None
+        return bool(day) and month_of(day) in span and company_doc(d)
+
     for d in documents:
         k = kind_of(d)
-        if k is None or sides_where(d) != "companies":
+        if k is None or not company_doc(d):
             continue
         day = day_of(d.get("value_date"))
         m = month_of(day) if day else None
@@ -469,7 +545,7 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
         n, size = number_of(d), abs(money_of(d.get("total_excl")) or ZERO)
         slot = out[m]
         if k == "invoice":
-            if n in pairs:
+            if n in pairs and month_held(n):
                 slot["cancelled"]["count"] += 1
                 slot["cancelled"]["total"] += size
             else:
@@ -483,11 +559,11 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
                         g["offered_to"] = _row_ref(by_id[offered[n]])
                     slot["gaps"].append(g)
         else:
-            named = numbers_named(d.get("refs_in_text")) or []
-            if not (named and all(pairs.get(x) == n for x in named)):
+            mine = [x for x, credit in pairs.items() if credit == n]
+            if not (mine and all(month_held(x) for x in mine)):
                 slot["credits"]["count"] += 1
                 slot["credits"]["total"] += size
-            if not named and n not in cited:
+            if not (numbers_named(d.get("refs_in_text")) or []) and n not in cited:
                 g = _gap("credit_names_nothing", document=_doc_ref(d))
                 twin = _twin(d, documents, books, pairs, cited)
                 if twin is not None:
