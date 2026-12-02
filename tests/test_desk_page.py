@@ -754,6 +754,9 @@ def test_every_monday_request_of_the_page_goes_through_the_one_door():
     assert paged.startswith('"query (') and "mutation" not in paged and "items(ids: $i, limit: $n)" in paged
     citing = re.search(r'var READ_CITING = ("[^;]*);', page).group(1)
     assert citing.startswith('"query (') and "mutation" not in citing and "items_page_by_column_values(" in citing
+    # 02.12: the check before "סימון חויב" writes the books' number (offerCited) reads through the batch's door, citingRows
+    for name, end in (("offerCited", "stopOffer"), ("citedElsewhere", "uncheckedWords")):
+        assert "citingRows(" in page[page.index("function " + name + "("):page.index("function " + end + "(")]
     update = page[page.index("function mondayUpdate("):page.index("function readRows(")]
     assert "mondayCall(WRITE_UPDATE" in update and "!CAN_UPDATE" in update and "UPDATE_BOARDS" in update
     assert ".api(" not in code_of(GLUE)

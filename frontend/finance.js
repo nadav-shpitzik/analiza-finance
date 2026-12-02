@@ -3081,10 +3081,7 @@
   /* right before the books' number is written: the rows of the board whose cell already holds it, read as the person in
      one request (READ_CITING). "" when none but this row; a check that cannot be made stops the write, never passes it */
   function offerCited(boardId, o, row) {
-    return mondayCall(READ_CITING, { b: String(boardId), c: o.column, v: [o.value] }).then(function (data) {
-      var page = data && data.items_page_by_column_values;
-      if (!page || !Array.isArray(page.items)) { return CITED_UNCHECKED + "."; }
-      var others = page.items.filter(function (x) { return x && x.id != null && String(x.id) !== String(row.id); });
+    return citingRows(boardId, o.column, o.value, row.id).then(function (others) {
       return others.length ? "כבר יש \"" + o.value + "\" באסמכתת חשבונית של שורה אחרת במאנדיי: \"" + (others[0].name || others[0].id) + "\"." : "";
     }, function () { return CITED_UNCHECKED + "."; });
   }
@@ -3416,13 +3413,20 @@
      in one request (READ_CITING). "" when none but this row; else why, naming the other row as monday does. An answer of
      another shape fails the row - it is never taken as "none" */
   var CITED_UNCHECKED = "לא נבדק במאנדיי אם שורה אחרת כבר מפנה למספר הזה";
+  /* the one door of READ_CITING, for a batch's row (citedElsewhere) and a single action's offer (offerCited) alike: the
+     board's rows other than rowId whose column already holds value, read as the person in one request. An answer of
+     another shape throws - it is never taken as "none" */
+  function citingRows(boardId, column, value, rowId) {
+    return mondayCall(READ_CITING, { b: String(boardId), c: column, v: [value] }).then(function (data) {
+      var page = data && data.items_page_by_column_values;
+      if (!page || !Array.isArray(page.items)) { throw { code: "monday", text: "items_page_by_column_values" }; }
+      return page.items.filter(function (x) { return x && x.id != null && String(x.id) !== String(rowId); });
+    });
+  }
   function citedElsewhere(boardId, a, it) {
     var n = fillAction(a) ? numberWritten(a, it.plan) : null;
     if (!n) { return Promise.resolve(""); }
-    return mondayCall(READ_CITING, { b: String(boardId), c: n.column, v: [n.value] }).then(function (data) {
-      var page = data && data.items_page_by_column_values;
-      if (!page || !Array.isArray(page.items)) { throw { code: "monday", text: "items_page_by_column_values" }; }
-      var others = page.items.filter(function (x) { return x && x.id != null && String(x.id) !== String(it.row.id); });
+    return citingRows(boardId, n.column, n.value, it.row.id).then(function (others) {
       if (!others.length) { return ""; }
       return "כבר יש \"" + n.value + "\" ב" + n.title + " של שורה אחרת במאנדיי: \"" + (others[0].name || others[0].id) + "\"" +
         (others.length > 1 ? " ועוד " + NF.format(others.length - 1) : "");
