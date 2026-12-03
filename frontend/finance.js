@@ -242,7 +242,10 @@
  *      what Pini asks - the year's revenue, the debts, when they are due by the agreement, who owes them - every number the
  *      server's (app/desk/summary.py), before VAT. The page picks: a company, a run of the boxes of "מועד העברה צפוי" (each
  *      run summed on the server, `ranges`), a view; a company or an invoice opens in the companies' tab, and its way back
- *      ("חזרה לסיכום", state.b2.back.tab) returns here. Its block "the summary tab".
+ *      ("חזרה לסיכום", state.b2.back.tab) returns here. Its block "the summary tab". The QA of 03.12: each note under the
+ *      figure it qualifies (`notes_said` by part, a company's its own), how much of the past due and of each box is dated
+ *      by the demand day for want of terms (`no_terms`), the year before in the table with its own total (`last_year`), and
+ *      how many receipts have waited a week or more (`receipts.late`).
  *
  * Drawn by desk.js on the board view, into #fin-root, from /api/desk - which answers a tab only to
  * the members of the board it reads. This file adds no money up: every amount comes from the server's one
@@ -2756,42 +2759,56 @@
         return "<option value=\"" + esc(x.key) + "\"" + (x.key === f.company ? " selected" : "") + ">" + esc(x.name) + "</option>";
       }).join("") + "</select></label><span class=\"fin-figs-note\">" + esc(w.vat_note) + "</span></div>";
   }
-  /* three figures: the year's revenue (the larger), the debts, and what is still expected - each with its parts under it */
+  /* three figures: the year's revenue (the larger), the debts, and what is still expected - each with its parts under it, and
+     under them what the server says of that figure (`sumSaid`) */
   function sumFig(label, value, lines, after, main) {
     return "<div class=\"fin-sum-fig" + (main ? " fin-sum-main" : "") + "\"><dl><div class=\"fin-sum-head\"><dt>" + esc(label) +
       "</dt><dd class=\"fin-sum-big\">" + value + "</dd></div>" + lines.map(function (l) {
         return "<div class=\"fin-sum-line\"><dt>" + esc(l[0]) + "</dt><dd>" + l[1] + "</dd></div>";
       }).join("") + "</dl>" + (after || "") + "</div>";
   }
+  /* what the server says under a figure: its notes of that part ("revenue", "debts", "expected"), each a sentence of its own,
+     muted - a company chosen, its own (QA 03.12: one grey paragraph at the foot of the tab held them all, a screen below the
+     figures they qualify; the spec's rule 4 says each under its own part) */
+  function sumSaid(notes, part) {
+    return ((notes || {})[part] || []).map(function (n) { return "<p class=\"fin-sum-said\">" + esc(n) + "</p>"; }).join("");
+  }
+  /* the past due, red, and beside it how much of it is dated by the demand day for want of terms - the box "כבר עבר"'s
+     `no_terms`, as the companies' tab says its "בפיגור" (QA 03.12: 6 of the 10 past-due invoices were such, and nothing on
+     the red figure said it) */
+  function sumLateFig(late, box) {
+    var nt = (box && box.no_terms) || {};
+    return sumZero(late, "<span class=\"fin-badtext\">" + money(late) + "</span>" + (nt.count
+      ? " <small>(מזה " + money(nt.money) + " " + sumLab(sumWords().no_terms_short) + ")</small>" : ""));
+  }
   function sumFigures(s, c) {
     var w = s.words, r = s.revenue, d = s.debts, e = s.expected, v = s.vouchers;
     if (c) {
       var now = c.months.filter(function (m) { return m.now; })[0];
       return "<div class=\"fin-sum-figs\">" +
-        sumFig(w.revenue, money(c.revenue), now ? [[w.revenue_month, money(now.b2b)]] : [], "", true) +
-        sumFig(w.debts, money(c.money), [[w.debts_late, sumZero(c.late, "<span class=\"fin-badtext\">" + money(c.late) + "</span>")]],
-          "<p class=\"fin-sum-count\">" + esc(sumInvCount(c.count)) + "</p>") +
-        sumFig(w.expected, money(c.expected), [[w.debts, money(c.money)], [w.to_be, money(c.to_be)]]) + "</div>";
+        sumFig(w.revenue, money(c.revenue), now ? [[w.revenue_month, money(now.b2b)]] : [], sumSaid(c.notes_said, "revenue"), true) +
+        sumFig(w.debts, money(c.money), [[w.debts_late, sumLateFig(c.late, c.buckets.late)]],
+          "<p class=\"fin-sum-count\">" + esc(sumInvCount(c.count)) + "</p>" + sumSaid(c.notes_said, "debts")) +
+        sumFig(w.expected, money(c.expected), [[w.debts, money(c.money)], [w.to_be, money(c.to_be)]],
+          sumSaid(c.notes_said, "expected")) + "</div>";
     }
     var awv = s.small.amount_with_vat;
-    var debts = [[w.debts_late, sumZero(d.late, "<span class=\"fin-badtext\">" + money(d.late) + "</span>")]];
+    var debts = [[w.debts_late, sumLateFig(d.late, sumBox("late"))]];
     /* the spec's 4.7: charges typed with VAT in a column without it, said beside the debts (counted as typed) */
     if (awv) { debts.push([w.amount_with_vat, "<span class=\"fin-badtext\">" + NF.format(awv) + "</span>"]); }
     var expected = [[w.debts, money(d.money)], [w.to_be, money(s.to_be.money)], [w.vouchers, e.vouchers_in ? money(v.money) : NOT_SET]];
-    /* a billed voucher cohort's debt, in the debts and in the vouchers both: taken off the expected once, and said on its
-       own line, so the lines say the figure (rule 10 of app/desk/summary.py; the review of 02.12) */
-    var vb = e.voucher_billed;
-    if (e.vouchers_in && vb && vb.count) { expected.push([w.voucher_billed, money(vb.money)]); }
     return "<div class=\"fin-sum-figs\">" +
       sumFig(w.revenue, money(r.total), [[w.revenue_b2b, money(r.b2b)], [w.revenue_students, money(r.students)],
-        [w.revenue_month, money(r.month)]], "", true) +
+        [w.revenue_month, money(r.month)]], sumSaid(s.notes_said, "revenue"), true) +
       sumFig(w.debts, money(d.money), debts, "<p class=\"fin-sum-count\">" + esc(plural(d.customers, "חברה אחת", w.companies) + " · " +
-        sumInvCount(d.invoices)) + "</p>") +
-      sumFig(w.expected, money(e.money), expected, e.vouchers_in ? "" : "<p class=\"fin-sum-said\">" + esc(w.vouchers_not_in) + "</p>") +
+        sumInvCount(d.invoices)) + "</p>" + sumSaid(s.notes_said, "debts")) +
+      sumFig(w.expected, money(e.money), expected, (e.vouchers_in ? "" : "<p class=\"fin-sum-said\">" + esc(w.vouchers_not_in) + "</p>") +
+        sumSaid(s.notes_said, "expected")) +
       "</div>";
   }
   /* "מתי החובות צפויים להיכנס": a box per period of the expected date, "ללא מועד" only when it holds a debt; a box pressed
-     chooses it, and the boxes of the run chosen are tinted */
+     chooses it, and the boxes of the run chosen are tinted. A box says how many of its invoices are dated by the demand day
+     for want of terms (QA 03.12: a date the agreement may not give, so a debt that may not be late) */
   function sumBoxes(s, c) {
     var w = s.words, f = state.sum;
     var boxes = s.buckets.map(function (b) {
@@ -2801,7 +2818,8 @@
       return "<div class=\"fin-sum-box" + (on ? " on" : "") + (b.key === "late" && x.count ? " late" : "") + (x.count ? "" : " zero") +
         "\" role=\"button\" tabindex=\"0\" aria-pressed=\"" + on + "\" data-sum-box=\"" + esc(b.key) + "\"><span class=\"l\">" +
         esc(b.label) + "</span><span class=\"m\">" + money(x.money) + "</span><span class=\"c\">" + esc(sumInvCount(x.count)) +
-        "</span></div>";
+        "</span>" + (x.no_terms && x.no_terms.count ? "<span class=\"t\">" + sumLab(w.no_terms_short) + ": " +
+          NF.format(x.no_terms.count) + "</span>" : "") + "</div>";
     }).join("");
     return "<section class=\"fin-panel fin-sum-due\"><div class=\"fin-listhead\"><div><h2>" + esc(w.boxes) + "</h2><p class=\"fin-about\">" +
       esc(w.boxes_about) + "</p></div></div><div class=\"fin-sum-boxes\" role=\"group\" aria-label=\"" + esc(w.boxes) + "\">" + boxes +
@@ -2853,15 +2871,18 @@
           "\" data-sum-of=\"" + esc(x.key) + "\" tabindex=\"0\" title=\"" + esc(SUM_OPEN_TITLE) + "\"><td class=\"k-more\"></td>" +
           "<td class=\"k-sum-company\">חשבונית " + sumRef(i, q) +
           "<span class=\"fin-sub-said\">" + esc(i.month_label) + "</span></td><td class=\"k-sum-terms\">" +
-          (i.terms ? "<bdi>" + esc(i.terms) + "</bdi>" : NOT_SET) + "</td><td class=\"k-sum-count n\"></td><td class=\"k-sum-money n\">" +
-          sumOpenCell(i) + "</td><td class=\"k-sum-late n\"></td><td class=\"k-sum-next\">" + (i.due ? (late ? "<span class=\"fin-badtext\">" +
+          /* QA 03.12: its terms as "כל החשבוניות הפתוחות" says them ("אין תנאי תשלום", not "-"), and its own past due in the
+             column its company's line sums - the invoice's own money, nothing added */
+          sumInvTerms(x, i) + "</td><td class=\"k-sum-count n\"></td><td class=\"k-sum-money n\">" +
+          sumOpenCell(i) + "</td><td class=\"k-sum-late n\">" + (late ? sumBad(i.money) : "") + "</td><td class=\"k-sum-next\">" +
+          (i.due ? (late ? "<span class=\"fin-badtext\">" +
             esc(d(i.due)) + " · " + esc(sumDays(i.days_late)) + "</span>" : esc(d(i.due))) : NOT_SET) + "</td></tr>";
       }).join("");
     }).join("");
     var t = sumRun(c ? c.key : "*") || { count: 0, money: "0" };
     var foot = "<tfoot><tr class=\"fin-total\"><td class=\"k-more\"></td><td class=\"k-sum-company\">" + esc(w.total) + "</td>" +
-      "<td class=\"k-sum-terms\"></td><td class=\"k-sum-count n\">" + NF.format(t.count) + "</td><td class=\"k-sum-money n\">" +
-      money2(t.money) + "</td><td class=\"k-sum-late n\">" + sumBad(sumLate(c)) + "</td><td class=\"k-sum-next\"></td></tr></tfoot>";
+      "<td class=\"k-sum-terms\"></td><td class=\"k-sum-count n\">" + NF.format(t.count) + "</td><td class=\"k-sum-money n\"><b>" +
+      money2(t.money) + "</b></td><td class=\"k-sum-late n\">" + sumBad(sumLate(c)) + "</td><td class=\"k-sum-next\"></td></tr></tfoot>";
     return "<div class=\"fin-tw\" data-list=\"" + esc(listKey() + "#sum-debts") + "\"><table class=\"fin-t fin-sum-t\"><thead>" + head +
       "</thead><tbody>" + body + "</tbody>" + foot + "</table></div>";
   }
@@ -2915,45 +2936,60 @@
       "<div class=\"fin-actions\">" + views + sumDueSelect(s) + "</div></div>";
     return panel(head + (f.view === "all_invoices" ? sumInvoicesTable(s, c, q) : sumCustomersTable(s, c, q)));
   }
-  /* "הכנסות וחובות לפי חודש": January to the current month, the year's total, what falls outside the year said under it,
-     and "עוד יידרש" by its month; a company chosen: its own months, without the students */
+  /* "הכנסות וחובות לפי חודש": the table's months - January of the year before (never before January 2026) to the current
+     month - each year with its total (the year before's after its months, the year's at the foot), what falls outside the
+     table said under it with how many rows, and "עוד יידרש" by its month; a company chosen: its own months, without the
+     students (QA 03.12: on 1 January the closed year's revenue could be read nowhere on the tab) */
   function sumMonths(s, c) {
     var w = s.words, months = c ? c.months : s.months, total = c ? c.months_total : s.months_total;
+    var last = c ? c.last_year : s.last_year;
     var cols = c ? [["b2b", w.col_b2b], ["open", w.col_open_month], ["late", w.col_open_late]]
       : [["b2b", w.col_b2b], ["students", w.col_students], ["total", w.col_total], ["open", w.col_open_month], ["late", w.col_open_late]];
     function cell(k, v) { return k === "late" ? sumBad(v) : sumZero(v, k === "total" ? "<b>" + money2(v) + "</b>" : money2(v)); }
-    var head = "<tr><th class=\"k-sum-month\">" + esc(w.col_month_table) + "</th>" + cols.map(function (x) {
-      return "<th class=\"k-sum-" + x[0] + " n\">" + esc(x[1]) + "</th>";
-    }).join("") + "</tr>";
-    var body = months.map(function (m) {
+    function sums(label, t) {
+      return "<td class=\"k-sum-month\">" + esc(label) + "</td>" + cols.map(function (x) {
+        return "<td class=\"k-sum-" + x[0] + " n\">" + cell(x[0], t[x[0]]) + "</td>";
+      }).join("");
+    }
+    function monthRow(m) {
       return "<tr" + (m.now ? " class=\"fin-sum-now\"" : "") + "><td class=\"k-sum-month\">" + esc(m.label) +
         (m.now ? " <span class=\"fin-chip\">" + esc(w.now) + "</span>" : "") + "</td>" + cols.map(function (x) {
           return "<td class=\"k-sum-" + x[0] + " n\">" + cell(x[0], m[x[0]]) + "</td>";
         }).join("") + "</tr>";
-    }).join("");
-    var foot = "<tfoot><tr class=\"fin-total\"><td class=\"k-sum-month\">" + esc(w.year_total) + "</td>" + cols.map(function (x) {
-      return "<td class=\"k-sum-" + x[0] + " n\">" + cell(x[0], total[x[0]]) + "</td>";
-    }).join("") + "</tr></tfoot>";
-    /* what falls outside the year - before it, after the current month, of no month - said apart, never in its total */
+    }
+    var head = "<tr><th class=\"k-sum-month\">" + esc(w.col_month_table) + "</th>" + cols.map(function (x) {
+      return "<th class=\"k-sum-" + x[0] + " n\">" + esc(x[1]) + "</th>";
+    }).join("") + "</tr>";
+    /* a month's year read off its key ("2026-12"): the year before's months, its total line, then the year's */
+    function yearOf(m) { return Number(String(m.key).slice(0, 4)); }
+    var body = months.filter(function (m) { return yearOf(m) < s.year; }).map(monthRow).join("") +
+      (last ? "<tr class=\"fin-total fin-sum-year\">" + sums(last.label, last) + "</tr>" : "") +
+      months.filter(function (m) { return yearOf(m) === s.year; }).map(monthRow).join("");
+    var foot = "<tfoot><tr class=\"fin-total\">" + sums(w.year_total, total) + "</tr></tfoot>";
+    /* what falls outside the table - before it, after the current month, of no month - said apart with how many rows (QA
+       03.12: a note at the foot of the tab said them), never in a year's total */
     var apart = (c ? c.months_outside : s.months_outside).filter(function (o) {
       return o.count || cols.some(function (x) { return num(o[x[0]]); });
     }).map(function (o) {
       var parts = cols.filter(function (x) { return x[0] !== "total" && num(o[x[0]]); }).map(function (x) { return x[1] + " " + amountText(o[x[0]]); });
-      return "<p>" + esc(o.label + ": " + (parts.length ? parts.join(" · ") : "-")) + "</p>";
+      return "<p>" + esc(o.label + (o.count ? " (" + plural(o.count, "שורה אחת", w.rows) + ")" : "") + ": " +
+        (parts.length ? parts.join(" · ") : "-")) + "</p>";
     });
-    /* "עוד יידרש": the charges not billed yet, by their month (a month already past, red), the current one "החודש" */
+    /* "עוד יידרש": the charges not billed yet, by their month (a month already past, red), the current one "החודש"; a month
+       and its amount apart by a colon, as the line's label (QA 03.12: "ינואר 2027 ₪ 1,000" read as two numbers in one) */
     var tbm = c ? c.to_be_months : s.to_be_months, tbt = c ? c.to_be : s.to_be.money;
     var tobe = tbm.length ? "<p class=\"fin-sum-tobe\">" + sumLab(w.to_be_line) + ": " + tbm.map(function (x) {
-      return "<span class=\"fin-nw" + (x.past ? " fin-badtext" : "") + "\">" + esc(x.now ? w.now : x.label) + " " + money2(x.money) + "</span>";
-    }).join(" · ") + " · <span class=\"fin-nw\"><b>" + esc(w.total) + " " + money2(tbt) + "</b></span></p>" : "";
+      return "<span class=\"fin-nw" + (x.past ? " fin-badtext" : "") + "\">" + esc(x.now ? w.now : x.label) + ": " + money2(x.money) + "</span>";
+    }).join(" · ") + " · <span class=\"fin-nw\"><b>" + esc(w.total) + ": " + money2(tbt) + "</b></span></p>" : "";
     return panel("<div class=\"fin-listhead\"><div><h2>" + esc(w.months) + "</h2><p class=\"fin-about\">" + esc(w.months_about) + "</p></div></div>" +
       "<div class=\"fin-tw\" data-list=\"" + esc(listKey() + "#sum-months") + "\"><table class=\"fin-t fin-sum-t fin-sum-months\"><thead>" + head +
       "</thead><tbody>" + body + "</tbody>" + foot + "</table></div>" +
       (apart.length ? "<div class=\"fin-unpriced fin-sum-apart\">" + apart.join("") + "</div>" : "") + tobe);
   }
   /* four small numbers, each opening its own list: the vouchers' balance ("לפי מחזור"), the refunds to execute, the receipts'
-     queue (its oldest wait red from a week on, WAIT_LATE_DAYS), and the books' marks - counted only from a books part that
-     is current, else its own words (never a zero) */
+     queue (how many waited a week or more, red, with the oldest wait - the server's count by WAIT_LATE_DAYS, the red marks
+     of the list; QA 03.12: the oldest alone, one row of 311 days, read as a queue ten months behind), and the books' marks -
+     counted only from a books part that is current, else its own words (never a zero) */
   function sumCard(label, big, lines, go, title) {
     var press = go ? " role=\"button\" tabindex=\"0\" data-sum-go=\"" + go + "\" title=\"" + esc(title) + "\"" : "";
     return "<div class=\"fin-sum-card" + (go ? " fin-sum-go" : "") + "\"" + press + "><dl><div><dt>" + esc(label) + "</dt><dd>" + big +
@@ -2970,10 +3006,11 @@
       ? [sumLab(w.vouchers_approved) + " " + money(v.approved)].concat(v.said ? ["<span class=\"fin-badtext\">" + esc(v.said) + "</span>"] : [])
       : ["<span class=\"fin-badtext\">" + esc(v.said) + "</span>"], "vouchers", "פתיחת \"" + COHORTS_WORD + "\" בלשונית הסטודנטים"));
     cards.push(sumCard(w.refunds, NF.format(sm.refunds.count), [money(sm.refunds.money)], "refunds", students));
-    var od = sm.receipts.oldest_days;
-    cards.push(sumCard(w.receipts, NF.format(sm.receipts.count), od == null || !sm.receipts.count ? [] : [
-      "<span class=\"" + (od >= WAIT_LATE_DAYS ? "fin-badtext" : "fin-subtle") + "\">" + sumLab(w.receipts_oldest) + " " +
-        esc(od === 0 ? "מהיום" : plural(od, "יום אחד", w.days)) + "</span>"], "receipts", students));
+    var od = sm.receipts.oldest_days, rl = sm.receipts.late || 0;
+    var oldest = sumLab(w.receipts_oldest) + " " + esc(od === 0 ? "מהיום" : plural(od, "יום אחד", w.days));
+    cards.push(sumCard(w.receipts, NF.format(sm.receipts.count), od == null || !sm.receipts.count ? [] : [rl
+      ? "<span class=\"fin-badtext\">" + NF.format(rl) + " " + sumLab(rl === 1 ? w.receipts_late_one : w.receipts_late) + " · " +
+        oldest + "</span>" : "<span class=\"fin-subtle\">" + oldest + "</span>"], "receipts", students));
     if (b && b.state !== "off") {
       if (b.state === "ok") {
         /* the documents with no charge: the two lists of that name, and apart the list of those whose side is not clear,
@@ -3017,7 +3054,7 @@
     sumFix();
     var c = sumCustomer(state.sum.company);
     return "<div class=\"fin-sum\">" + sumTop(s) + sumFigures(s, c) + sumBoxes(s, c) + sumDebts(s, c) + sumMonths(s, c) +
-      (c ? "" : sumSmall(s) + (s.notes_said && s.notes_said.length ? "<p class=\"fin-sum-notes\">" + s.notes_said.map(esc).join(" ") + "</p>" : "")) +
+      (c ? "" : sumSmall(s)) +
       "</div>";
   }
 

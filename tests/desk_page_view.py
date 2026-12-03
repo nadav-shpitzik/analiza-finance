@@ -252,7 +252,8 @@ def summary_reading() -> dict:
         charge(16, billing="0", amount="800", demand="2026-12-20"),                           # next month on
         charge(17, billing="9", amount="900", account="A3", demand=""),                       # pending, an amount
         charge(18, billing="7", amount="", account="A3", demand=""),                          # pending, none
-        charge(19, billing="7", amount="1200", account="A3", demand="", course="A700"),       # a voucher cohort's
+        charge(19, billing="7", amount="1200", account="A3", demand="", course="A700"),       # a voucher cohort's course:
+                                                                                              # to be demanded (QA 03.12)
         charge(20, billing="2", amount="999", account="A5"),                                  # cancelled
         charge(21, payment="31", amount="350", demand="2026-10-01", invoice="519"),           # a label not known
         charge(22, billing="1", amount="650", account="A4", demand="2026-10-10"),             # to bill, its month past

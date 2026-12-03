@@ -372,46 +372,68 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `books_unclear`), a viewer too. Every amount before VAT: one converted with VAT is divided by `VAT_RATE` once, to the
   agora (`ex_vat`; view.py's truth rule 4, amended: the one place student and company money are added). Revenue: a charge
   billed by index with an amount, any payment status, in its demand month (else its "B2B2C Month"), and each month's
-  students' "התקבלו" less "הוחזרו" converted per month, January to the current month; a row before the year, after the
-  current month or of no month is said apart (`months_outside`, the notes), never dropped. Debts: `open_money`, a partly
+  students' "התקבלו" less "הוחזרו" converted per month, the year's months (January to the current month). The table holds
+  the year before too, never before January 2026 (`table_months`, `FIRST_MONTH`), its months and its own total
+  (`last_year`; `months_total` is the year's), so on 1 January the closed year stays on the tab (QA 03.12: its revenue
+  could be read nowhere, and 2025 was added to it); a row before the table, after the current month or of no month is said
+  apart on its own line with its count (`months_outside`), never dropped. Debts: `open_money`, a partly
   paid `balance` converted, or its whole amount when its paid amount is not typed (`partial_unknown`); an exception by the
   same rule, a payment label the desk does not know none (`status_unknown`): the companies' "יתרה פתוחה" plus the
   remainders. The expected date is the row's `due`, "עבר המועד" any debt past it (not the tab's "בפיגור"); six boxes
   (`BUCKETS`) and every contiguous run of them, for all and for each company (`ranges`), summed here: the page picks, never
-  adds. "עוד יידרש": to bill, planned, and pending with an amount, by month ("ללא חודש" with neither date), never a charge
-  whose "קוד קורס" names a priced voucher cohort (`voucher_excluded`); billed, such a charge is a debt, and its debt is
-  taken off "עוד צפוי להיגבות" once, since the cohort's balance holds it (`expected.voucher_billed`, a line and a note of
-  its own; the review of 02.12: billing it counted it twice). A charge not billed in "חריג, לבדיקה" with an amount is in
-  no sum, said (`exception_not_billed`, and in the legend's "מה לא נכנס"). The vouchers: the cohorts' "יתרה לגבייה" and
-  its approved part, converted, only when that part is `ok`. Each listed company carries the same figures (its months,
-  boxes, to be demanded, invoices); a charge whose account the reading did not return is "ללא חברה" with the charges of
+  adds. Each box carries `no_terms` ({money, count}): its debts dated by the demand day for want of terms - none, "אחר",
+  a word the desk does not know, no company - so late the day after their demand while the agreement may give more (QA
+  03.12: 6 of the live 10 past-due invoices). "עוד יידרש": to bill, planned, and pending with an amount, by month ("ללא
+  חודש" with neither date); a charge's "קוד קורס" is never read - a charge of a voucher cohort's course is the ministry's
+  money to Analiza (its share per graduate), not the students' balance, so it is to be demanded, owed and expected like
+  any other (QA 03.12 dropped the exclusion of 02.12, which kept all 15 live ones out and said their money was in
+  "שוברים"). "עוד צפוי להיגבות" is the debts, the to be demanded and the vouchers when in. A charge with no amount is in
+  no sum (`no_amount`, `no_amount_billed`), and one not billed in "חריג, לבדיקה" with an amount neither
+  (`exception_not_billed`, and in the legend's "מה לא נכנס"). The vouchers: the cohorts' "יתרה לגבייה" and
+  its approved part, converted, only when that part is `ok`. Each listed company (a revenue row in the table's months, a
+  debt, or something to be demanded) carries the same figures (its months, `last_year`, boxes, to be demanded, invoices,
+  notes); a charge whose account the reading did not return is "ללא חברה" with the charges of
   none (`account_missing`: one company of the name), its line opening the one account it holds (`opens`, "" for several)
   and each invoice its own (`account`). `books.merge` lays `small.books` (the era's marks of each tab, the documents of the
   two lists with no charge and apart the unclear ones, only from a current part, else said in words true of the card -
   `BOOKS_HELD_SAID` through `books.said(held=)` - never 0) and `small.amount_with_vat` (from the months in two sides laid
   on this reading) by `summary.with_books`, never changing the cached view. Its own legend and words (`summary_legend`,
-  `summary_words`: every label a term, and the legend's own line `legend_about`), its notes as sentences (`notes_said`).
+  `summary_words`: every label a term, and the legend's own line `legend_about`). Its notes are counted (`notes`) and said
+  under the figure each qualifies (`notes_said`, {revenue, debts, expected}, `NOTE_SAID`: a billed charge with no amount
+  under the revenue; a partly paid one counted whole and an unknown payment label under the debts; what is not billed yet
+  and in no sum under the expected), for all and for each company (QA 03.12: one grey paragraph at the tab's foot held
+  them all); a number missing, a date by the demand day and a row outside the table are said by the tab elsewhere, and
+  only counted. The receipts' queue counts those waiting a week or more (`receipts.late`, from `WAIT_LATE_DAYS`, held
+  equal to the page's by a test) beside the oldest wait.
   Usage: `TABS` gains `summary`, the kinds `sum_company` (`pick`) and
   `sum_due` (`first`, `last`, `by`) whose values are closed lists (`CHOICES`), and words under kinds of before
   (`SUMMARY_WORDS`), each sent by the page half (below). No schema change, no read of its
   own, no /health field. Tests: `tests/test_desk_summary.py` (every tie to the tabs, the boxes, the ranges, the months and
   the companies, and an oracle of the contract's definitions over random readings; the hostile review of 02.12,
-  `test_review_*`: each finding with its test, two voucher parts apart, a payment after the current month).
+  `test_review_*`: each finding with its test, two voucher parts apart, a payment after the current month; the QA of
+  03.12 on the real reading, `test_qa_*`).
   **The page half** (frontend/finance.js, its block "the summary tab"; finance.css `fin-sum-*`): the third tab, drawn only
   when the server sends `tabs.summary` and the part (`tabOffered`; an answer without it draws the two tabs, and a summary
   chosen falls back as any tab does), its words the part's own (`words`) and its legend the part's (`legendHtml` draws
   `VIEW.summary.legend` unchanged, under its own line, `legend_about`). From the top: "חברה" (a select, "כל החברות" then each company by name, "ללא חברה"
   last); three figures as cards; the boxes of "מועד העברה צפוי" (a box pressed chooses it, again every date; "ללא מועד"
   only when it holds a debt); "חובות לפי לקוח" / "כל החשבוניות הפתוחות" with the two lists of the run (the second from the
-  first box on); the months with the year's total, what falls outside the year said under it and "עוד יידרש" by month;
-  four small cards; the notes, one muted line. **It picks, never adds money**: every total, a filtered one too, is the
+  first box on); the months - the year before's, never before 2026, and its total line, then the year's with its total at
+  the foot - what falls outside the table said under it with its count, and "עוד יידרש" by month, a month and its amount
+  apart by a colon; four small cards (the receipts' red line: how many waited a week or more, and the oldest). Each figure
+  says its notes under it (`sumSaid`), the red past due its no-terms share beside it, "(מזה X בלי תנאי תשלום)"
+  (`sumLateFig`, as the companies' tab says its "בפיגור"), and each box its count; nothing at the foot. An invoice under
+  its company says its terms as "כל החשבוניות הפתוחות" does (`sumInvTerms`) and its own past due in its column (it sums
+  down); the debts' total is bold; a company's name is in the row's ink, the link colour when pointed at (`a.fin-name`'s
+  rule); only a chosen thing has the focus-coloured edge, so the revenue card stands out by size alone (QA 03.12). **It
+  picks, never adds money**: every total, a filtered one too, is the
   part's (`sumRun`: `ranges[company or "*"]["<first>:<last>"]`, every date "late:no_date"; past due in a run is the box
   "כבר עבר" when the run holds it). `test_review_every_total_on_the_tab_is_picked_from_the_part_never_added_in_the_page`
   (tests/test_desk_summary_page.py) proves it: every total of the part a sentinel no sum of its parts makes, each drawn
   where its total belongs, for every company, run and view (the review of 02.12: the fixture's part ties, so a page that
   added drew the same strings); the books card adds two counts, never money (QA 11). A company chosen (`state.sum.company`)
-  reads its own line - its figures, boxes, months without the students, invoices - opens by itself, and the students'
-  parts, the vouchers, the small cards and the notes leave the screen; a choice a newer reading lacks falls back (`sumFix`,
+  reads its own line - its figures and the notes under them, boxes, months without the students, invoices - opens by
+  itself, and the students' parts, the vouchers and the small cards leave the screen; a choice a newer reading lacks falls back (`sumFix`,
   as `scPeriod`). A name typed into a closed list ("חברה", the two of "מועד העברה צפוי") is applied when the typing stops
   (`SUM_TYPE_MS`, the browser's own second), on Enter, on leaving the list, or before any drawing (`sumTake`), once with its
   one usage event; a mouse's choice at once (the review of 02.12: a drawing between letters began the type-ahead again). A
@@ -433,7 +455,7 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `tests/test_desk_summary_page.py` (node: every run for every company and all, the figures, the months, the small numbers,
   the way back, the search, the labels against `sm.legend_terms`, escaping, usage through `clean_batch`; Playwright at 1280
   and 1400: everything fits, click and Enter, the way back to the height left, a name typed into "חברה"; the review of
-  02.12, `test_review_*`).
+  02.12, `test_review_*`; the QA of 03.12, `test_qa_*`, the computed styles in Chromium too).
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

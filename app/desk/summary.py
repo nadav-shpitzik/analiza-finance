@@ -16,7 +16,12 @@ THE RULES. Every amount before VAT. A VAT-inclusive amount is converted ONCE, he
 (`ex_vat`): a partly paid charge's balance, a month of the students' money, the vouchers' balance, the refunds to execute.
 This is the one place the desk adds student money to company money (view.py's truth rule 4, amended 02.12), and only after
 that conversion.
-1. THE YEAR is the desk's day's (`today`, Israel's): its months run from January to the current month.
+1. THE YEAR is the desk's day's (`today`, Israel's): its revenue is of its months, January to the current month. THE TABLE
+   holds more: the months from January of the year before - never before FIRST_MONTH, January 2026, the desk's first (the
+   spec's 4.5) - to the current month, each year with its total line (`months_total` the year's, `last_year` the year
+   before's), so on 1 January the closed year stays on the tab, its months and its total, beside the new one (QA 03.12: on
+   1 January the year's revenue was the new year's first days, the closed year's could be read nowhere, and its debts by
+   month were one line). Two years at most: the table never grows past them (`table_months`).
 2. A CHARGE'S MONTH is the month of its "מועד דרישת תשלום"; without one, its "B2B2C Month" when that is a month
    (b2b_books.MONTH); with neither, none. That is b2b_books.row_month's fallback without its first choice: the month of the
    invoice a charge cites needs the books, and answers another question (the companies' "חשבוניות לפי חודש", ADR-0197). A
@@ -24,9 +29,10 @@ that conversion.
 3. REVENUE ("הכנסות"): a charge whose "מצב חיוב" is "חויב" by index (view.B_BILLED), with "סכום לחיוב (ללא מע"מ)" typed,
    whatever its payment status, in its month: its amount. A charge not billed yet is no revenue, its demand day come or not
    (it is "עוד יידרש"). And the students: each month's "התקבלו" less "הוחזרו" - its period of the students' tab, the same
-   rows and rules - converted once per month. The year's revenue is the sum of its months as shown. A charge or a payment
-   of a month before the year, after the current month, or of no month is no revenue of the year: each is said in its own
-   line (`months_outside`, `revenue.earlier` / `later` / `no_month`, the notes), never dropped.
+   rows and rules - converted once per month. The year's revenue is the sum of its months as shown; a month of the year
+   before is in the table under its own total, never in the year's revenue. A charge or a payment of a month before the
+   table, after the current month, or of no month is in no year's revenue: each is said in its own line under the table,
+   with how many rows it holds (`months_outside`, `revenue.earlier` / `later` / `no_month`), never dropped.
 4. A CHARGE'S DEBT ("חוב"), billed only: unpaid - its `open_money`, which is the companies' "יתרה פתוחה" (its amount; 0 when
    a status label is one the desk does not know, said in `status_unknown`); partly paid with "סכום ששולם (כולל מע"מ)" typed
    - its `balance` converted; partly paid without it - its whole amount (`partial_unknown`); paid - nothing. A charge in
@@ -35,39 +41,52 @@ that conversion.
    ("חשבונית", Pini's word): a billed charge, named by its "אסמכתת חשבונית" or "ללא מספר".
 5. THE EXPECTED TRANSFER DATE ("מועד העברה צפוי") is the row's `due`, the companies' "מועד פירעון" (view.due_by_terms):
    the end of the demand month plus the company's terms; without known terms ("", "אחר", a word the desk does not know, no
-   company) the demand day itself, said per company (`terms_said`, `by_terms`) and counted (`terms_missing`); no demand day,
-   no date. It is what the agreement says, not a forecast of when the company pays.
+   company) the demand day itself, so such an invoice is past its date the day after its demand, while the agreement may
+   give it more: said per company (`terms_said`, `by_terms`), and in every box and beside the past due by how much of it
+   (`no_terms`, rule 7; QA 03.12: 6 of the 10 past-due invoices were such, and the words over the boxes said every date was
+   the agreement's); no demand day, no date. With terms it is what the agreement says; in no case a forecast of when the
+   company pays.
 6. PAST DUE ("עבר המועד"): a debt whose expected date is before today - a partly paid remainder and a charge in "חריג,
    לבדיקה" too. The summary's own name: the companies' "מתוכה בפיגור" counts the state "בפיגור" alone.
 7. THE BOXES, in this order (BUCKETS): `late` (before today, this month's too), `m0` (the rest of the current month), `m1`
    and `m2` (the next two calendar months), `later`, `no_date`. Every debt is in exactly one box; the boxes sum to the debts,
-   for all companies and for each. `ranges` holds every contiguous run of boxes, "<first>:<last>", summed here, for all
+   for all companies and for each. Each box carries `no_terms` ({money, count}): its debts whose expected date is the demand
+   day for want of terms (rule 5). `ranges` holds every contiguous run of boxes, "<first>:<last>", summed here, for all
    companies ("*") and for each listed one: the filter "מועד העברה צפוי" picks one, never adds.
 8. TO BE DEMANDED ("עוד יידרש"): a charge not billed yet - "לחיוב החודש", "לחיוב בחודש הבא ואילך", or "ממתין לנתונים" with
-   an amount typed - by its month (rule 2; none is `no_month`, "ללא חודש", as the months' line says it); not a charge whose
-   "קוד קורס" names a cohort with a price on the voucher track (the cohorts part's lines): that cohort's balance is in the
-   vouchers already (`voucher_excluded`; live 02.12: 15 such charges, none with an amount yet). A live charge with no amount
-   typed is in no sum (`no_amount`); one not billed yet that the companies' tab puts in "חריג, לבדיקה" - "שולם" before
-   "חויב", or a label the desk does not know - is in none either, and is said (`exception_not_billed`; the review of 02.12).
+   an amount typed - by its month (rule 2; none is `no_month`, "ללא חודש", as the months' line says it). Its "קוד קורס" is not
+   read: a charge of a voucher cohort's course is the ministry's money to Analiza (its share per graduate, "לפי מסיימי
+   קורס"), not the students' balance the vouchers count, so it is to be demanded and owed like any other charge (QA 03.12:
+   the exclusion of 02.12 kept all 15 such charges out of "עוד יידרש", said they were in "שוברים", and would have kept their
+   amounts out once typed). A live charge with no amount typed is in no sum (`no_amount`, and `no_amount_billed` for one
+   billed); one not billed yet that the companies' tab puts in "חריג, לבדיקה" - "שולם" before "חויב", or a label the desk
+   does not know - is in none either, and is said (`exception_not_billed`; the review of 02.12).
 9. THE VOUCHERS ("שוברים"): the students by cohort's "יתרה לגבייה" and its part "אושר - ממתין לתשלום", converted - only when
    that part is `ok`; otherwise no money, and its own sentence (`said`) in its place.
 10. EXPECTED ("עוד צפוי להיגבות"): the debts, plus what is to be demanded, plus the vouchers when they are in
-    (`vouchers_in`) - less the debts of the billed charges whose "קוד קורס" names such a cohort: a debt like any other in
-    "חובות לקוחות", but its money is in the vouchers already, so it is counted there once, as it was before it was billed
-    (`voucher_billed`, said in its own line and note; the review of 02.12: billing it added it a second time).
+    (`vouchers_in`).
 11. THE COMPANIES: the rows of one "חברה" (its account id; `NO_ACCOUNT` "none" is one company, "ללא חברה"), listed when it
-    has a revenue row in the year (a charge billed with an amount), a debt, or something to be demanded; in the order of
-    their debt, the largest first. Each carries its own figures in the same rules, so a company chosen in the filter reads
-    every number from its own line. The sums of the companies are the totals (of revenue: of the year's rows, every one of
-    which is a listed company's). A charge whose account the reading did not return (deleted, moved, out of sight:
-    view.build_b2b names it "ללא חברה" under its own id) is "ללא חברה" here too, one company with the charges of no company,
-    as the legend says the word (the review of 02.12: two companies of one name, each with part of the money). Such a line
-    names the one company it opens in the companies' tab (`opens`, "" when it holds several), and each invoice its own
-    (`account`).
+    has a revenue row in the table's months (a charge billed with an amount), a debt, or something to be demanded; in the
+    order of their debt, the largest first. Each carries its own figures in the same rules, so a company chosen in the
+    filter reads every number from its own line, its notes too. The sums of the companies are the totals (of revenue: of
+    the table's rows, every one of which is a listed company's). A charge whose account the reading did not return
+    (deleted, moved, out of sight: view.build_b2b names it "ללא חברה" under its own id) is "ללא חברה" here too, one company
+    with the charges of no company, as the legend says the word (the review of 02.12: two companies of one name, each with
+    part of the money). Such a line names the one company it opens in the companies' tab (`opens`, "" when it holds
+    several), and each invoice its own (`account`).
 12. THE SMALL NUMBERS: the students' "החזר לביצוע" (count, and its "סכום לזיכוי" converted) and "שולם, קבלה לטיפול" (count,
-    and the days the oldest has waited, from the date the page counts from); the books' gaps and the charges typed with VAT,
-    laid by `merge` (`with_books`) only from a books part that is current - held or missing is said, never a zero, in words
-    true of this card (`BOOKS_HELD_SAID`: the tabs show a held part's marks, the card counts none).
+    how many have waited a week or more - `late`, from WAIT_LATE_DAYS, the page's own - and the days the oldest has waited,
+    from the date the page counts from; QA 03.12: one row of 311 days read as a queue ten months behind, beside 13 of a day
+    or two); the books' gaps and the charges typed with VAT, laid by `merge` (`with_books`) only from a books part that is
+    current - held or missing is said, never a zero, in words true of this card (`BOOKS_HELD_SAID`: the tabs show a held
+    part's marks, the card counts none).
+
+THE NOTES. What no sum holds, or holds otherwise, is counted (`notes`) and said under the figure it qualifies (`notes_said`,
+{part: [sentences]} for "revenue", "debts" and "expected": the spec's rule 4, said under its own part; QA 03.12: one grey
+paragraph at the foot of the tab held them all, a screen below the figures), for all companies and for each - a company
+chosen reads its own. What the tab already says elsewhere is counted and not said again: an invoice with no number ("ללא
+מספר" on its row), an expected date that is the demand day (`no_terms`, in its box and beside the past due), a row outside
+the table (its line under the table, with its count).
 
 A FAILURE of this module is its part's alone: `not_built` (state "error", its sentence), logged by class in view.py,
 never `view_error` for the two tabs.
@@ -80,16 +99,22 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Optional
 
 from . import cohorts as ch
-from .b2b_books import MONTH, codes_of
+from .b2b_books import MONTH
 from .dismissals import B2B_MARK_KINDS, MARK_KINDS
 from .view import (B2B_STATES, B2C_STATES, B_BILLED, B2B_PAY, BILLING, BOOKS_ERA_SAID, BOOKS_LIST_TITLE,
                    BOOKS_UNCLEAR_TITLE, BP_PAID, BP_PARTIAL, BP_UNPAID, HE_MONTHS, LEGEND_TITLES, NO_ACCOUNT, NO_TERMS,
                    RECEIPT_QUEUE_LABEL, TERMS_DAYS, VAT_RATE, ZERO, _dsum, _q, _quoted, day)
 
 CENT = Decimal("0.01")
+# the table's first month, ever (rule 1): the desk's window starts with January 2026 (the spec's 4.5; B2B Charge's first
+# charge is of 27.11.2025, and what comes before it is said apart, "לפני 2026")
+FIRST_MONTH = "2026-01"
+# from a week on, a receipt's wait is late (rule 12): the page's own WAIT_LATE_DAYS (frontend/finance.js), held equal by a
+# test, so the count on the card is the number of red marks in the list it opens
+WAIT_LATE_DAYS = 7
 # The boxes of "מתי החובות צפויים להיכנס", in their order (app/desk/usage.py SUMMARY_BOXES holds the same, by a test)
 BUCKETS = ("late", "m0", "m1", "m2", "later", "no_date")
-# what the months table says apart, under its total: a month before the year, after the current month, or none
+# what the months table says apart, under its totals: a month before the table, after the current month, or none
 OUTSIDE = ("earlier", "later", "no_month")
 # the companies' states not billed yet: to be demanded (rule 8)
 TO_BE_STATES = ("to_bill", "planned", "pending")
@@ -109,8 +134,10 @@ VOUCHERS_WORD = "שוברים"
 LATE_BOX, LATER_BOX, NO_DATE_BOX = "כבר עבר", "מאוחר יותר", "ללא מועד"
 NO_MONTH_WORD = "ללא חודש"
 NO_REF_WORD = "ללא מספר"
-# the line under "עוד צפוי להיגבות" when a billed voucher cohort's debt is taken off it (rule 10): "פחות" says the sign
-VOUCHER_BILLED_WORD = "פחות חובות שכבר בשוברים"
+# how much of the past due, or of a box, has an expected date that is the demand day for want of terms (rule 5): written
+# after "מזה" and an amount, and as a box's line, so the companies' chip NO_TERMS ("אין תנאי תשלום") in another form; the
+# legend holds both under one entry
+NO_TERMS_SHORT = "בלי תנאי תשלום"
 # the books' card: the documents of the list view.BOOKS_UNCLEAR_TITLE, under a word a small card can hold
 BOOKS_UNCLEAR_WORD = "מסמכים שלא ברור של מי הם"
 VAT_SAID = 'כל הסכומים ללא מע"מ'
@@ -146,9 +173,17 @@ def month_label(key: str) -> str:
     return "%s %d" % (HE_MONTHS[int(key[5:7]) - 1], int(key[:4]))
 
 
-def year_months(today: date) -> list[str]:
-    """The year's months the summary counts: January to the current month."""
-    return ["%04d-%02d" % (today.year, m) for m in range(1, today.month + 1)]
+def table_months(today: date) -> list[str]:
+    """The months of the table (rule 1): from January of the year before the desk's day - never before FIRST_MONTH - to the
+    current month. A desk day before FIRST_MONTH (none in production) has its own year's months only."""
+    now = month_key(today)
+    first = max("%04d-01" % (today.year - 1), FIRST_MONTH)
+    if first > now:
+        first = "%04d-01" % today.year
+    out = [first]
+    while out[-1] < now:
+        out.append(month_after(out[-1]))
+    return out
 
 
 def charge_month(row: dict) -> str:
@@ -160,12 +195,12 @@ def charge_month(row: dict) -> str:
 
 
 def where_of(month: str, months: list[str]) -> str:
-    """Where a month stands against the year: "year", "earlier", "later", or "no_month"."""
+    """Where a month stands against the table: "table", "earlier", "later", or "no_month"."""
     if not month:
         return "no_month"
     if month < months[0]:
         return "earlier"
-    return "later" if month > months[-1] else "year"
+    return "later" if month > months[-1] else "table"
 
 
 def due_bucket(due_iso: str, today: date) -> str:
@@ -202,8 +237,15 @@ def bucket_labels(today: date) -> dict[str, str]:
 
 
 def outside_labels(today: date) -> dict[str, str]:
-    return {"earlier": "לפני %d" % today.year, "later": "אחרי %s" % month_label(month_key(today)),
+    """The lines under the table: before its first year (in January 2027, "לפני 2026": 2025 is never added to 2026), after
+    the current month, of no month."""
+    return {"earlier": "לפני %d" % int(table_months(today)[0][:4]), "later": "אחרי %s" % month_label(month_key(today)),
             "no_month": NO_MONTH_WORD}
+
+
+def year_total_label(year: int) -> str:
+    """A year's total line in the table: 'סה"כ 2026'."""
+    return 'סה"כ %d' % year
 
 
 def terms_said(terms: str) -> tuple[str, bool]:
@@ -224,31 +266,31 @@ def account_missing(row: dict) -> bool:
             and not (row.get("account_terms") or "").strip())
 
 
-def _facts(brows: list[dict], months: list[str], today: date, voucher_codes: set) -> list[dict]:
+def _facts(brows: list[dict], months: list[str], today: date) -> list[dict]:
     """Each live charge (not "בוטל") with what the summary reads of it: its company (rule 11), its month and where that
-    stands, its revenue (or None), its debt and how, its box, and whether it is to be demanded, excluded as a voucher
-    cohort's, a billed debt of one (`voucher_billed`), has no amount, or is in "חריג, לבדיקה" before it was billed."""
+    stands against the table, its revenue (or None), its debt and how, its box, whether that box's date is its demand day
+    for want of terms (`no_terms`, rule 5), and whether it is to be demanded, has no amount (billed or not), or is in
+    "חריג, לבדיקה" before it was billed."""
     out = []
     for r in brows:
         if r["bucket"] == "cancelled":
             continue
         month = charge_month(r)
         debt, how = debt_of(r)
-        to_be = r["state"] in TO_BE_STATES
-        named = bool(codes_of(r.get("course")) & voucher_codes)    # empty unless the vouchers are in (build_summary)
-        voucher = to_be and named
+        billed = r["billing_idx"] == B_BILLED
+        to_be = r["state"] in TO_BE_STATES and r["amount_known"]
         out.append({"row": r, "key": NO_ACCOUNT if account_missing(r) else r["account_id"], "month": month,
                     "where": where_of(month, months),
-                    "revenue": r["amount"] if r["billing_idx"] == B_BILLED and r["amount_known"] else None,
+                    "revenue": r["amount"] if billed and r["amount_known"] else None,
                     "debt": debt, "how": how, "is_debt": debt != 0,
                     "bucket": due_bucket(r["due"], today) if debt != 0 else "",
-                    "to_be": to_be and not voucher and r["amount_known"], "voucher": voucher,
-                    "voucher_billed": named and debt != 0,
-                    "to_be_money": r["amount"] if to_be and not voucher and r["amount_known"] else ZERO,
-                    "no_amount": not r["amount_known"] and not voucher,
-                    "status_unknown": r["billing_idx"] == B_BILLED and "status_unknown" in r["flags"],
-                    "exception_not_billed": (r["state"] == "exception" and r["billing_idx"] != B_BILLED
-                                             and r["amount_known"])})
+                    # an expected date that is the demand day: view.due_by_terms leaves `terms` empty when it did not count
+                    "no_terms": debt != 0 and bool(r["due"]) and not r["terms"],
+                    "to_be": to_be, "to_be_money": r["amount"] if to_be else ZERO,
+                    "no_amount": not r["amount_known"] and not billed,
+                    "no_amount_billed": not r["amount_known"] and billed,
+                    "status_unknown": billed and "status_unknown" in r["flags"],
+                    "exception_not_billed": r["state"] == "exception" and not billed and r["amount_known"]})
     return out
 
 
@@ -256,8 +298,13 @@ def _cell(rows: list[dict], field: str = "debt") -> dict:
     return {"money": _dsum(f[field] for f in rows), "count": len(rows)}
 
 
+def _box(debts: list[dict]) -> dict:
+    """A box's debts, and how much of them has an expected date that is the demand day for want of terms (rule 7)."""
+    return dict(_cell(debts), no_terms=_cell([f for f in debts if f["no_terms"]]))
+
+
 def _buckets(debts: list[dict]) -> dict[str, dict]:
-    return {k: _cell([f for f in debts if f["bucket"] == k]) for k in BUCKETS}
+    return {k: _box([f for f in debts if f["bucket"] == k]) for k in BUCKETS}
 
 
 def _ranges(boxes: dict[str, dict]) -> dict[str, dict]:
@@ -294,8 +341,31 @@ def _invoice(f: dict, today: date) -> dict:
             "state": r["state"]}
 
 
+MONTH_SUMS = ("b2b", "open", "late")
+
+
+def _sums(rows: list[dict], keys: tuple = MONTH_SUMS) -> dict:
+    return {k: _dsum(x[k] for x in rows) for k in keys}
+
+
+def _notes(facts: list[dict]) -> dict:
+    """What a set of charges holds that no sum holds, or holds otherwise (THE NOTES): counts, for all or one company."""
+    debts = [f for f in facts if f["is_debt"]]
+    return {
+        # an invoice whose expected date is its demand day: its company has no terms the desk counts by (rule 5)
+        "terms_missing": sum(1 for f in debts if f["no_terms"]),
+        "ref_missing": sum(1 for f in debts if not f["row"]["invoice"]),
+        "partial_unknown": sum(1 for f in debts if f["how"] == "unknown"),
+        "status_unknown": sum(1 for f in facts if f["status_unknown"]),
+        "exception_not_billed": sum(1 for f in facts if f["exception_not_billed"]),
+        "no_amount": sum(1 for f in facts if f["no_amount"]),
+        "no_amount_billed": sum(1 for f in facts if f["no_amount_billed"]),
+    }
+
+
 def _scope(facts: list[dict], months: list[str], today: date, labels: dict) -> dict:
-    """The companies' figures of a set of charges (all of them, or one company's), in the rules above."""
+    """The companies' figures of a set of charges (all of them, or one company's), in the rules above: the year's (its
+    revenue, `months_total`), the year before's when the table holds it (`last_year`), and the table's months."""
     debts = [f for f in facts if f["is_debt"]]
     to_be = [f for f in facts if f["to_be"]]
     by_month: dict[str, list] = defaultdict(list)
@@ -304,10 +374,13 @@ def _scope(facts: list[dict], months: list[str], today: date, labels: dict) -> d
     month_rows = []
     for m in months:
         fs = by_month.get(m, [])
-        month_rows.append({"key": m, "label": month_label(m), "b2b": _dsum(f["revenue"] for f in fs if f["revenue"] is not None),
+        month_rows.append({"key": m, "label": month_label(m), "year": int(m[:4]),
+                           "b2b": _dsum(f["revenue"] for f in fs if f["revenue"] is not None),
                            "open": _dsum(f["debt"] for f in fs if f["is_debt"]),
                            "late": _dsum(f["debt"] for f in fs if f["is_debt"] and f["bucket"] == "late"),
                            "now": m == months[-1]})
+    year = [x for x in month_rows if x["year"] == today.year]
+    before = [x for x in month_rows if x["year"] < today.year]
     outside = []
     for key in OUTSIDE:
         fs = [f for f in facts if f["where"] == key and (f["revenue"] is not None or f["is_debt"])]
@@ -317,16 +390,16 @@ def _scope(facts: list[dict], months: list[str], today: date, labels: dict) -> d
     boxes = _buckets(debts)
     dues = sorted(f["row"]["due"] for f in debts if f["row"]["due"])
     invoices = sorted(debts, key=lambda f: (f["row"]["due"] or "~", f["row"]["id"]))
-    return {"revenue": _dsum(x["b2b"] for x in month_rows),
-            "revenue_count": sum(1 for f in facts if f["revenue"] is not None and f["where"] == "year"),
+    return {"revenue": _dsum(x["b2b"] for x in year),
+            "table_count": sum(1 for f in facts if f["revenue"] is not None and f["where"] == "table"),
             "money": _dsum(f["debt"] for f in debts),
             "late": boxes["late"]["money"], "count": len(debts),
             "next_due": dues[0] if dues else "", "next_late": bool(dues) and dues[0] < today.isoformat(),
             "to_be": _dsum(f["to_be_money"] for f in to_be), "to_be_count": len(to_be),
-            "boxes": boxes, "months": month_rows,
-            "months_total": {k: _dsum(x[k] for x in month_rows) for k in ("b2b", "open", "late")},
+            "boxes": boxes, "months": month_rows, "months_total": _sums(year),
+            "last_year": dict(_sums(before), year=today.year - 1, label=year_total_label(today.year - 1)) if before else None,
             "months_outside": outside, "to_be_months": _to_be_months(to_be, today),
-            "invoices": [_invoice(f, today) for f in invoices]}
+            "invoices": [_invoice(f, today) for f in invoices], "notes": _notes(facts)}
 
 
 # ---------------------------------------------------------------- the part
@@ -335,12 +408,10 @@ def build_summary(srows: list[dict], periods: list[dict], brows: list[dict], coh
     """The part `view["summary"]` of a reading's built rows and parts (view.build_view): the rules of this module's
     docstring. `srows` and `periods` are the students' tab's, `brows` the companies' tab's, `cohorts_part` the students by
     cohort; `today` the view's day."""
-    months = year_months(today)
+    months = table_months(today)
     labels = outside_labels(today)
     vouchers = _vouchers(cohorts_part)
-    voucher_codes = {x.get("code") for x in (cohorts_part or {}).get("cohorts") or []} if vouchers["state"] == "ok" else set()
-    voucher_codes.discard(None)
-    facts = _facts(brows, months, today, voucher_codes)
+    facts = _facts(brows, months, today)
     whole = _scope(facts, months, today, labels)
 
     # the students: each month's money of its period (rule 3), converted once per month
@@ -357,9 +428,12 @@ def build_summary(srows: list[dict], periods: list[dict], brows: list[dict], coh
     month_rows = []
     for m in whole["months"]:
         students = student_money.get(m["key"], ZERO)
-        month_rows.append({"key": m["key"], "label": m["label"], "b2b": m["b2b"], "students": students,
+        month_rows.append({"key": m["key"], "label": m["label"], "year": m["year"], "b2b": m["b2b"], "students": students,
                            "total": m["b2b"] + students, "open": m["open"], "late": m["late"], "now": m["now"]})
-    months_total = {k: _dsum(m[k] for m in month_rows) for k in ("b2b", "students", "total", "open", "late")}
+    every = ("b2b", "students", "total", "open", "late")
+    months_total = _sums([m for m in month_rows if m["year"] == today.year], every)
+    before = [m for m in month_rows if m["year"] < today.year]
+    last_year = dict(_sums(before, every), year=today.year - 1, label=year_total_label(today.year - 1)) if before else None
     outside = [{"key": o["key"], "label": o["label"], "b2b": o["b2b"], "students": apart_students[o["key"]],
                 "total": o["b2b"] + apart_students[o["key"]], "open": o["open"], "late": o["late"],
                 "count": o["count"] + counted.get(o["key"], 0)} for o in whole["months_outside"]]
@@ -371,8 +445,8 @@ def build_summary(srows: list[dict], periods: list[dict], brows: list[dict], coh
     customers = []
     for key, fs in groups.items():
         mine = _scope(fs, months, today, labels)
-        if not (mine["revenue_count"] or mine["count"] or mine["to_be_count"]):
-            continue   # a company of nothing this year: no revenue row, no debt, nothing to be demanded
+        if not (mine["table_count"] or mine["count"] or mine["to_be_count"]):
+            continue   # a company of nothing in the table: no revenue row, no debt, nothing to be demanded
         first = fs[0]["row"]
         said, by_terms = terms_said(first.get("account_terms") or "")
         ids = sorted({f["row"]["account_id"] for f in fs})
@@ -385,9 +459,10 @@ def build_summary(srows: list[dict], periods: list[dict], brows: list[dict], coh
             "next_due": mine["next_due"], "next_late": mine["next_late"],
             "to_be": mine["to_be"], "to_be_count": mine["to_be_count"], "expected": mine["money"] + mine["to_be"],
             "buckets": mine["boxes"],
-            "months": [{k: m[k] for k in ("key", "label", "b2b", "open", "late", "now")} for m in mine["months"]],
-            "months_total": mine["months_total"], "months_outside": mine["months_outside"],
-            "to_be_months": mine["to_be_months"], "invoices": mine["invoices"], "_ranges": _ranges(mine["boxes"])})
+            "months": [{k: m[k] for k in ("key", "label", "year", "b2b", "open", "late", "now")} for m in mine["months"]],
+            "months_total": mine["months_total"], "last_year": mine["last_year"], "months_outside": mine["months_outside"],
+            "to_be_months": mine["to_be_months"], "invoices": mine["invoices"],
+            "notes": mine["notes"], "notes_said": notes_said(mine["notes"]), "_ranges": _ranges(mine["boxes"])})
     customers.sort(key=lambda c: (-c["money"], -c["revenue"], -c["to_be"], c["name"], c["key"]))
     ranges = {"*": _ranges(whole["boxes"])}
     ranges.update({c["key"]: c.pop("_ranges") for c in customers})
@@ -400,37 +475,22 @@ def build_summary(srows: list[dict], periods: list[dict], brows: list[dict], coh
     revenue = {"total": months_total["total"], "b2b": months_total["b2b"], "students": months_total["students"],
                "month": month_rows[-1]["total"]}
     revenue.update({o["key"]: {"money": o["total"], "count": o["count"]} for o in outside})
-    debt_facts = [f for f in facts if f["is_debt"]]
-    # rule 10: a billed voucher cohort's debt, in the debts and in the vouchers both - counted once in the expected
-    in_vouchers = [f for f in debt_facts if f["voucher_billed"]]
-    voucher_billed = {"money": _dsum(f["debt"] for f in in_vouchers), "count": len(in_vouchers)}
-    notes = {
-        # an invoice whose expected date is its demand day: its company has no terms the desk counts by (rule 5)
-        "terms_missing": sum(1 for f in debt_facts if f["row"]["due"] and not f["row"]["terms"]),
-        "ref_missing": sum(1 for f in debt_facts if not f["row"]["invoice"]),
-        "partial_unknown": sum(1 for f in debt_facts if f["how"] == "unknown"),
-        "status_unknown": sum(1 for f in facts if f["status_unknown"]),
-        "voucher_billed": voucher_billed["count"],
-        "exception_not_billed": sum(1 for f in facts if f["exception_not_billed"]),
-        "voucher_excluded": sum(1 for f in facts if f["voucher"]),
-        "no_amount": sum(1 for f in facts if f["no_amount"]),
-        "earlier": revenue["earlier"]["count"], "later": revenue["later"]["count"],
-        "no_month": revenue["no_month"]["count"],
-    }
+    # the year's edges are counted on their lines under the table (`months_outside`), and here for the record
+    notes = dict(whole["notes"], earlier=revenue["earlier"]["count"], later=revenue["later"]["count"],
+                 no_month=revenue["no_month"]["count"])
     words = summary_words(today)
     return {
         "state": "ok", "reason": "", "said": "", "year": today.year, "today": today.isoformat(),
         "revenue": revenue, "debts": debts, "to_be": to_be, "vouchers": vouchers,
-        "expected": {"money": whole["money"] + whole["to_be"] + (vouchers["money"] - voucher_billed["money"] if vouchers_in
-                                                                 else ZERO),
-                     "vouchers_in": vouchers_in, "voucher_billed": voucher_billed},
+        "expected": {"money": whole["money"] + whole["to_be"] + (vouchers["money"] if vouchers_in else ZERO),
+                     "vouchers_in": vouchers_in},
         "buckets": [dict(whole["boxes"][k], key=k, label=blabels[k]) for k in BUCKETS],
         "ranges": ranges, "customers": customers,
-        "months": month_rows, "months_total": months_total, "months_outside": outside,
+        "months": month_rows, "months_total": months_total, "last_year": last_year, "months_outside": outside,
         "to_be_months": whole["to_be_months"],
         "small": {"refunds": _refunds(periods), "receipts": _receipts(periods, srows, today), "books": None,
                   "amount_with_vat": None},
-        "notes": notes, "notes_said": notes_said(notes, today), "words": words, "legend": summary_legend(today),
+        "notes": notes, "notes_said": notes_said(notes), "words": words, "legend": summary_legend(today),
     }
 
 
@@ -451,11 +511,13 @@ def _refunds(periods: list[dict]) -> dict:
 
 
 def _receipts(periods: list[dict], srows: list[dict], today: date) -> dict:
-    """The queue "שולם, קבלה לטיפול": how many (the tab's own count, its whole period), and how many days the oldest has
-    waited since its date - the date the page's "ממתין N ימים" counts from: "תאריך תקבול", else the day the row was made -
-    never below 0; None when no row of it has a date."""
+    """The queue "שולם, קבלה לטיפול": how many (the tab's own count, its whole period); how many have waited a week or
+    more (`late`: WAIT_LATE_DAYS, the page's red in the list it opens); and how many days the oldest has waited since its
+    date - the date the page's "ממתין N ימים" counts from: "תאריך תקבול", else the day the row was made - never below 0;
+    None when no row of it has a date."""
     dates = sorted(d for d in (day(r.get("date")) for r in srows if r["state"] == "receipt_pending") if d)
     return {"count": periods[0]["states"]["receipt_pending"]["count"],
+            "late": sum(1 for d in dates if (today - d).days >= WAIT_LATE_DAYS),
             "oldest_days": max((today - dates[0]).days, 0) if dates else None}
 
 
@@ -514,10 +576,12 @@ def summary_words(today: date) -> dict:
         "revenue_month": "החודש עד כה",
         "debts": DEBTS_WORD, "debts_late": "מתוכם " + LATE_SAID, "companies": "חברות", "invoices": "חשבוניות",
         "expected": EXPECTED_WORD, "to_be": TO_BE_WORD, "vouchers": VOUCHERS_WORD, "vouchers_not_in": VOUCHERS_NOT_IN,
-        "voucher_billed": VOUCHER_BILLED_WORD,
-        # the boxes
+        # how much of the past due and of each box has an expected date that is the demand day (rule 5; QA 03.12)
+        "no_terms_short": NO_TERMS_SHORT,
+        # the boxes (QA 03.12: "מה שמגיע לפי ההסכם" was false of an invoice of a company with no terms)
         "boxes": "מתי החובות צפויים להיכנס",
-        "boxes_about": "לפי %s: מה שמגיע לפי ההסכם עם החברה, לא תחזית. לחיצה על תיבה מסננת את הרשימה שמתחת." % DUE_WORD,
+        "boxes_about": ("לפי %s: מה שמגיע לפי ההסכם עם החברה, ולחברה %s - מועד דרישת התשלום. לא תחזית. לחיצה על תיבה "
+                        "מסננת את הרשימה שמתחת." % (DUE_WORD, NO_TERMS_SHORT)),
         # the two views of the same debts, and their filter; what an empty list says (the review of 02.12: the run is the
         # one chosen, so "מועד ההעברה הצפוי", never the filter's name pasted in)
         "by_customer": "חובות לפי לקוח", "all_invoices": "כל החשבוניות הפתוחות",
@@ -540,6 +604,10 @@ def summary_words(today: date) -> dict:
         "vouchers_approved": "מתוכם " + ch.PARTS["approved"]["label"],
         "refunds": B2C_STATES["refund_to_execute"]["label"], "receipts": RECEIPT_QUEUE_LABEL,
         "receipts_oldest": "הוותיק ממתין", "days": "ימים",
+        # how many of the queue have waited a week or more (rule 12; QA 03.12), one or several
+        "receipts_late_one": "ממתין שבוע ומעלה", "receipts_late": "ממתינים שבוע ומעלה",
+        # how many rows a line under the table holds (its count; QA 03.12: said in a note at the foot of the tab before)
+        "rows": "שורות",
         # the documents with no charge: the two lists of that name, and apart the list of those whose side is not clear
         # (view.BOOKS_UNCLEAR_TITLE), each under its own word (the review of 02.12)
         "books": "פערים מול חשבשבת", "books_students": "סטודנטים", "books_companies": "חברות",
@@ -552,47 +620,41 @@ def _count(n: int, one: str, many: str) -> str:
     return one if n == 1 else many % n
 
 
-def notes_said(notes: dict, today: date) -> list[str]:
-    """The notes as the page says them, under the tab: only those that are not zero, each a sentence of its own."""
-    year, cur = today.year, month_label(month_key(today))
+# the parts a note is said under, in their order on the tab
+NOTE_PARTS = ("revenue", "debts", "expected")
+# the notes said, each under the figure it qualifies, in the order they are said there (THE NOTES): a billed charge with no
+# amount is in neither revenue nor the debts, so under the first; a partly paid one counted whole and an unknown payment
+# label change the debts; what is not billed yet and in no sum changes what is expected
+NOTE_SAID = (("no_amount_billed", "revenue"), ("partial_unknown", "debts"), ("status_unknown", "debts"),
+             ("exception_not_billed", "expected"), ("no_amount", "expected"))
+# every count of `notes`: those said, and those the tab says elsewhere - an invoice with no number on its row, a date that
+# is the demand day in its box, a row outside the table on its line
+NOTE_ORDER = ("terms_missing", "ref_missing", "partial_unknown", "status_unknown", "exception_not_billed", "no_amount",
+              "no_amount_billed", "earlier", "later", "no_month")
+
+
+def notes_said(notes: dict) -> dict:
+    """The notes as the page says them: {part: [sentences]} for every part of NOTE_PARTS, only those that are not zero,
+    each a sentence of its own, under the figure it qualifies."""
     exception = _q(B2B_STATES["exception"]["label"])
     said = {
-        "terms_missing": ("לחשבונית פתוחה אחת אין תנאי תשלום שהשולחן סופר לפיהם, ולכן מועד ההעברה הצפוי שלה הוא "
-                          "מועד דרישת התשלום.",
-                          "ל-%d חשבוניות פתוחות אין תנאי תשלום שהשולחן סופר לפיהם, ולכן מועד ההעברה הצפוי שלהן הוא מועד "
-                          "דרישת התשלום."),
-        "ref_missing": ("חשבונית פתוחה אחת בלי אסמכתת חשבונית (%s)." % _q(NO_REF_WORD),
-                        "%%d חשבוניות פתוחות בלי אסמכתת חשבונית (%s)." % _q(NO_REF_WORD)),
+        "no_amount_billed": ('חיוב אחד שחויב בלי סכום לחיוב (ללא מע"מ) לא נספר בהכנסות ובחובות לקוחות.',
+                             '%d חיובים שחויבו בלי סכום לחיוב (ללא מע"מ) לא נספרו בהכנסות ובחובות לקוחות.'),
         "partial_unknown": ('בחשבונית אחת ששולמה חלקית לא הוקלד סכום ששולם (כולל מע"מ), ולכן נספר בה כל הסכום.',
                             'ב-%d חשבוניות ששולמו חלקית לא הוקלד סכום ששולם (כולל מע"מ), ולכן נספר בהן כל הסכום.'),
         "status_unknown": ("בחשבונית אחת יש בסטטוס תשלום תווית שהמסך לא מכיר, ולכן החוב שלה לא נספר.",
                            "ב-%d חשבוניות יש בסטטוס תשלום תווית שהמסך לא מכיר, ולכן החוב שלהן לא נספר."),
-        "voucher_billed": ("חשבונית פתוחה אחת של מחזור שוברים נספרה ב%s, ולא נספרה שוב ב%s: היתרה של המחזור כבר ב%s." % (
-                               _q(DEBTS_WORD), _q(EXPECTED_WORD), _q(VOUCHERS_WORD)),
-                           "%%d חשבוניות פתוחות של מחזורי שוברים נספרו ב%s, ולא נספרו שוב ב%s: היתרה של המחזורים כבר ב%s."
-                           % (_q(DEBTS_WORD), _q(EXPECTED_WORD), _q(VOUCHERS_WORD))),
         "exception_not_billed": ("חיוב אחד שעוד לא חויב נמצא ב%s בלשונית הלקוחות העסקיים, ולא נספר באף סכום כאן." % exception,
                                  "%%d חיובים שעוד לא חויבו נמצאים ב%s בלשונית הלקוחות העסקיים, ולא נספרו באף סכום כאן."
                                  % exception),
-        "no_amount": ('חיוב אחד בלי סכום לחיוב (ללא מע"מ) לא נספר באף סכום.',
-                      '%d חיובים בלי סכום לחיוב (ללא מע"מ) לא נספרו באף סכום.'),
-        "voucher_excluded": ("חיוב אחד של מחזור שוברים לא נספר ב%s: היתרה של המחזור כבר ב%s." % (
-                                 _q(TO_BE_WORD), _q(VOUCHERS_WORD)),
-                             "%%d חיובים של מחזורי שוברים לא נספרו ב%s: היתרה של המחזורים כבר ב%s." % (
-                                 _q(TO_BE_WORD), _q(VOUCHERS_WORD))),
-        "earlier": ("שורה אחת מלפני %d: מתחת לטבלה, ולא בהכנסות %d." % (year, year),
-                    "%%d שורות מלפני %d: מתחת לטבלה, ולא בהכנסות %d." % (year, year)),
-        "later": ("שורה אחת של חודש אחרי %s: מתחת לטבלה, ולא בהכנסות %d." % (cur, year),
-                  "%%d שורות של חודש אחרי %s: מתחת לטבלה, ולא בהכנסות %d." % (cur, year)),
-        "no_month": ("שורה אחת בלי חודש (בלי מועד דרישת תשלום ובלי B2B2C Month): מתחת לטבלה, ולא בהכנסות %d." % year,
-                     "%%d שורות בלי חודש (בלי מועד דרישת תשלום ובלי B2B2C Month): מתחת לטבלה, ולא בהכנסות %d." % year),
+        "no_amount": ('לא כולל חיוב אחד שעוד לא חויב ואין לו סכום לחיוב (ללא מע"מ).',
+                      'לא כולל %d חיובים שעוד לא חויבו ואין להם סכום לחיוב (ללא מע"מ).'),
     }
-    return [_count(notes[k], *said[k]) for k in NOTE_ORDER if notes.get(k)]
-
-
-# the order the notes are said in: what the debts hold first, then what no sum holds, then the year's edges
-NOTE_ORDER = ("terms_missing", "ref_missing", "partial_unknown", "status_unknown", "voucher_billed", "exception_not_billed",
-              "no_amount", "voucher_excluded", "earlier", "later", "no_month")
+    out: dict[str, list] = {part: [] for part in NOTE_PARTS}
+    for key, part in NOTE_SAID:
+        if notes.get(key):
+            out[part].append(_count(notes[key], *said[key]))
+    return out
 
 
 def summary_legend(today: date) -> list[dict]:
@@ -603,6 +665,9 @@ def summary_legend(today: date) -> list[dict]:
     billed, unpaid = _q(BILLING[B_BILLED]), _q(B2B_PAY[BP_UNPAID])
     boxes, outside = bucket_labels(today), outside_labels(today)
     exception = _q(B2B_STATES["exception"]["label"])
+    first = int(FIRST_MONTH[:4])
+    # the year before's total line, when the table holds it (rule 1)
+    closed = [year_total_label(today.year - 1)] if table_months(today)[0][:4] < str(today.year) else []
 
     def term(*keys: str) -> str:
         return " · ".join(w[k] for k in keys)
@@ -614,58 +679,60 @@ def summary_legend(today: date) -> list[dict]:
          "המספרים חיים: כשמשהו משתנה במאנדיי, הוא משתנה כאן בקריאה הבאה, גם בחודשים שעברו. מוצגת רק למי שחבר בשני "
          "לוחות החיובים." % vat),
         (term("company", "all_companies", "no_company"),
-         "הבחירה בראש הלשונית. חברה אחת: החלקים של הלקוחות העסקיים מציגים רק אותה, ואלה יורדים מהמסך עד שחוזרים "
-         "ל%s: הסטודנטים והשוברים, %s, ארבעת המספרים הקטנים שבתחתית (גם פערים מול חשבשבת) וההערות שמתחתם. %s: "
-         "חיובים שאין להם חברה בלוח החברות, וחיובים שהחברה שלהם כבר לא מוחזרת ממאנדיי, יחד בשורה אחת. כשהם של יותר "
-         "מחברה אחת במאנדיי, השם לא נפתח בלשונית הלקוחות העסקיים, וכל חשבונית נפתחת בחברה שלה."
+         "הבחירה בראש הלשונית. חברה אחת: החלקים של הלקוחות העסקיים מציגים רק אותה, וגם מה שכתוב מתחת למספרים שלמעלה הוא "
+         "שלה. אלה יורדים מהמסך עד שחוזרים ל%s: הסטודנטים והשוברים, %s, וארבעת המספרים הקטנים שבתחתית (גם פערים מול "
+         "חשבשבת). %s: חיובים שאין להם חברה בלוח החברות, וחיובים שהחברה שלהם כבר לא מוחזרת ממאנדיי, יחד בשורה אחת. "
+         "כשהם של יותר מחברה אחת במאנדיי, השם לא נפתח בלשונית הלקוחות העסקיים, וכל חשבונית נפתחת בחברה שלה."
          % (_q(ALL_COMPANIES), w["amount_with_vat"], NO_COMPANY)),
         (term("revenue", "revenue_b2b", "revenue_students", "revenue_month"),
          "מינואר %d ועד החודש הנוכחי. לקוחות עסקיים: סכום לחיוב (ללא מע\"מ) של כל חיוב במצב חיוב %s, בכל סטטוס תשלום, "
-         "בחודש של מועד דרישת התשלום שלו (ובלעדיו, בחודש שב-B2B2C Month). חיוב שעוד לא חויב אינו הכנסה: הוא ב%s, חוץ "
-         "מחיוב ב%s, שלא נספר כאן ונאמר בהערות שבתחתית. "
+         "בחודש של מועד דרישת התשלום שלו (ובלעדיו, בחודש שב-B2B2C Month). חיוב שחויב בלי סכום לא נספר, ונאמר מתחת "
+         "להכנסות. חיוב שעוד לא חויב אינו הכנסה: הוא ב%s, חוץ מחיוב ב%s, שלא נספר כאן ונאמר מתחת ל%s. "
          "סטודנטים: %s פחות %s של כל חודש בלשונית הסטודנטים, מחולק ב-%s פעם אחת לכל חודש. הסכום של השנה הוא סכום "
-         "החודשים בטבלה. החודש עד כה: החודש הנוכחי. זה לא תזרים: חיוב נספר בחודש שבו נדרש התשלום, שולם או לא."
-         % (year, billed, _q(TO_BE_WORD), exception, _q("התקבלו"), _q("הוחזרו"), vat)),
+         "החודשים שלה בטבלה. החודש עד כה: החודש הנוכחי. זה לא תזרים: חיוב נספר בחודש שבו נדרש התשלום, שולם או לא."
+         % (year, billed, _q(TO_BE_WORD), exception, _q(EXPECTED_WORD), _q("התקבלו"), _q("הוחזרו"), vat)),
         ("חשבונית · %s" % w["invoices"],
          "בלשונית הזו: חיוב במצב חיוב %s, שורה אחת בלוח B2B Charge, עם המספר שבאסמכתת חשבונית שלו." % billed),
         (term("debts", "col_money"),
          "מה שחויב ועוד לא שולם: יתרה פתוחה של לשונית הלקוחות העסקיים (סכום לחיוב (ללא מע\"מ) של חיוב במצב חיוב %s "
          "וסטטוס תשלום %s או ריק), ועוד היתרה של חיוב ש%s: סכום לחיוב (ללא מע\"מ) כפול %s, פחות סכום ששולם (כולל "
          "מע\"מ), מחולק ב-%s. חיוב ששולם חלקית בלי סכום ששולם (כולל מע\"מ) נספר בכל הסכום שלו. גם חיובים ב%s נספרים "
-         "כך. חיוב שבסטטוס התשלום שלו תווית שהמסך לא מכיר לא נספר, כי ייתכן שהוא שולם. חוב של שנה קודמת נספר כאן, כי "
-         "הוא עדיין חוב. לידו: כמה חברות חייבות, וכמה חשבוניות."
+         "כך. חיוב שבסטטוס התשלום שלו תווית שהמסך לא מכיר לא נספר, כי ייתכן שהוא שולם. כמה חיובים כאלה יש כתוב מתחת "
+         "לחובות. חוב של שנה קודמת נספר כאן, כי הוא עדיין חוב. לידו: כמה חברות חייבות, וכמה חשבוניות."
          % (billed, unpaid, B2B_PAY[BP_PARTIAL], vat, vat, exception)),
         (w["due"],
          "מועד הפירעון של לשונית הלקוחות העסקיים: סוף החודש של מועד דרישת התשלום ועוד תנאי התשלום של החברה (%s); "
-         "בלי תנאי תשלום, או %s, מועד דרישת התשלום עצמו. זה מה שמגיע לפי ההסכם, לא תחזית של מתי החברה באמת תשלם."
+         "בלי תנאי תשלום, או %s, מועד דרישת התשלום עצמו. כשיש לחברה תנאי תשלום, זה מה שמגיע לפי ההסכם; כשאין, זה מועד "
+         "דרישת התשלום, וייתכן שההסכם נותן לה יותר זמן. בשני המקרים זו לא תחזית של מתי החברה באמת תשלם."
          % (_quoted(list(TERMS_DAYS)), _q("אחר"))),
         (" · ".join((LATE_SAID, w["debts_late"], w["col_late"], w["passed"], w["col_days"])),
          "חוב שמועד ההעברה הצפוי שלו לפני היום, גם יתרה של חיוב ששולם חלקית וגם חיוב ב%s. לכן הוא יכול להיות גדול "
          "מ%s של לשונית הלקוחות העסקיים, שסופר רק את השיבוץ %s. ימים אחרי המועד: כמה ימים עברו ממועד ההעברה הצפוי."
          % (exception, _q("מתוכה בפיגור"), _q(B2B_STATES["overdue"]["label"]))),
+        (" · ".join((NO_TERMS, w["no_terms_short"])),
+         "חברה בלי תנאי תשלום בלוח החברות, בתנאי תשלום %s או במילה שהשולחן לא מכיר, וחיוב בלי חברה: מועד ההעברה הצפוי "
+         "של החשבונית הוא מועד דרישת התשלום עצמו, ולכן היא עוברת את המועד כבר למחרת, גם כשההסכם נותן לחברה יותר זמן. "
+         "ליד %s ובכל תיבה כתוב כמה מהן כאלה: ייתכן שהן עוד לא באיחור לפי ההסכם. כשימולאו תנאי התשלום בלוח החברות, "
+         "המספרים יתוקנו מעצמם." % (_q("אחר"), _q(w["debts_late"]))),
         (term("expected", "to_be", "vouchers"),
-         "%s, ועוד %s, ועוד %s. %s: סכום לחיוב (ללא מע\"מ) של חיובים שעוד לא חויבו - %s, %s, ו%s עם סכום - בלי חיוב "
-         "שקוד הקורס שלו הוא מחזור עם מחיר במסלול %s: היתרה של המחזור כבר ב%s. %s: %s של %s בלשונית הסטודנטים, "
-         "מחולקת ב-%s. כשהתצוגה %s לא מוצגת, השוברים לא נכללים, וכתוב למה."
+         "%s, ועוד %s, ועוד %s. %s: סכום לחיוב (ללא מע\"מ) של חיובים שעוד לא חויבו - %s, %s, ו%s עם סכום. גם חיוב "
+         "של קורס במסלול %s נספר בו כמו כל חיוב: חיוב בלוח B2B Charge הוא כסף שחברה או משרד משלמים לאנליזה, ולא היתרה "
+         "של הסטודנטים שב%s. %s: %s של %s בלשונית הסטודנטים, מחולקת ב-%s. כשהתצוגה %s לא מוצגת, השוברים לא נכללים, "
+         "וכתוב למה. מתחת לסכום: כמה חיובים לא נכללו בו, כי אין להם סכום או שהם ב%s."
          % (DEBTS_WORD, _q(TO_BE_WORD), _q(VOUCHERS_WORD), TO_BE_WORD, _q(B2B_STATES["to_bill"]["label"]),
             _q(B2B_STATES["planned"]["label"]), _q(B2B_STATES["pending"]["label"]), _q(ch.TRACK_LABEL),
-            _q(VOUCHERS_WORD), VOUCHERS_WORD, ch.BALANCE_WORD, _q(ch.VIEW_WORD), vat, _q(ch.VIEW_WORD))),
-        (w["voucher_billed"],
-         "מתחת ל%s, רק כשיש כזה: החוב של חיוב שכבר חויב וקוד הקורס שלו הוא מחזור עם מחיר במסלול %s. הוא חוב, ולכן הוא "
-         "ב%s; אבל היתרה של המחזור כבר ב%s, ולכן הוא יורד מ%s פעם אחת, כמו לפני שחויב."
-         % (_q(EXPECTED_WORD), _q(ch.TRACK_LABEL), _q(DEBTS_WORD), _q(VOUCHERS_WORD), _q(EXPECTED_WORD))),
+            _q(VOUCHERS_WORD), VOUCHERS_WORD, ch.BALANCE_WORD, _q(ch.VIEW_WORD), vat, _q(ch.VIEW_WORD), exception)),
         (" · ".join([w["boxes"]] + [boxes[k] for k in BUCKETS]),
          "חובות לקוחות לפי מועד ההעברה הצפוי, בתיבות: %s (המועד לפני היום, גם בחודש הזה), שאר החודש הנוכחי, שני "
          "החודשים הבאים, %s, ו%s: חיוב שחויב בלי מועד דרישת תשלום. כל חוב בתיבה אחת, וסכום התיבות הוא חובות לקוחות. "
-         "לחיצה על תיבה מסננת את הרשימה שמתחת. לשוברים אין מועד, והם לא כאן." % (LATE_BOX, LATER_BOX, NO_DATE_BOX)),
+         "בתיבה כתוב גם כמה מהחשבוניות שבה %s. לחיצה על תיבה מסננת את הרשימה שמתחת. לשוברים אין מועד, והם לא כאן."
+         % (LATE_BOX, LATER_BOX, NO_DATE_BOX, NO_TERMS_SHORT)),
         (term("by_customer", "all_invoices", "all_due", "until"),
          "שתי תצוגות של אותם חובות. חובות לפי לקוח: שורה לכל חברה עם חוב - החברה בלוח החברות, תנאי התשלום שלה, כמה "
          "חשבוניות פתוחות יש לה והחוב שלהן - שנפתחת לחשבוניות הפתוחות שלה. כל החשבוניות "
          "הפתוחות: שורה לכל חוב, ממועד ההעברה הצפוי הקרוב. בשתיהן אפשר לבחור מועד העברה צפוי: תיבה אחת, טווח של "
          "תיבות, או כל המועדים. הסה\"כ הוא של מה שהבחירה משאירה, והוא מחושב בשרת. לחיצה על חברה או על חשבונית פותחת "
          "את החברה בלשונית הלקוחות העסקיים, וממנה חוזרים לכאן."),
-        (NO_TERMS, "החברה בלי תנאי תשלום בלוח החברות: מועד ההעברה הצפוי של החשבוניות שלה הוא מועד דרישת התשלום. כך גם "
-                   "בתנאי תשלום %s." % _q("אחר")),
         (w["col_next_due"], "המוקדם מבין מועדי ההעברה הצפויים של החשבוניות הפתוחות של החברה. כשהוא עבר: באדום, וכתוב "
                             "לידו %s." % _q(w["passed"])),
         (term("col_month", "no_month"),
@@ -676,13 +743,15 @@ def summary_legend(today: date) -> list[dict]:
          "בשורה של חשבונית. סכום פתוח: החוב שלה. %s: אין לה אסמכתת חשבונית במאנדיי. %s: היא שולמה חלקית, והסכום הוא מה "
          "שנשאר, ללא מע\"מ. %s: היא שולמה חלקית, וסכום ששולם (כולל מע\"מ) לא הוקלד, ולכן נספר כל הסכום לחיוב."
          % (NO_REF_WORD, w["partial"], w["partial_unknown"])),
-        (term("months", "col_month_table", "col_total", "col_open_month", "now", "year_total"),
-         "שורה לכל חודש מינואר ועד החודש הנוכחי, ושורת סה\"כ לשנה. לקוחות עסקיים וסטודנטים: ההכנסות של החודש, וסה\"כ "
-         "הכנסות שתיהן יחד. עדיין פתוח: החוב של החשבוניות שמועד דרישת התשלום שלהן באותו חודש, ומתוכו עבר המועד. "
-         "כשנבחרה חברה: רק היא, בלי סטודנטים."),
+        (" · ".join([w["months"], w["col_month_table"], w["col_total"], w["col_open_month"], w["now"]] + closed
+                    + [w["year_total"]]),
+         "שורה לכל חודש מינואר של השנה שעברה ועד החודש הנוכחי, אבל לא לפני ינואר %d, ושורת סה\"כ לכל שנה: כך ב-1 "
+         "בינואר השנה שנסגרה נשארת כאן, החודשים שלה והסה\"כ שלה, ליד השנה החדשה. לקוחות עסקיים וסטודנטים: ההכנסות של "
+         "החודש, וסה\"כ הכנסות שתיהן יחד. עדיין פתוח: החוב של החשבוניות שמועד דרישת התשלום שלהן באותו חודש, ומתוכו "
+         "עבר המועד. %s שלמעלה הן של %d בלבד. כשנבחרה חברה: רק היא, בלי סטודנטים." % (first, w["revenue"], year)),
         (" · ".join(outside[k] for k in OUTSIDE),
-         "מתחת לטבלה, כשיש בהן משהו: חשבוניות ותקבולים שהחודש שלהם לפני השנה, אחרי החודש הנוכחי, או בלי חודש. הם לא "
-         "בהכנסות של השנה, והחוב שלהם כן בחובות לקוחות."),
+         "מתחת לטבלה, כשיש בהן משהו: חשבוניות ותקבולים שהחודש שלהם לפני הטבלה, אחרי החודש הנוכחי, או בלי חודש, וכמה "
+         "שורות יש בכל אחת. הם לא בהכנסות של אף שנה, והחוב שלהם כן בחובות לקוחות."),
         (w["to_be_line"],
          "מתחת לטבלה: עוד יידרש, לפי החודש של מועד דרישת התשלום (ובלעדיו B2B2C Month), וחיובים בלי אף אחד מהם ב%s. "
          "חודש שכבר עבר: חיוב שמועד דרישת התשלום שלו עבר, ועוד לא חויב." % _q(NO_MONTH_WORD)),
@@ -691,9 +760,9 @@ def summary_legend(today: date) -> list[dict]:
          % (ch.BALANCE_WORD, _q(ch.VIEW_WORD), _q(ch.PARTS["approved"]["label"]), vat, _q(ch.TRACK_LABEL))),
         (w["refunds"], "השיבוץ בלשונית הסטודנטים: כמה החזרים אושרו והכסף עוד לא יצא, וסכום לזיכוי שלהם, מחולק ב-%s."
                        % vat),
-        (term("receipts", "receipts_oldest"),
-         "השיבוץ בלשונית הסטודנטים: כמה תקבולים מחכים לשליחת קבלה, וכמה ימים מחכה הוותיק שבהם מהתאריך שלו: תאריך "
-         "התקבול, או תאריך יצירת השורה כשאין תאריך תקבול."),
+        (term("receipts", "receipts_late_one", "receipts_late", "receipts_oldest"),
+         "השיבוץ בלשונית הסטודנטים: כמה תקבולים מחכים לשליחת קבלה; כמה מהם מחכים שבוע ומעלה, באדום כמו ברשימה; וכמה "
+         "ימים מחכה הוותיק שבהם מהתאריך שלו: תאריך התקבול, או תאריך יצירת השורה כשאין תאריך תקבול."),
         (term("books", "books_students", "books_companies", "books_documents", "books_unclear"),
          "המספר הגדול: הסימונים של חשבשבת על תקבולים וחיובים מ-%s ואילך שב%s של שתי הלשוניות, ולידו כמה בכל אחת. "
          "%s: כמה מסמכים ברשימות בשם הזה שמתחת ל%s בשתי הלשוניות. %s: כמה מסמכים ברשימה %s שמתחתן. רק כשההשוואה "
@@ -706,7 +775,11 @@ def summary_legend(today: date) -> list[dict]:
                                    % _q(ch.VIEW_WORD)),
         ("חיובים שעוד לא חויבו ב%s" % exception,
          "סטטוס תשלום %s לפני מצב חיוב %s, או תווית שהמסך לא מכיר: חיוב כזה לא באף סכום כאן, גם לא ב%s, ונאמר "
-         "בהערות שבתחתית. בלשונית הלקוחות העסקיים הוא ב%s." % (_q(B2B_PAY[BP_PAID]), billed, _q(TO_BE_WORD), exception)),
+         "מתחת ל%s. בלשונית הלקוחות העסקיים הוא ב%s."
+         % (_q(B2B_PAY[BP_PAID]), billed, _q(TO_BE_WORD), _q(EXPECTED_WORD), exception)),
+        ("חיובים בלי סכום",
+         "חיוב בלי סכום לחיוב (ללא מע\"מ) לא נספר באף סכום כאן: לא בהכנסות, לא בחובות לקוחות ולא ב%s. כמה כאלה יש "
+         "כתוב מתחת ל%s, וחיוב כזה שכבר חויב מתחת להכנסות." % (_q(TO_BE_WORD), _q(EXPECTED_WORD))),
         ("עסקאות חתומות בלי חיוב", "עסקה שעוד אין לה חיוב בלוח B2B Charge אינה באף מספר כאן."),
         (w["amount_with_vat"],
          "ליד חובות לקוחות: כמה חיובים הוקלדו כנראה כולל מע\"מ בסכום לחיוב (ללא מע\"מ), כי הסכום שלהם הוא סכום "
@@ -718,8 +791,6 @@ def summary_legend(today: date) -> list[dict]:
         ("מועד דרישת תשלום", "עמודה בלוח B2B Charge. לפיה החודש של החיוב, וממנה נספר מועד ההעברה הצפוי."),
         ("B2B2C Month", "עמודה בלוח B2B Charge: החודש שהחיוב שייך לו, בכתיב שנה-חודש. לפיה החודש של חיוב בלי מועד דרישת "
                         "תשלום."),
-        ("קוד קורס", "עמודה בלוח B2B Charge. חיוב שקוד הקורס שלו הוא מחזור עם מחיר במסלול %s לא נספר ב%s."
-                     % (_q(ch.TRACK_LABEL), _q(TO_BE_WORD))),
     ]
 
     def items(pairs) -> list[dict]:

@@ -120,6 +120,13 @@ def foot(tbl: str) -> list:
     return cells(tbl[tbl.index("<tfoot>"):tbl.index("</tfoot>")])
 
 
+def late_said(late, box: dict, w: dict) -> str:
+    """The past due on its figure, as a person reads it: red, and beside it how much of it is dated by the demand day for
+    want of terms when any is (the box "כבר עבר"'s `no_terms`; QA 03.12)."""
+    nt = box["no_terms"]
+    return money(late) + (" (מזה %s %s )" % (money(nt["money"]), w["no_terms_short"]) if nt["count"] else "")
+
+
 def runs(keys) -> list:
     """Every contiguous run of the boxes, first <= last, and every date ("", "")."""
     return [("", "")] + [(keys[i], keys[j]) for i in range(len(keys)) for j in range(i, len(keys))]
@@ -202,7 +209,7 @@ def test_the_three_figures_and_their_lines_are_the_servers_numbers(page_view):
     assert figures(html) == [
         [(w["revenue"], money(r["total"])), (w["revenue_b2b"], money(r["b2b"])), (w["revenue_students"], money(r["students"])),
          (w["revenue_month"], money(r["month"]))],
-        [(w["debts"], money(d["money"])), (w["debts_late"], money(d["late"]))],
+        [(w["debts"], money(d["money"])), (w["debts_late"], late_said(d["late"], s["buckets"][0], w))],
         [(w["expected"], money(e["money"])), (w["debts"], money(d["money"])), (w["to_be"], money(s["to_be"]["money"])),
          (w["vouchers"], money(v["money"]))]]
     assert w["revenue"] == "הכנסות 2026" and 'fin-sum-fig fin-sum-main"' in html
@@ -328,7 +335,7 @@ def test_a_company_chosen_reads_its_own_line_and_the_students_and_the_vouchers_l
     html, = render([case(company="A1")], page_view)
     now = next(m for m in a1["months"] if m["now"])
     assert figures(html) == [[(w["revenue"], money(a1["revenue"])), (w["revenue_month"], money(now["b2b"]))],
-                             [(w["debts"], money(a1["money"])), (w["debts_late"], money(a1["late"]))],
+                             [(w["debts"], money(a1["money"])), (w["debts_late"], late_said(a1["late"], a1["buckets"]["late"], w))],
                              [(w["expected"], money(a1["expected"])), (w["debts"], money(a1["money"])), (w["to_be"], money(a1["to_be"]))]]
     assert boxes(html) == [(b["key"], b["label"], money(a1["buckets"][b["key"]]["money"]),
                             "חשבונית אחת" if a1["buckets"][b["key"]]["count"] == 1 else "%d חשבוניות" % a1["buckets"][b["key"]]["count"])
@@ -346,7 +353,7 @@ def test_a_company_chosen_reads_its_own_line_and_the_students_and_the_vouchers_l
     assert "fin-sum-small" not in body and "fin-sum-notes" not in body and w["col_students"] not in months
     assert 'option value="A1" selected' in html
     tobe = text_of(body[body.index('<p class="fin-sum-tobe">'):].split("</p>")[0])
-    assert tobe.endswith("%s %s" % (w["total"], money2(a1["to_be"])))
+    assert tobe.endswith("%s: %s" % (w["total"], money2(a1["to_be"])))
 
 
 def test_a_company_chosen_and_all_again_are_sent_as_closed_words_never_which(page_view):
@@ -474,16 +481,18 @@ def test_the_months_are_the_servers_with_the_years_total_what_falls_outside_it_a
     assert '<span class="fin-chip">%s</span>' % w["now"] in months
     apart = [text_of(p) for p in re.findall(r"<p>(.*?)</p>", html[html.index("fin-sum-apart"):].split("</div>")[0])]
     earlier, later, none = s["months_outside"]
-    assert apart[0] == "%s: %s %s · %s %s · %s %s · %s %s" % (
-        earlier["label"], w["col_b2b"], money2(earlier["b2b"]), w["col_students"], money2(earlier["students"]),
+    assert apart[0] == "%s (%d %s): %s %s · %s %s · %s %s · %s %s" % (
+        earlier["label"], earlier["count"], w["rows"], w["col_b2b"], money2(earlier["b2b"]), w["col_students"], money2(earlier["students"]),
         w["col_open_month"], money2(earlier["open"]), w["col_open_late"], money2(earlier["late"]))
-    assert apart[1].startswith(later["label"] + ":") and apart[2].startswith(none["label"] + ":") and len(apart) == 3
+    # each line with how many rows it holds (QA 03.12: said in a note at the foot of the tab before)
+    assert apart[1].startswith("%s (%d %s):" % (later["label"], later["count"], w["rows"])) and len(apart) == 3
+    assert apart[2].startswith("%s (%s):" % (none["label"], "שורה אחת" if none["count"] == 1 else "%d %s" % (none["count"], w["rows"])))
     tobe = text_of(html[html.index('<p class="fin-sum-tobe">'):].split("</p>")[0]).replace(" :", ":")
-    entries = ["%s %s" % (w["now"] if x["now"] else x["label"], money2(x["money"])) for x in s["to_be_months"]]
-    assert tobe == "%s: %s · %s %s" % (w["to_be_line"], " · ".join(entries), w["total"], money2(s["to_be"]["money"]))
+    entries = ["%s: %s" % (w["now"] if x["now"] else x["label"], money2(x["money"])) for x in s["to_be_months"]]
+    assert tobe == "%s: %s · %s: %s" % (w["to_be_line"], " · ".join(entries), w["total"], money2(s["to_be"]["money"]))
     # a month already past, its demand day gone and still not billed: red
     past = next(x for x in s["to_be_months"] if x["past"])
-    assert '<span class="fin-nw fin-badtext">%s ' % past["label"] in html
+    assert '<span class="fin-nw fin-badtext">%s: ' % past["label"] in html
 
 
 def test_nothing_falls_outside_and_nothing_is_to_be_demanded_says_nothing_of_them():
@@ -508,13 +517,15 @@ def test_the_small_numbers_are_the_servers_and_the_books_are_counted_only_when_c
     cards = small_cards(html)
     assert cards == ["%s %s %s %s" % (w["small_vouchers"], money(s["vouchers"]["money"]), w["vouchers_approved"], money(s["vouchers"]["approved"])),
                      "%s %d %s" % (w["refunds"], sm_["refunds"]["count"], money(sm_["refunds"]["money"])),
-                     "%s %d %s %d %s" % (w["receipts"], sm_["receipts"]["count"], w["receipts_oldest"], sm_["receipts"]["oldest_days"], w["days"])]
-    # its oldest wait red from a week on (WAIT_LATE_DAYS, the queue's own rule)
-    assert '<span class="fin-badtext"><span class="fin-sum-lab">%s</span>' % w["receipts_oldest"] in html
+                     "%s %d %d %s · %s %d %s" % (w["receipts"], sm_["receipts"]["count"], sm_["receipts"]["late"], w["receipts_late"],
+                                                 w["receipts_oldest"], sm_["receipts"]["oldest_days"], w["days"])]
+    # how many waited a week or more, red, with the oldest wait (WAIT_LATE_DAYS, the queue's own rule; QA 03.12)
+    assert '<span class="fin-badtext">2 <span class="fin-sum-lab">%s</span> · <span class="fin-sum-lab">%s</span>' % (
+        w["receipts_late"], w["receipts_oldest"]) in html
     v = copy.deepcopy(page_view)
     v["summary"]["small"]["books"] = {"state": "ok", "as_of": "2026-11-09T08:00:00+00:00", "said": "", "b2c": 4, "b2b": 2,
                                       "documents": {"b2c": 1, "b2b": 2, "unclear": 1}}
-    v["summary"]["small"]["receipts"]["oldest_days"] = 3
+    v["summary"]["small"]["receipts"].update(oldest_days=3, late=0)
     html, = render([case()], v)
     # the documents of the two lists of their name (1 + 2), and apart the list of those whose side is not clear (1)
     assert small_cards(html)[-1] == "%s 6 %s 4 · %s 2 %s 3 %s 1" % (w["books"], w["books_students"], w["books_companies"],
@@ -531,11 +542,32 @@ def test_the_small_numbers_are_the_servers_and_the_books_are_counted_only_when_c
     assert w["books"] not in text_of(render([case()], v)[0].split("fin-sum-small")[1])
 
 
-def test_the_notes_are_the_servers_sentences_on_one_muted_line(page_view):
+def figure_said(html: str) -> list:
+    """What each figure card says under its numbers (its `fin-sum-said` sentences), in the cards' order."""
+    figs = re.split(r'<div class="fin-sum-fig(?: fin-sum-main)?">', tab_body(html))[1:]
+    return [[unescape(x) for x in re.findall(r'<p class="fin-sum-said">(.*?)</p>', f)] for f in figs]
+
+
+def test_qa_each_note_is_drawn_under_the_figure_it_qualifies_and_none_at_the_foot(page_view):
+    """QA 03.12 (important): every note was one 12.5px grey paragraph after the four small cards, a screen below the figures
+    they qualify. Each is drawn under its figure now - revenue, debts, expected, the server's own sentences - a company
+    chosen its own; and the paragraph at the foot is gone."""
     s = part_of(page_view)
     html, = render([case()], page_view)
-    notes = re.search(r'<p class="fin-sum-notes">(.*?)</p>', html).group(1)
-    assert unescape(notes) == " ".join(s["notes_said"]) and len(s["notes_said"]) == 9
+    said = s["notes_said"]
+    assert figure_said(html) == [said["revenue"], said["debts"], said["expected"]]
+    assert said["debts"] and said["expected"] and "fin-sum-notes" not in html
+    # a company chosen: its own sentences under its own figures (A1 holds 3, partly paid with no amount paid, and 21, a
+    # payment label the desk does not know); A2 holds none
+    a1, a2 = cust(s, "A1"), cust(s, "A2")
+    one, other = render([case(company="A1"), case(company="A2")], page_view)
+    assert figure_said(one) == [a1["notes_said"]["revenue"], a1["notes_said"]["debts"], a1["notes_said"]["expected"]]
+    assert len(a1["notes_said"]["debts"]) == 2 and figure_said(other) == [[], [], []]
+    # the vouchers not read: their sentence first under the expected, the notes after it
+    v = copy.deepcopy(page_view)
+    v["summary"]["vouchers"] = {"state": "unread", "money": None, "approved": None, "said": "x"}
+    v["summary"]["expected"]["vouchers_in"] = False
+    assert figure_said(render([case()], v)[0])[2] == [s["words"]["vouchers_not_in"]] + said["expected"]
 
 
 # ---- 8. the search -----------------------------------------------------------------------------------------------------
@@ -807,25 +839,22 @@ def input_value(html: str) -> str:
     return unescape(re.search(r'id="fin-q"[^>]*value="([^"]*)"', html).group(1))
 
 
-def test_review_a_billed_voucher_debt_is_taken_off_what_is_expected_on_a_line_of_its_own():
-    """Finding 1, the page: "עוד צפוי להיגבות" is the server's, and its lines say it - the billed voucher cohort's debt on a
-    line of its own under the vouchers, only when there is one, its label a term of the legend, its note said."""
+def test_qa_the_expected_holds_a_voucher_cohorts_charge_with_no_line_taking_it_off():
+    """QA 03.12 (important), the page: the line "פחות חובות שכבר בשוברים" took a billed charge of a voucher cohort's course
+    off "עוד צפוי להיגבות", its money taken for the students' balance; it is the ministry's money to Analiza. The figure
+    is the debts, the to be demanded and the vouchers, its three lines say so, and nothing on the tab says otherwise."""
     v = summary_view(_with_charges({"id": 24, "account": "A3", "amount": "1000", "invoice": "524", "course": "A700"}))
     s = part_of(v)
     w, e, d, vv = s["words"], s["expected"], s["debts"], s["vouchers"]
-    # the billed charge's 1,000 is in the debts and in the vouchers' balance: once in the figure (twice before)
-    assert vv["state"] == "ok" and D(e["money"]) == D(d["money"]) + D(s["to_be"]["money"]) + D(vv["money"]) - D("1000")
-    vb = e["voucher_billed"]
-    assert vb == {"money": "1000", "count": 1}
+    assert vv["state"] == "ok" and D(e["money"]) == D(d["money"]) + D(s["to_be"]["money"]) + D(vv["money"])
+    assert "voucher_billed" not in e and "voucher_billed" not in w
     html, = render([case()], v)
     assert figures(html)[2] == [(w["expected"], money(e["money"])), (w["debts"], money(d["money"])),
-                                (w["to_be"], money(s["to_be"]["money"])), (w["vouchers"], money(vv["money"])),
-                                (w["voucher_billed"], money(vb["money"]))]
-    assert w["voucher_billed"] in sm.legend_terms(s["legend"]) and w["voucher_billed"] in summary_labels(html)
-    notes = unescape(re.search(r'<p class="fin-sum-notes">(.*?)</p>', html).group(1))
-    assert "חשבונית פתוחה אחת של מחזור שוברים נספרה" in notes
-    # none billed: no such line
-    assert len(figures(render([case()], summary_view())[0])[2]) == 4
+                                (w["to_be"], money(s["to_be"]["money"])), (w["vouchers"], money(vv["money"]))]
+    words = text_of(tab_body(html))
+    assert "פחות חובות" not in words and "מחזור שוברים" not in words and 'כבר ב"שוברים"' not in words
+    # the charge itself: a debt of its company, like any other
+    assert any(i["id"] == "24" for i in cust(s, "A3")["invoices"])
 
 
 def test_review_no_company_is_one_line_and_each_of_its_invoices_opens_its_own_company():
@@ -1104,6 +1133,7 @@ def _poisoned(v: dict) -> tuple[dict, dict]:
     put(s["small"]["refunds"], "money", "refunds.money")
     for b in s["buckets"]:
         put(b, "money", "buckets." + b["key"])
+        put(b["no_terms"], "money", "buckets.%s.no_terms" % b["key"])
     for m in s["months"]:
         for key in ("b2b", "students", "total", "open", "late"):
             put(m, key, "months.%s.%s" % (m["key"], key))
@@ -1116,6 +1146,7 @@ def _poisoned(v: dict) -> tuple[dict, dict]:
             put(c, key, "%s.%s" % (c["key"], key))
         for b, cell in c["buckets"].items():
             put(cell, "money", "%s.buckets.%s" % (c["key"], b))
+            put(cell["no_terms"], "money", "%s.buckets.%s.no_terms" % (c["key"], b))
         for m in c["months"]:
             for key in ("b2b", "open", "late"):
                 put(m, key, "%s.months.%s.%s" % (c["key"], m["key"], key))
@@ -1138,6 +1169,10 @@ def test_review_every_total_on_the_tab_is_picked_from_the_part_never_added_in_th
              for view in ("by_customer", "all_invoices")]
     pages = render(cases, v)
     late_box = lambda c: g["%s.buckets.late" % c] if c else g["buckets.late"]  # noqa: E731
+
+    def late_fig(late: str, nt_key: str, box: dict) -> str:
+        """The red past due, its no-terms share beside it when it holds any (QA 03.12): each its own sentinel."""
+        return money(late) + (" (מזה %s %s )" % (money(g[nt_key]), w["no_terms_short"]) if box["no_terms"]["count"] else "")
     for c, html in zip(cases, pages):
         f = c["sum"]
         rkey = "%s:%s" % (f["from"], f["to"]) if f["from"] else "late:no_date"
@@ -1165,7 +1200,7 @@ def test_review_every_total_on_the_tab_is_picked_from_the_part_never_added_in_th
     assert figures(every) == [
         [(w["revenue"], money(g["revenue.total"])), (w["revenue_b2b"], money(g["revenue.b2b"])),
          (w["revenue_students"], money(g["revenue.students"])), (w["revenue_month"], money(g["revenue.month"]))],
-        [(w["debts"], money(g["debts.money"])), (w["debts_late"], money(g["debts.late"]))],
+        [(w["debts"], money(g["debts.money"])), (w["debts_late"], late_fig(g["debts.late"], "buckets.late.no_terms", s["buckets"][0]))],
         [(w["expected"], money(g["expected.money"])), (w["debts"], money(g["debts.money"])),
          (w["to_be"], money(g["to_be.money"])), (w["vouchers"], money(g["vouchers.money"]))]]
     assert [m for _k, _l, m, _c in boxes(every)] == [money(g["buckets." + k]) for k in keys]
@@ -1175,7 +1210,7 @@ def test_review_every_total_on_the_tab_is_picked_from_the_part_never_added_in_th
     assert [r[1:] for r in rows] == [[money2(g["months.%s.%s" % (m["key"], k)]) for k in ("b2b", "students", "total", "open", "late")]
                                     for m in s["months"]]
     tobe = text_of(every[every.index('<p class="fin-sum-tobe">'):].split("</p>")[0])
-    assert tobe.endswith("%s %s" % (w["total"], text_of(money2(g["to_be.money"]))))
+    assert tobe.endswith("%s: %s" % (w["total"], text_of(money2(g["to_be.money"]))))
     for m in s["to_be_months"]:
         assert text_of(money2(g["to_be_months." + m["key"]])) in tobe, m["key"]
     cards = small_cards(every)
@@ -1188,11 +1223,189 @@ def test_review_every_total_on_the_tab_is_picked_from_the_part_never_added_in_th
         now = next(m for m in c["months"] if m["now"])
         assert figures(html) == [
             [(w["revenue"], money(g[k + ".revenue"])), (w["revenue_month"], money(g["%s.months.%s.b2b" % (k, now["key"])]))],
-            [(w["debts"], money(g[k + ".money"])), (w["debts_late"], money(g[k + ".late"]))],
+            [(w["debts"], money(g[k + ".money"])), (w["debts_late"], late_fig(g[k + ".late"], k + ".buckets.late.no_terms",
+                                                                              c["buckets"]["late"]))],
             [(w["expected"], money(g[k + ".expected"])), (w["debts"], money(g[k + ".money"])), (w["to_be"], money(g[k + ".to_be"]))]], k
         assert [m for b, _l, m, _c in boxes(html)] == [money(g["%s.buckets.%s" % (k, b)]) for b in keys
                                                          if b != "no_date" or c["buckets"]["no_date"]["count"]], k
         assert foot(table(html, "months"))[1:] == [money2(g["%s.months_total.%s" % (k, x)]) for x in ("b2b", "open", "late")], k
         if c["to_be_months"]:
             line = text_of(html[html.index('<p class="fin-sum-tobe">'):].split("</p>")[0])
-            assert line.endswith("%s %s" % (w["total"], text_of(money2(g[k + ".to_be"])))), k
+            assert line.endswith("%s: %s" % (w["total"], text_of(money2(g[k + ".to_be"])))), k
+
+
+# ---- 13. the QA of 03.12 (Pini's eyes, the real reading): each confirmed improvement with its test -----------------------
+def test_qa_the_red_past_due_and_each_box_say_how_much_is_dated_by_the_demand_day(page_view):
+    """QA 03.12 (important): the first red numbers on the tab - "מתוכם עבר המועד" and the box "כבר עבר" - held invoices
+    that are late only because their company has no terms (6 of the live 10), and nothing beside them said it. Beside the
+    red figure, as the companies' tab says its "בפיגור": "(מזה X בלי תנאי תשלום)"; in each box holding such dates, how many;
+    a company chosen, its own; none where none is."""
+    s = part_of(page_view)
+    w = s["words"]
+    late = s["buckets"][0]
+    assert late["no_terms"]["count"] == 4 and D(late["no_terms"]["money"]) > 0      # 2 and 12 (A2), 13 (none), 14 ("אחר")
+    every, a2, a1 = render([case(), case(company="A2"), case(company="A1")], page_view)
+    assert figures(every)[1][1] == (w["debts_late"], "%s (מזה %s %s )" % (money(s["debts"]["late"]), money(late["no_terms"]["money"]),
+                                                                       w["no_terms_short"]))
+    c2 = cust(s, "A2")
+    assert figures(a2)[1][1] == (w["debts_late"], "%s (מזה %s %s )" % (money(c2["late"]), money(c2["buckets"]["late"]["no_terms"]["money"]),
+                                                                    w["no_terms_short"]))
+    assert figures(a1)[1][1] == (w["debts_late"], money(cust(s, "A1")["late"]))       # its terms are known: nothing beside
+    # the boxes: "בלי תנאי תשלום: N" in each box that holds such a date, and in no other
+    for html, scope in ((every, None), (a2, c2)):
+        for b in s["buckets"]:
+            x = scope["buckets"][b["key"]] if scope else b
+            m = re.search(r'data-sum-box="%s">.*?</div>' % b["key"], html, re.S)
+            if not m:
+                continue
+            got = re.search(r'<span class="t">(.*?)</span></div>', m.group(0))
+            if x["no_terms"]["count"]:
+                assert got and text_of(got.group(1)) == "%s : %d" % (w["no_terms_short"], x["no_terms"]["count"]), b["key"]
+            else:
+                assert not got, b["key"]
+    # its label is a term of the legend, whose text says every kind of date so set
+    assert w["no_terms_short"] in summary_labels(every) and w["no_terms_short"] in sm.legend_terms(s["legend"])
+    assert w["boxes_about"] in unescape(every) and "ולחברה בלי תנאי תשלום - מועד דרישת התשלום" in w["boxes_about"]
+
+
+def jan_view(reading: dict | None = None) -> dict:
+    """The page view of the same reading on 3.1.2027: the table holds 2026 and January 2027."""
+    from datetime import date
+
+    v = fd.build_view(reading or summary_reading(), date(2027, 1, 3))
+    return fd.json_safe(fd.visible_part(v, True, True))
+
+
+def test_qa_in_january_the_table_holds_last_years_months_and_its_own_total():
+    """QA 03.12 (important), the page: on the year's turn the closed year stays on the tab - its twelve months, then its own
+    total line ('סה"כ 2026', the server's `last_year`), then the new year's months, its total at the foot - and the line
+    before the table is 2025's alone ("לפני 2026"). Every total picked from the part: here each a sentinel."""
+    v = jan_view()
+    s = part_of(v)
+    w = s["words"]
+    assert s["last_year"]["label"] == 'סה"כ 2026' and w["year_total"] == 'סה"כ 2027'
+    given = {}
+    for i, k in enumerate(("b2b", "students", "total", "open", "late")):
+        s["last_year"][k] = given[k] = str(D(8000000) + D(i) * D("1013.07"))
+    html, = render([case()], v)
+    months = table(html, "months")
+    body = months[:months.index("<tfoot>")]
+    labels = [text_of(x) for x in re.findall(r'<tr[^>]*><td class="k-sum-month">(.*?)</td>', body, re.S)]
+    assert labels == [m["label"] for m in s["months"][:12]] + ['סה"כ 2026', s["months"][12]["label"] + " " + w["now"]]
+    year_row = re.search(r'<tr class="fin-total fin-sum-year">(.*?)</tr>', body, re.S).group(1)
+    assert cells(year_row) == ['סה"כ 2026'] + [money2(given[k]) for k in ("b2b", "students", "total", "open", "late")]
+    assert foot(months) == ['סה"כ 2027'] + [or_dash(s["months_total"][k]) for k in ("b2b", "students", "total", "open", "late")]
+    apart = [text_of(p) for p in re.findall(r"<p>(.*?)</p>", html[html.index("fin-sum-apart"):].split("</div>")[0])]
+    assert apart[0].startswith("לפני 2026 (") and not [x for x in apart if "לפני 2027" in x]
+    # a company chosen: its own year before, without the students
+    a4 = cust(s, "A4")
+    one, = render([case(company="A4")], v)
+    row = re.search(r'<tr class="fin-total fin-sum-year">(.*?)</tr>', table(one, "months"), re.S).group(1)
+    assert cells(row) == ['סה"כ 2026'] + [or_dash(a4["last_year"][k]) for k in ("b2b", "open", "late")]
+    # in 2026 there is no such line
+    assert "fin-sum-year" not in render([case()], summary_view())[0]
+
+
+def test_qa_the_receipts_card_says_how_many_waited_a_week_or_more(page_view):
+    """QA 03.12 (minor): the card's one red line was the oldest wait, so one stuck row read as a queue months behind. Its line
+    says how many have waited a week or more - the server's count, red - and the oldest beside it; none late, the oldest
+    alone, muted, as before."""
+    s = part_of(page_view)
+    w = s["words"]
+    v = copy.deepcopy(page_view)
+    out = {}
+    for late, oldest in ((1, 311), (3, 20), (0, 3)):
+        v["summary"]["small"]["receipts"].update(count=14, late=late, oldest_days=oldest)
+        out[late] = (small_cards(render([case()], v)[0])[2], render([case()], v)[0])
+    assert out[1][0] == "%s 14 1 %s · %s 311 %s" % (w["receipts"], w["receipts_late_one"], w["receipts_oldest"], w["days"])
+    assert out[3][0] == "%s 14 3 %s · %s 20 %s" % (w["receipts"], w["receipts_late"], w["receipts_oldest"], w["days"])
+    assert out[0][0] == "%s 14 %s 3 %s" % (w["receipts"], w["receipts_oldest"], w["days"])
+    assert '<span class="fin-badtext">1 <span class="fin-sum-lab">%s</span>' % w["receipts_late_one"] in out[1][1]
+    assert '<span class="fin-subtle"><span class="fin-sum-lab">%s</span> 3 %s</span>' % (w["receipts_oldest"], w["days"]) in out[0][1]
+    for label in (w["receipts_late_one"], w["receipts_late"]):
+        assert label in sm.legend_terms(s["legend"])
+
+
+def test_qa_an_invoice_under_its_company_says_its_terms_and_its_past_due_as_the_other_view(page_view):
+    """QA 03.12 (minor): opened under its company, an invoice of a company with no terms said "-" for its terms beside a red
+    date "N ימים אחרי המועד" - the same invoice "אין תנאי תשלום" in "כל החשבוניות הפתוחות" - and its past due was blank
+    under a red company figure. One function says the terms in both views now, and the past-due column sums down: an
+    invoice past its date shows its own money there (nothing added), any other nothing."""
+    s = part_of(page_view)
+    opened, every = render([case(open_={c["key"]: True for c in s["customers"]}), case(view="all_invoices")], page_view)
+    under = {i: cs for i, _k, cs in invoice_rows(table(opened, "debts"))}
+    flat = {i: cs for i, _k, cs in invoice_rows(table(every, "invoices"))}
+    invs = {i["id"]: i for c in s["customers"] for i in c["invoices"]}
+    assert set(under) == set(flat) == set(invs)
+    for i, cs in under.items():
+        assert cs[2] == flat[i][3], (i, cs[2], flat[i][3])                    # the terms: one wording in both views
+        assert cs[5] == (money2(invs[i]["money"]) if invs[i]["bucket"] == "late" else ""), i
+    # the companies with no terms, "אחר" and none at all: said, never "-"
+    assert {under[i][2] for i in ("2", "12", "13")} == {"אין תנאי תשלום"} and under["14"][2] == "אחר"
+    # and the column sums down to each company's line
+    for k, cs in company_rows(table(opened, "debts")):
+        mine = [D(invs[i]["money"]) for i in invs if invs[i]["bucket"] == "late" and i in under
+                and any(x["id"] == i for x in cust(s, k)["invoices"])]
+        assert cs[5] == or_dash(sum(mine, D(0))), k
+
+
+def test_qa_the_debts_total_is_drawn_in_the_weight_of_its_rows(page_view):
+    """QA 03.12 (minor): each company's "חוב פתוח" is bold and the total under them was plain, so the sum looked lighter
+    than its parts. The total is bold, as the months' total and the companies' tab's."""
+    html, = render([case()], page_view)
+    tbl = table(html, "debts")
+    assert re.search(r'<tr class="fin-rowbtn[^"]*" data-sum-row="A1".*?<td class="k-sum-money n"><b>', tbl, re.S)
+    assert re.search(r'<tfoot>.*?<td class="k-sum-money n"><b><bdi>', tbl, re.S)
+
+
+def test_qa_a_month_to_be_demanded_and_its_amount_are_apart_by_a_colon(page_view):
+    """QA 03.12 (minor): in "עוד יידרש", "ינואר 2027 ₪ 1,000.00" set a month's year and its amount side by side with only the
+    ₪ between them, two numbers read as one. Each month, and the total, are apart from their amount by a colon, as the line's
+    own label and the lines above it."""
+    s = part_of(page_view)
+    w = s["words"]
+    html, = render([case()], page_view)
+    line = html[html.index('<p class="fin-sum-tobe">'):].split("</p>")[0]
+    spans = [text_of(x) for x in re.findall(r'<span class="fin-nw[^"]*">(.*?)</span>(?= · |</p>|$)', line + "</p>", re.S)]
+    assert spans == ["%s: %s" % (w["now"] if x["now"] else x["label"], money2(x["money"])) for x in s["to_be_months"]] + [
+        "%s: %s" % (w["total"], money2(s["to_be"]["money"]))]
+
+
+def test_qa_only_what_is_chosen_has_the_focus_coloured_edge():
+    """QA 03.12 (minor): the revenue card had the two-pixel focus-coloured edge the stylesheet keeps for what is chosen (a
+    tile, a box), on a card that cannot be chosen, right above chosen boxes. Every rule that draws that edge is a chosen
+    state's now; the card stands out by its size alone."""
+    css = re.sub(r"/\*.*?\*/", "", (PAGE.parent / "finance.css").read_text(encoding="utf-8"), flags=re.S)
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    edged = [sel.strip() for sel, body in rules if "inset 0 0 0 1px var(--fin-focus)" in body]
+    # each selector of such a rule names a chosen state
+    assert edged and all(".on" in part for sel in edged for part in sel.split(",")), edged
+    assert not [sel for sel, body in rules if "fin-sum-main" in sel and ("border" in body or "box-shadow" in body)]
+
+
+@pytest.mark.skipif(PW_ROOT is None, reason="node with playwright is not installed")
+def test_qa_in_a_browser_the_revenue_card_is_unchosen_names_are_ink_and_the_debts_total_is_bold(serve, page_view):  # noqa: F811
+    """QA 03.12 (minor), as Chromium draws them at 1280: the revenue card's edge is the other cards' (not a chosen tile's);
+    a company's name is in its row's ink with a light underline, the link colour only when pointed at (as a.fin-name across
+    the desk; a column of link-blue names before); the debts' total is no lighter than the lines it sums."""
+    base, _log = serve(page_view)
+    got = qa_visit(r"""
+  await page.click('[data-fintab="summary"]');
+  await page.waitForSelector(".fin-sum");
+  out.steps[at] = await page.evaluate(() => {
+    const cs = (el) => getComputedStyle(el);
+    const figs = document.querySelectorAll(".fin-sum-fig"), name = document.querySelector("[data-sum-co]");
+    const row = document.querySelector("tr[data-sum-row] td.k-sum-money b");
+    const total = document.querySelector('.fin-tw[data-list$="#sum-debts"] tfoot td.k-sum-money');
+    return { main: [cs(figs[0]).borderTopColor, cs(figs[0]).boxShadow], other: cs(figs[1]).borderTopColor,
+      name: cs(name).color, cell: cs(name.closest("td")).color, underline: cs(name).textDecorationLine,
+      row: Number(cs(row).fontWeight), total: Number(cs(total.querySelector("b") || total).fontWeight) };
+  });
+  await page.hover("[data-sum-co]");
+  out.steps[at].pointed = await page.$eval("[data-sum-co]", (el) => getComputedStyle(el).color);
+""", base, fake_sdk({}), sizes=((1280, 748),))
+    assert got["errors"] == [], got["errors"]
+    st = got["steps"]["1280x748"]
+    assert st["main"] == [st["other"], "none"], st
+    assert st["name"] == st["cell"] and "underline" in st["underline"] and st["pointed"] != st["name"], st
+    assert st["total"] >= st["row"] >= 700, st
