@@ -54,7 +54,10 @@ chip's text, a legend, a row's name), so a change of wording never brings back w
   rules' §5), and a proposal on the document (an alert of its own).
 - A proposal (`fill_evidence`): `row`, and what it would write - `number` into "אסמכתת חשבונית" and `date` into "תאריך
   תקבול". A proposal that would write anything else is another proposal; the facts it rests on (the name, the amount, the
-  window) are the rules' and decide only whether it is made.
+  window) are the rules' and decide only whether it is made. A company charge's (app/desk/books.py `b2b_part`): FR-D2's by
+  its `number` alone - the day it writes beside it into "מועד דרישת תשלום" (FR-D4, 03.12) is that document's, and "זו לא
+  החשבונית" says the document is not the charge's, so one hidden before the day was added stays hidden; FR-D4's day alone
+  by its `date`.
 
 HOW A PART IS SHOWN (`hide`): an alert whose (kind, subject) has a live dismissal with the very evidence it carries now
 is taken out of the part - out of the marks (so out of "לטיפול" and its counts), out of its list, off its row - and kept
@@ -82,8 +85,9 @@ B2B_MARK_KINDS = ("books_b2b_paid",)
 DOC_KINDS = {"students": "books_doc_students", "companies": "books_doc_companies", "unclear": "books_doc_unclear"}
 FILL_KINDS = ("books_ref_fill", "books_date_fill")
 # FR-D2 (Nadav 02.12, app/desk/b2b_books.py): a company charge's number the books propose - "זו לא החשבונית" as D4's, its subject
-# the charge's item id, on B2B Charge
-B2B_FILL_KINDS = ("books_b2b_ref_fill",)
+# the charge's item id, on B2B Charge; and FR-D4 (03.12): its "מועד דרישת תשלום" alone, "זה לא התאריך" as D4's date
+B2B_FILL_KINDS = ("books_b2b_ref_fill", "books_b2b_date_fill")
+DATE_FILL_KINDS = ("books_date_fill", "books_b2b_date_fill")
 ALL_FILL_KINDS = FILL_KINDS + B2B_FILL_KINDS
 KINDS = MARK_KINDS + B2B_MARK_KINDS + tuple(DOC_KINDS.values()) + ALL_FILL_KINDS
 # whose each kind is: the boards a reader must be a member of (spec §6.4.1; app/desk/gate.py Visitor's tabs)
@@ -94,7 +98,7 @@ TAB = {**{k: "b2c" for k in MARK_KINDS + FILL_KINDS}, **{k: "b2b" for k in B2B_M
        "books_doc_students": "b2c", "books_doc_companies": "b2b",
        "books_doc_unclear": "unclear"}
 # the press's word, the legend's (app/desk/view.py; frontend/finance.js NAG_WORD holds the same, by a test)
-WORD = {k: (NAG_DATE_WORD if k == "books_date_fill" else NAG_FILL_WORD) if k in ALL_FILL_KINDS else NAG_WORD for k in KINDS}
+WORD = {k: (NAG_DATE_WORD if k in DATE_FILL_KINDS else NAG_FILL_WORD) if k in ALL_FILL_KINDS else NAG_WORD for k in KINDS}
 # Each kind's fields, in the order the functions below build them (a test holds the two together)
 EVIDENCE = {**{k: ("kind", "row", "cited", "amount", "status", "documents", "not_yet", "group") for k in MARK_KINDS},
             **{k: ("kind", "row", "cited", "billing", "payment", "invoices") for k in B2B_MARK_KINDS},

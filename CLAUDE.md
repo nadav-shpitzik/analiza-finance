@@ -345,7 +345,15 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   charge not billed yet is offered what is left, in its "סימון חויב" box (`bill_offer`: as typed, but only into an empty
   cell, held to the reading on the screen, and checked right before the write against the board's other rows -
   `offerWritten`, `recheckAct`, `offerCited`). Written by the person: the action `b2b_ref_fill` (D4's batch of one row, its box drawn in the companies'
-  tab, `batchTab`), "זו לא החשבונית" (`books_b2b_ref_fill`, dismissals' `B2B_FILL_KINDS`). (3) `months`: per month what monday
+  tab, `batchTab`), "זו לא החשבונית" (`books_b2b_ref_fill`, dismissals' `B2B_FILL_KINDS`). (2b) FR-D4 (03.12; the email to
+  Chava that day: "בקרוב "פיננסים" יציע אותו לבד"): a billed charge with an empty "מועד דרישת תשלום" is proposed its
+  invoice's day, never after today (`date_fills`) - with FR-D2's number the document's day, in the same proposal (its
+  evidence its number alone, so one hidden before stays hidden); else, alone (`books_b2b_date_fill`, "זה לא התאריך"), when
+  the charges citing its numbers are one Account's, typed, every number a document that counts on its cards and the
+  group billing their total before VAT within 1 ₪ each (`invoices_cited`), the earliest day. `b2b_ref_fill` writes it into
+  `date_mm4a6y8y` only when empty (on `desk_writes` already, by "billed"); the batch reads that column too, so a charge
+  whose demand day or cited invoice moved since is skipped. Laid only while the row still reads so (`still_proposed`).
+  (3) `months`: per month what monday
   billed (a charge in its cited invoice's month, else its demand day's, else its "B2B2C Month", else `no_month`), the books'
   invoices standing, the pairs a credit cancelled whole (apart), the credits, and every gap in a closed word (`GAPS`, the
   legend's `_GAPS_SAID` in view.py; a number just past its series' end is no gap; a document of `OUTLIER` or more is said).

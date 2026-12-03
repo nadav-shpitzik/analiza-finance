@@ -32,6 +32,17 @@ nowhere. This module sets monday's side beside the books', and names every gap b
    be). A charge with
    one candidate, a candidate no other charge holds: proposed. Anything else is left to a person, never guessed.
 
+2b. FR-D4, THE DEMAND DAY FROM ITS INVOICE (`date_fills`; 03.12, the email to Chava of that day: "מועד דרישת תשלום:
+   מקלידים בשורה את תאריך החשבונית. בקרוב "פיננסים" יציע אותו לבד"). A charge "חויב" with an empty "מועד דרישת תשלום", its
+   amount typed and above zero, on an Account, is proposed the day of its invoice: with FR-D2's number, the day of that
+   document (the same proposal writes both, as D4's does on a student's payment); else, when every number it cites is its
+   invoice beyond doubt (`invoices_cited`: a readable cell; the charges citing its numbers, joined through the numbers they
+   share, all of its Account with their amounts typed; every number among them a document that counts on the Account's
+   cards as FR-D2's candidates must; and the charges billing their total before VAT within the tolerance, FR-D1), the
+   earliest of their days, a proposal of its own (DATE_KIND, "זה לא התאריך"). Never a day after today: a demand day after
+   the day a charge was billed is a contradiction the desk says (`billed_before_demand`). A charge not billed yet is never
+   proposed a day: "סימון חויב" gives it today (MON-92). Laid only on a charge that still reads so (`still_proposed`).
+
 3. THE MONTHS IN TWO SIDES (`months`). For each month of the view (invoices.months_back): what monday billed - the charges
    "חויב" above zero, each in the month of the earliest document it cites, else of its "מועד דרישת תשלום", else of its
    "B2B2C Month" (a charge with none is in `no_month`, said under the table, never lost) - and what the books issued on the
@@ -78,7 +89,8 @@ MONTH = re.compile(r"20\d{2}-(?:0[1-9]|1[0-2])")
 GAPS = _GAPS_SAID   # their words are the legend's (app/desk/view.py), one list
 GAP_WORDS = {k: w for k, _who, w in GAPS}
 FILL_KIND = "books_b2b_ref_fill"   # FR-D2's chip on a charge (app/desk/view.py LEGEND_FLAGS, DESK_ACTIONS b2b_ref_fill)
-FILL_ACTION = "b2b_ref_fill"
+DATE_KIND = "books_b2b_date_fill"  # FR-D4's chip: the demand day alone, the charge citing its invoice already (03.12)
+FILL_ACTION = "b2b_ref_fill"       # writes both: each value proposed, only into an empty cell
 GAP_ORDER = {k: i for i, (k, _who, _w) in enumerate(GAPS)}
 
 
@@ -329,6 +341,82 @@ def proposals(rows: list, documents: list, books: Books, ev: dict, cited: set, e
         taken |= set(held)       # every candidate of a billed charge, proposed or not: never offered to one not billed
     out[None] = collide
     return out
+
+
+# ---- 2b. FR-D4, the demand day from its invoice ------------------------------------------------------------------------
+def _demand_empty(r: dict) -> bool:
+    return not str(r.get("demand") or "").strip()
+
+
+def wants_date(r: dict) -> bool:
+    """A charge FR-D4 may propose a day to: billed, its "מועד דרישת תשלום" empty, its amount typed and above zero, on an
+    Account."""
+    amount = money_of(r.get("amount"))
+    return (str(r.get("billing_idx") or "") == str(B_BILLED) and _demand_empty(r) and bool(r.get("amount_known"))
+            and amount is not None and amount > 0 and _real_account(r))
+
+
+def invoices_cited(r: dict, group: Optional[tuple], books: Books, cards: set) -> Optional[list]:
+    """The documents a billed charge cites when they are its invoices beyond doubt, else None (the months say why, as a
+    gap): a readable cell naming numbers, and the charges citing them, joined through the numbers they share (`group`),
+    all of this Account with their amounts typed; every number of the group the document that counts on the Account's
+    cards as FR-D2's candidates must (b2b_paid.Books.counts: the one valid document of its number, a tax invoice or an
+    invoice-receipt above zero, not "not found", from 27.11.2025, named by no cancellation); and the group billing their
+    total before VAT within the tolerance per document (FR-D1: a sum typed with VAT, or another sum, is a gap a person
+    reads - no day is proposed from it)."""
+    nums, readable = refs_of(r)
+    if not readable or not nums or group is None:
+        return None
+    g_rows, g_nums = group
+    if any(x.get("account_id") != r.get("account_id") or not x.get("amount_known") for x in g_rows):
+        return None
+    docs = {n: books.counts(n, cards, (INVOICE, INVOICE_RECEIPT)) for n in g_nums}
+    if any(d is None for d in docs.values()):
+        return None
+    billed = sum((money_of(x.get("amount")) or ZERO for x in g_rows), ZERO)
+    return [docs[n] for n in nums] if _balanced(billed, [signed_excl(d) for d in docs.values()]) else None
+
+
+def date_fills(rows: list, books: Books, ev: dict, fills: dict, today: date) -> dict:
+    """FR-D4 (03.12): the day a billed charge with no "מועד דרישת תשלום" is proposed. FR-D2's proposals to billed charges
+    (`fills`) gain the day of their document in place (`values["date"]`); the others are returned, {item id: {"values":
+    {"date"}, "documents": the numbers the charge cites, "doc": the earliest of them, "billed": True}}. Never a day after
+    `today` (the desk's, Israel's)."""
+    by_id = {str(r["id"]): r for r in rows}
+    for item_id, fill in fills.items():
+        r = by_id.get(str(item_id))
+        day = day_of(fill["doc"].get("value_date")) if fill.get("doc") else None
+        if fill.get("billed") and r is not None and wants_date(r) and day is not None and day <= today:
+            fill["values"]["date"] = day.isoformat()
+    cards = ev.get("cards") or {}
+    group_of = {x["id"]: g for g in _groups(rows) for x in g[0]}
+    out: dict = {}
+    for r in rows:
+        item_id = str(r["id"])
+        if item_id in fills or not wants_date(r):
+            continue
+        docs = invoices_cited(r, group_of.get(r["id"]), books, cards.get(r.get("account_id"), set()))
+        if not docs:
+            continue
+        first = min(docs, key=lambda d: (day_of(d.get("value_date")), int(number_of(d) or 0)))
+        day = day_of(first.get("value_date"))
+        if day is None or day > today:
+            continue
+        out[item_id] = {"values": {"date": day.isoformat()}, "documents": sorted({number_of(d) for d in docs}, key=int),
+                        "doc": first, "billed": True}
+    return out
+
+
+def still_proposed(fill: dict, r: dict) -> bool:
+    """Whether a charge on the reading shown still reads as its proposal was made for (app/desk/books.py `merge` lays it
+    only then): FR-D2's, billed with its cell empty - and, carrying a day, with no "מועד דרישת תשלום"; FR-D4's alone,
+    billed with no "מועד דרישת תשלום", citing the very numbers it rests on."""
+    values = fill.get("values") or {}
+    if "number" in values:
+        return wants_number(r) and ("date" not in values or wants_date(r))
+    nums, readable = refs_of(r)
+    return ("date" in values and wants_date(r) and readable
+            and sorted(set(nums), key=int) == list(fill.get("documents") or []))
 
 
 # ---- 3. the months in two sides -----------------------------------------------------------------------------------------
@@ -656,20 +744,45 @@ def _dmy(d: Optional[date]) -> str:
     return d.strftime("%d.%m.%Y") if d else ""
 
 
+def _chip(kind: str) -> str:
+    return next(t for k, t, _x in LEGEND_FLAGS["b2b"] if k == kind)
+
+
+def _excl_said(d: dict) -> str:
+    return "{:,.2f} ₪".format(money_of(d.get("total_excl")) or ZERO)
+
+
 def fill_mark(fill: dict, row: dict) -> dict:
     """FR-D2's proposal as a chip of its charge (its words the legend's, filled) and the sentence its details say: the
-    document, its day and total before VAT, why it is the one, and what "רישום מחשבשבת" writes."""
+    document, its day and total before VAT, why it is the one, and what "רישום מחשבשבת" writes - with FR-D4's day, the
+    document's day into "מועד דרישת תשלום" too."""
     d, n = fill["doc"], fill["values"]["number"]
-    chip = next(t for k, t, _x in LEGEND_FLAGS["b2b"] if k == FILL_KIND).replace("{number}", n)
     code = sorted(set(d.get("codes") or ()) & row_codes(row))
     when = ("בתוך %d יום ממועד דרישת התשלום" % WINDOW_DAYS if day_of(row.get("demand"))
             else "בחודש שב-B2B2C Month")
     text = ("בחשבשבת יש %s %s מ-%s על %s ללא מע\"מ, בכרטיס של החברה, ששום שורה בלוחות החיובים לא מפנה אליה: היחידה בסכום "
-            "הזה %s%s. %s מעדכן את המספר באסמכתת חשבונית."
-            % (type_name(d.get("doc_type")), n, _dmy(day_of(d.get("value_date"))),
-               "{:,.2f} ₪".format(money_of(d.get("total_excl")) or ZERO), when,
-               (", עם קוד המחזור %s" % ", ".join(code)) if code else "", BOOKS_FILL_BUTTON))
-    return {"kind": FILL_KIND, "chip": chip, "text": text, "documents": [n]}
+            "הזה %s%s. %s מעדכן את המספר באסמכתת חשבונית%s."
+            % (type_name(d.get("doc_type")), n, _dmy(day_of(d.get("value_date"))), _excl_said(d), when,
+               (", עם קוד המחזור %s" % ", ".join(code)) if code else "", BOOKS_FILL_BUTTON,
+               " ואת התאריך שלה במועד דרישת תשלום" if "date" in fill["values"] else ""))
+    return {"kind": FILL_KIND, "chip": _chip(FILL_KIND).replace("{number}", n), "text": text, "documents": [n]}
+
+
+def date_mark(fill: dict, row: dict) -> dict:
+    """FR-D4's day alone as a chip of its charge (its words the legend's, filled) and the sentence its details say: the
+    invoices the charge cites, the earliest one's day, and what "רישום מחשבשבת" writes. `row` for the same call as
+    `fill_mark`'s: what is said is the books', never the row's."""
+    numbers, d = list(fill["documents"]), fill["doc"]
+    day = _dmy(day_of(fill["values"]["date"]))
+    first = "%s %s" % (type_name(d.get("doc_type")), number_of(d))
+    if len(numbers) == 1:
+        cited = ("%s מ-%s על %s ללא מע\"מ, תקפה בכרטיס של החברה ובסכום של החיובים שמפנים אליה"
+                 % (first, day, _excl_said(d)))
+    else:
+        cited = ("%s, חשבוניות תקפות בכרטיס של החברה ובסכום של החיובים שמפנים אליהן; המוקדמת מהן, %s, מ-%s"
+                 % (", ".join(numbers), first, day))
+    text = ("באסמכתת חשבונית: %s. מועד דרישת תשלום ריק, ו%s מעדכן בו את התאריך הזה." % (cited, BOOKS_FILL_BUTTON))
+    return {"kind": DATE_KIND, "chip": _chip(DATE_KIND).replace("{date}", day), "text": text, "documents": numbers}
 
 
 def offer_said(fill: dict) -> str:

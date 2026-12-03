@@ -176,6 +176,98 @@ def test_a_card_evidence_adds_takes_proposals_too():
     assert proposed(fills) == {"2": "50702"}
 
 
+# ---- 2b. FR-D4, the demand day from its invoice (03.12) ------------------------------------------------------------------
+def dated(raw, docs, accounts=ACCOUNTS, today=TODAY):
+    """FR-D2's proposals to billed charges with FR-D4's days, as app/desk/books.py `b2b_part` makes them: {item id: values}."""
+    rows = rows_of(raw, accounts)
+    books = Books(docs)
+    ev = bb.evidence(rows, books, accounts, account_keys_of(accounts))
+    cited = {n for r in rows for n in bb.refs_of(r)[0]}
+    fills = bb.proposals(rows, docs, books, ev, cited)
+    fills.pop(None)
+    fills.update(bb.date_fills(rows, books, ev, fills, today))
+    return {i: f["values"] for i, f in fills.items() if f["billed"]}
+
+
+def test_fr_d4_a_billed_charge_citing_its_invoice_with_no_demand_day_is_proposed_the_invoices_day():
+    """The email to Chava of 03.12: "מועד דרישת תשלום: מקלידים בשורה את תאריך החשבונית. בקרוב "פיננסים" יציע אותו לבד"."""
+    assert dated([charge(1, invoice="50700", due="")], [inv1(50700, day="2026-11-03")]) == {"1": {"date": "2026-11-03"}}
+    # an invoice-receipt is an invoice too
+    assert dated([charge(1, invoice="50700", due="")], [inv1(50700, doc_type=2)]) == {"1": {"date": "2026-11-03"}}
+    # with the number FR-D2 proposes, one proposal writes both (its window the B2B2C Month when there is no demand day)
+    assert dated([charge(1, due="", month="2026-11")], [inv1(50701, day="2026-11-04")]) == {
+        "1": {"number": "50701", "date": "2026-11-04"}}
+    # a demand day typed: the number alone, as before, and nothing to a charge citing its invoice
+    assert dated([charge(1)], [inv1(50701, day="2026-11-04")]) == {"1": {"number": "50701"}}
+    assert dated([charge(1, invoice="50700")], [inv1(50700)]) == {}
+
+
+def test_fr_d4_several_invoices_the_earliest_and_an_invoice_billed_in_parts_each_of_its_charges():
+    two = [inv1(50700, excl="6000", day="2026-11-06"), inv1(50701, excl="4000", day="2026-10-28")]
+    assert dated([charge(1, invoice="50700, 50701", due="")], two) == {"1": {"date": "2026-10-28"}}
+    # one invoice two charges of the company bill in parts: each is proposed its day; one with a demand day keeps it
+    split = [charge(1, invoice="50700", amount="6000", due=""), charge(2, invoice="50700", amount="4000", due="")]
+    assert dated(split, [inv1(50700)]) == {"1": {"date": "2026-11-03"}, "2": {"date": "2026-11-03"}}
+    split[0] = charge(1, invoice="50700", amount="6000", due="2026-11-01")
+    assert dated(split, [inv1(50700)]) == {"2": {"date": "2026-11-03"}}
+
+
+def test_fr_d4_no_day_unless_the_invoices_are_the_charges_beyond_doubt():
+    one = [inv1(50700)]
+    for kw in ({"amount": "9000"}, {"amount": "11800"}, {"amount": ""}, {"amount": "0"}, {"billing": "1"},
+               {"billing": "8"}, {"account": ""}, {"invoice": "ראו מייל 50700"}, {"invoice": "50700, 50799"}):
+        assert dated([charge(1, **dict({"invoice": "50700", "due": ""}, **kw))], one) == {}, kw
+    for docs in ([inv1(50700, card="30003", name="חברה ב")],                 # another company's card
+                 [inv1(50700, day="2026-11-12")],                            # after today
+                 [inv1(50700, status=2)],                                    # not a valid document
+                 [dict(inv1(50700), missing=True)],                          # the books answered "not found"
+                 [inv1(50700, doc_type=3)],                                  # a credit is no invoice
+                 [inv1(50700), dict(inv1(50700), stock_id=99)],              # one number, two documents (FR-3)
+                 [inv1(50700), credit(50710, "10000", names=["50700"])],     # cancelled by a credit
+                 [inv1(50700, day="2025-11-20")]):                           # before the books' window
+        assert dated([charge(1, invoice="50700", due="")], docs) == {}, docs
+    # the group: a charge of another company citing the same invoice, or one whose amount is not typed - none for either
+    other = [charge(1, invoice="50700", amount="6000", due=""), charge(2, invoice="50700", amount="4000", due="",
+                                                                       account="A3")]
+    assert dated(other, one) == {}
+    unknown = [charge(1, invoice="50700", amount="6000", due=""), charge(2, invoice="50700", amount="", due="")]
+    assert dated(unknown, one) == {}
+
+
+def test_fr_d4_with_fr_d2s_number_the_day_only_when_it_is_not_after_today():
+    assert dated([charge(1, due="", month="2026-11")], [inv1(50701, day="2026-11-12")]) == {"1": {"number": "50701"}}
+    assert dated([charge(1, due="", month="2026-11")], [inv1(50701, day="2026-11-09")]) == {
+        "1": {"number": "50701", "date": "2026-11-09"}}
+
+
+def test_fr_d4_is_laid_only_on_a_charge_that_still_reads_as_it_was_proposed_for():
+    rows = rows_of([charge(1, invoice="50700", due=""), charge(2, due="", month="2026-11")])
+    alone = {"values": {"date": "2026-11-03"}, "documents": ["50700"]}
+    both = {"values": {"number": "50701", "date": "2026-11-04"}, "documents": ["50701"]}
+    assert bb.still_proposed(alone, rows[0]) and bb.still_proposed(both, rows[1])
+    later = rows_of([charge(1, invoice="50700, 50702", due=""), charge(2, due="2026-11-04", month="2026-11")])
+    assert not bb.still_proposed(alone, later[0]) and not bb.still_proposed(both, later[1])
+    typed = rows_of([charge(1, invoice="50700", due="2026-11-03")])
+    assert not bb.still_proposed(alone, typed[0])
+    assert bb.still_proposed({"values": {"number": "50701"}, "documents": ["50701"]}, later[1])
+
+
+def test_fr_d4_says_the_invoices_and_the_day_and_never_a_name():
+    mark = bb.date_mark({"values": {"date": "2026-11-03"}, "documents": ["50700"], "doc": inv1(50700)}, {})
+    assert (mark["kind"], mark["chip"], mark["documents"]) == ("books_b2b_date_fill", "תאריך מחשבשבת: 03.11.2026", ["50700"])
+    assert mark["text"] == ("באסמכתת חשבונית: חשבונית מס 50700 מ-03.11.2026 על 10,000.00 ₪ ללא מע\"מ, תקפה בכרטיס של החברה "
+                            "ובסכום של החיובים שמפנים אליה. מועד דרישת תשלום ריק, ורישום מחשבשבת מעדכן בו את התאריך הזה.")
+    two = bb.date_mark({"values": {"date": "2026-10-28"}, "documents": ["50700", "50701"],
+                        "doc": inv1(50701, day="2026-10-28")}, {})
+    assert two["text"] == ("באסמכתת חשבונית: 50700, 50701, חשבוניות תקפות בכרטיס של החברה ובסכום של החיובים שמפנים "
+                           "אליהן; המוקדמת מהן, חשבונית מס 50701, מ-28.10.2026. מועד דרישת תשלום ריק, ורישום מחשבשבת "
+                           "מעדכן בו את התאריך הזה.")
+    assert "חברה א" not in mark["text"] + two["text"]
+    with_day = bb.fill_mark({"values": {"number": "50701", "date": "2026-11-04"}, "doc": inv1(50701, day="2026-11-04")},
+                            rows_of([charge(1, due="", month="2026-11")])[0])
+    assert with_day["text"].endswith("רישום מחשבשבת מעדכן את המספר באסמכתת חשבונית ואת התאריך שלה במועד דרישת תשלום.")
+
+
 # ---- 3. the months in two sides --------------------------------------------------------------------------------------
 def test_a_credit_that_cancels_an_invoice_whole_makes_a_pair_said_apart_and_a_part_stays_a_credit():
     docs = [inv1(50701), credit(70001, "10000", ["50701"]), inv1(50702, excl="3000"), credit(70002, "500", ["50702"])]

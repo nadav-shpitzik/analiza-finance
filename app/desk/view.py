@@ -598,10 +598,11 @@ LEGEND = {
                            "נספרים בנפרד, בשורה אחת. %s" % (BOOKS_ERA_SAID, _BOOKS_LATE)),
         _BOOKS_AS_OF, _BOOKS_DOC, _BOOKS_SUM, _BOOKS_UNCLEAR,
         # R5 (app/desk/dismissals.py)
-        (" · ".join((NAG_WORD, NAG_FILL_WORD, NAG_LIST_WORD, NAG_BACK_WORD)),
-         "%s ליד מסמך ברשימה של מסמכים בלי חיוב, ו%s ליד חשבונית שחשבשבת מציעה לחיוב: מסתיר אותם לכולם, אחרי אישור. "
-         "המסמך נשאר מוסתר כל עוד הוא בחשבשבת כמו שהוא: הסוג, הסכום, התאריך, השם בכרטיס והרשימה שהוא בה. ההצעה נשארת "
-         "מוסתרת כל עוד המספר שהיא מציעה לא השתנה. %s" % ('"%s"' % NAG_WORD, '"%s"' % NAG_FILL_WORD, _NAG_KEPT)),
+        (" · ".join((NAG_WORD, NAG_FILL_WORD, NAG_DATE_WORD, NAG_LIST_WORD, NAG_BACK_WORD)),
+         "%s ליד מסמך ברשימה של מסמכים בלי חיוב, %s ליד חשבונית שחשבשבת מציעה לחיוב, ו%s ליד מועד דרישת תשלום שהיא "
+         "מציעה לבדו: מסתיר אותם לכולם, אחרי אישור. המסמך נשאר מוסתר כל עוד הוא בחשבשבת כמו שהוא: הסוג, הסכום, התאריך, "
+         "השם בכרטיס והרשימה שהוא בה. ההצעה נשארת מוסתרת כל עוד המספר שהיא מציעה לא השתנה, והצעה של תאריך לבדו כל עוד "
+         "התאריך לא השתנה. %s" % ('"%s"' % NAG_WORD, '"%s"' % NAG_FILL_WORD, '"%s"' % NAG_DATE_WORD, _NAG_KEPT)),
     ],
 }
 
@@ -694,7 +695,8 @@ LEGEND_FLAGS = {
         ("no_contract", "בהרצה ללא חוזה", "העסקה בסטטוס \"בהרצה ללא חוזה\"."),
         ("over_deal_value", "מעל שווי עסקה", "סך סכום לחיוב (ללא מע\"מ) של חיובי העסקה עובר את שווי עסקה."),
         ("billed_no_due", "חויב ללא מועד דרישת תשלום", "מצב חיוב %s ואין מועד דרישת תשלום, ולכן גם אין מועד פירעון. "
-                                                       "בפרטים: אסמכתת חשבונית, כדי למצוא את החשבונית." % _BILLED),
+                                                       "בפרטים: אסמכתת חשבונית, כדי למצוא את החשבונית. כשחשבשבת מציעה "
+                                                       "את התאריך, לידה: \"תאריך מחשבשבת: ...\"." % _BILLED),
         ("billed_before_demand", "חויב לפני מועד דרישת התשלום", "מצב חיוב %s, ומועד דרישת התשלום אחרי היום: "
                                                                           "התאריך או המצב לא נכונים." % _BILLED),
         ("partial_amount_unknown", "סכום ששולם (כולל מע\"מ) לא הוקלד", "סטטוס תשלום %s, אך הסכום ששולם חסר, ולכן לא "
@@ -707,7 +709,15 @@ LEGEND_FLAGS = {
          "(מפתח חשבשבת שלה, או כרטיס שהחיובים שלה עצמה מפנים אליו באותו סכום), ששום שורה בלוחות החיובים לא מפנה אליה, "
          "שהסכום שלה ללא מע\"מ שווה לסכום לחיוב (ללא מע\"מ) עד שקל, ושהתאריך שלה עד %d יום ממועד דרישת התשלום (בלי מועד: בחודש שב-B2B2C "
          "Month). חשבונית שיש בה קוד מחזור מוצעת רק לחיוב עם אותו קוד. ושום חיוב אחר לא מחכה לה. בפרטים, %s מעדכן אותה "
-         "במאנדיי בשמך, רק בתא ריק. לא משנה את השיבוץ." % (_BILLED, 45, BOOKS_FILL_BUTTON)),
+         "במאנדיי בשמך, רק בתא ריק, וכשמועד דרישת תשלום ריק גם אותו: לתאריך החשבונית, אם הוא לא אחרי היום. לא משנה את "
+         "השיבוץ." % (_BILLED, 45, BOOKS_FILL_BUTTON)),
+        # FR-D4 (03.12; the email to Chava: "בקרוב \"פיננסים\" יציע אותו לבד"): the demand day from the invoice the charge
+        # cites, as D4's date on a student's payment
+        ("books_b2b_date_fill", "תאריך מחשבשבת: {date}",
+         "מצב חיוב %s, מועד דרישת תשלום ריק, ובאסמכתת חשבונית יש חשבונית תקפה בכרטיס של החברה, שסכום לחיוב (ללא מע\"מ) "
+         "של החיובים שמפנים אליה שווה לסכום שלה ללא מע\"מ, עד שקל לכל חשבונית: השולחן מציע לפי נתוני חשבשבת את תאריך "
+         "החשבונית (בכמה חשבוניות: את המוקדם), אם הוא לא אחרי היום. בפרטים, %s מעדכן אותו במאנדיי בשמך, רק בתא ריק. "
+         "לא משנה את השיבוץ." % (_BILLED, BOOKS_FILL_BUTTON)),
         ("paid_not_billed", "\"שולם\" לפני \"חויב\"", "סטטוס תשלום %s, ומצב חיוב אינו %s." % (_q(B2B_PAY[BP_PAID]), _BILLED)),
         ("payer_mismatch", "החברה אינה Account משלם בעסקה", "החברה בחיוב אחרת מ-Account משלם בעסקה."),
         ("terms_missing", NO_TERMS, "תנאי תשלום של החברה ריק בלוח החברות, ולכן מועד הפירעון הוא מועד דרישת "
@@ -786,7 +796,7 @@ FLAG_ORDER = ["status_unknown", "credit_on_status", "refund_amount_on_status", "
               "refund_last_day_passed", "refund_overdue", "refund_exceeds_paid", "invoice_late", "no_contract",
               "over_deal_value", "refund_last_day_unknown", "invoice_missing",
               "books_ref_fill", "books_date_fill",   # D4: what the books propose, beside what is missing
-              "books_b2b_ref_fill",   # FR-D2 (02.12): the same on a company's charge
+              "books_b2b_ref_fill", "books_b2b_date_fill",   # FR-D2 (02.12), FR-D4 (03.12): the same on a company's charge
               "billed_no_invoice", "receipt_pending",
               "credit_ref_missing", "refund_amount_missing", "refund_amount_zero", "billed_no_due", "billed_before_demand",
               "partial_amount_unknown", "amount_missing", "terms_missing", "unlinked", "paid_not_billed", "payer_mismatch"]
@@ -882,15 +892,20 @@ DESK_ACTIONS = OrderedDict([
                 "after": "מועד דרישת תשלום נכתב רק כשהוא ריק במאנדיי או אחרי היום, והוא היום."}),
     # FR-D2 (Nadav 02.12, app/desk/b2b_books.py): the number the books propose for a billed charge with none - as D4's
     # `books_fill`, offered only on a charge that carries a proposal (books.merge lays it), never typed, only into an empty
-    # cell, and resting on its "מצב חיוב" (by index) and its amount, read with it and held to the reading before the write
+    # cell, and resting on its "מצב חיוב" (by index) and its amount, read with it and held to the reading before the write.
+    # FR-D4 (03.12): with it, or alone on a charge that cites its invoice already, the invoice's day into an empty "מועד
+    # דרישת תשלום" (on desk_writes as a date already, by "billed")
     ("b2b_ref_fill", {"board": "b2", "button": BOOKS_FILL_BUTTON,
                         "steps": [[{"column": B2["invoice"], "title": "אסמכתת חשבונית", "kind": "text", "books": "number",
+                                    "if_empty": True},
+                                   {"column": B2["due"], "title": "מועד דרישת תשלום", "kind": "date", "books": "date",
                                     "if_empty": True}]],
                         "rests_on": [{"column": B2["billing"], "title": _BILLING_TITLE, "kind": "status",
                                       "field": "billing_idx"},
                                      {"column": B2["amount"], "title": "סכום לחיוב (ללא מע\"מ)", "kind": "number",
                                       "field": "amount"}],
-                        "after": "אסמכתת חשבונית נכתבת רק כשהיא ריקה במאנדיי, ורק המספר שהשולחן מציע לפי נתוני חשבשבת."}),
+                        "after": "אסמכתת חשבונית ומועד דרישת תשלום נכתבים רק כשהם ריקים במאנדיי, ורק מה שהשולחן מציע לפי "
+                                 "נתוני חשבשבת."}),
     ("b2b_paid", {"board": "b2", "button": "סימון %s" % _q(B2B_PAY[BP_PAID]),
                   "steps": [[_set(B2["payment"], _PAY_TITLE, B2B_PAY, BP_PAID)]]}),
     ("b2b_partial", {"board": "b2", "button": "סימון %s" % _q(B2B_PAY[BP_PARTIAL]),

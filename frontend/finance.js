@@ -293,8 +293,9 @@
     books_b2b_paid: "חשבשבת: שולם",
     /* D4: what the books propose to fill on the row - the server fills each "{...}" (the row's `books`; booksMark) */
     books_ref_fill: "בחשבשבת: {number}", books_date_fill: "תאריך מחשבשבת: {date}",
-    /* FR-D2 (Nadav 02.12, app/desk/b2b_books.py): the same on a company's charge billed with no number */
-    books_b2b_ref_fill: "בחשבשבת: {number}",
+    /* FR-D2 (Nadav 02.12, app/desk/b2b_books.py): the same on a company's charge billed with no number, and FR-D4 (03.12):
+       the day of the invoice it cites, for its empty "מועד דרישת תשלום" */
+    books_b2b_ref_fill: "בחשבשבת: {number}", books_b2b_date_fill: "תאריך מחשבשבת: {date}",
     invoice_late: "מועד דרישת התשלום עבר", no_contract: "בהרצה ללא חוזה", over_deal_value: "מעל שווי עסקה",
     billed_no_due: "חויב ללא מועד דרישת תשלום", billed_before_demand: "חויב לפני מועד דרישת התשלום",
     partial_amount_unknown: "סכום ששולם (כולל מע\"מ) לא הוקלד", billed_no_invoice: "חסרה אסמכתת חשבונית",
@@ -308,11 +309,13 @@
     receipt_no_money: 1, books_ref_invalid: 1, books_amount_differs: 1, books_receipt_unpaid: 1, books_b2b_paid: 1 };
   var TASK = { refund_last_day_unknown: 1, invoice_missing: 1, receipt_pending: 1, credit_ref_missing: 1,
     refund_amount_missing: 1, refund_amount_zero: 1, billed_no_due: 1, billed_before_demand: 1, partial_amount_unknown: 1,
-    billed_no_invoice: 1, terms_missing: 1, books_ref_fill: 1, books_date_fill: 1, books_b2b_ref_fill: 1 };
+    billed_no_invoice: 1, terms_missing: 1, books_ref_fill: 1, books_date_fill: 1, books_b2b_ref_fill: 1,
+    books_b2b_date_fill: 1 };
   var FLAG_ORDER = ["status_unknown", "credit_on_status", "refund_amount_on_status", "refund_date_on_status",
     "receipt_no_money", "books_ref_invalid", "books_amount_differs", "books_receipt_unpaid", "books_b2b_paid", "refund_last_day_passed",
     "refund_overdue", "refund_exceeds_paid", "invoice_late", "no_contract", "over_deal_value",
-    "refund_last_day_unknown", "invoice_missing", "books_ref_fill", "books_date_fill", "books_b2b_ref_fill", "billed_no_invoice",
+    "refund_last_day_unknown", "invoice_missing", "books_ref_fill", "books_date_fill", "books_b2b_ref_fill", "books_b2b_date_fill",
+    "billed_no_invoice",
     "receipt_pending", "credit_ref_missing",
     "refund_amount_missing", "refund_amount_zero", "billed_no_due", "billed_before_demand", "partial_amount_unknown",
     "amount_missing", "terms_missing", "unlinked", "paid_not_billed", "payer_mismatch"];
@@ -1780,10 +1783,12 @@
   /* Nadav 02.12: a proposal is pressed away by what it is not - its invoice, or D4's date alone (view.py NAG_FILL_WORD,
      NAG_DATE_WORD) - never "לא להציע", which told Chava nothing */
   var NAG_WORD = { gap: "לא פער", fill: "זו לא החשבונית", date: "זה לא התאריך" };
-  var NAG_FILLS = { books_ref_fill: 1, books_date_fill: 1, books_b2b_ref_fill: 1 };
+  var NAG_FILLS = { books_ref_fill: 1, books_date_fill: 1, books_b2b_ref_fill: 1, books_b2b_date_fill: 1 };
+  /* a proposal of a date alone: D4's on a payment, FR-D4's on a company's charge (03.12) - "זה לא התאריך" */
+  var NAG_DATES = { books_date_fill: 1, books_b2b_date_fill: 1 };
   var NAG_MARKS = { books_ref_invalid: 1, books_amount_differs: 1, books_receipt_unpaid: 1, books_b2b_paid: 1 };
   /* the board a mark's row is on: Student Charge's, but FR-D3's (30.11) on B2B Charge */
-  var NAG_ROW_BOARD = { books_b2b_paid: "b2", books_b2b_ref_fill: "b2" };
+  var NAG_ROW_BOARD = { books_b2b_paid: "b2", books_b2b_ref_fill: "b2", books_b2b_date_fill: "b2" };
   var NAG_LIST_WORD = "הוסתרו כלא פער";
   var NAG_SAID = {
     mark: "הסימון יוסתר לכולם כ\"לא פער\", כל עוד השורה והמסמכים שלה בחשבשבת נשארים כמו עכשיו: המספרים באסמכתת חשבונית, " +
@@ -1791,8 +1796,11 @@
     doc: "המסמך יוסתר מהרשימה לכולם כ\"לא פער\", כל עוד הוא נשאר בחשבשבת כמו עכשיו: הסוג, הסכום, התאריך, השם בכרטיס, " +
       "והרשימה שהוא בה. כשמשהו מהם משתנה, המסמך חוזר לרשימה.",
     fill: "ההצעה תוסתר לכל המשתמשים כל עוד המספר והתאריך המוצעים לשורה לא השתנו. הצעה חדשה תוצג.",
-    /* FR-D2 (02.12): a company charge is proposed a number alone, never a date */
+    /* FR-D2 (02.12): a company charge's number - and the day FR-D4 (03.12) writes beside it is that invoice's own, so the
+       proposal is hidden by its number alone (app/desk/dismissals.py) */
     b2_fill: "ההצעה תוסתר לכל המשתמשים כל עוד המספר המוצע לחיוב לא השתנה. הצעה חדשה תוצג.",
+    /* FR-D4 (03.12): the demand day alone, of the invoice the charge cites */
+    b2_date: "ההצעה תוסתר לכל המשתמשים כל עוד התאריך המוצע לחיוב לא השתנה. הצעה חדשה תוצג.",
     /* FR-D3 as a mark (30.11): what its evidence holds (app/desk/b2b_paid.py `evidence`), and nothing else (the review) */
     b2_mark: "הסימון יוסתר לכולם כ\"לא פער\", כל עוד החיוב והמסמכים שלו בחשבשבת נשארים כמו עכשיו: המספרים באסמכתת חשבונית, " +
       "מצב חיוב, סטטוס תשלום, החשבוניות והקבלות ששילמו אותן. כשמשהו מהם משתנה, הסימון חוזר.",
@@ -1819,9 +1827,11 @@
   var NAG = null;        /* the press on the screen: { kind, subject, evidence, from, what, phase, error } */
   var NAG_OPEN = {};     /* the lists of what is hidden that are open: b2c, b2b, unclear */
   var UNDOING = "";      /* "kind:subject:id" of the "החזרה" on its way */
-  function nagWord(kind) { return kind === "books_date_fill" ? NAG_WORD.date : NAG_FILLS[kind] ? NAG_WORD.fill : NAG_WORD.gap; }
+  function nagWord(kind) { return NAG_DATES[kind] ? NAG_WORD.date : NAG_FILLS[kind] ? NAG_WORD.fill : NAG_WORD.gap; }
   function nagSaid(kind) {
-    if (NAG_FILLS[kind]) { return NAG_ROW_BOARD[kind] === "b2" ? NAG_SAID.b2_fill : NAG_SAID.fill; }
+    if (NAG_FILLS[kind]) {
+      return NAG_ROW_BOARD[kind] !== "b2" ? NAG_SAID.fill : NAG_DATES[kind] ? NAG_SAID.b2_date : NAG_SAID.b2_fill;
+    }
     return NAG_ROW_BOARD[kind] === "b2" ? NAG_SAID.b2_mark : NAG_MARKS[kind] ? NAG_SAID.mark : NAG_SAID.doc;
   }
   function mayNag() { return !(BODY && BODY.user && BODY.user.view_only === true); }
@@ -3762,7 +3772,8 @@
   /* D4: what the books propose for the row, in the server's sentence (the document, its day and total, what is written),
      quietly under the actions: a proposal, never a warning */
   function fillSaid(r) {
-    var m = booksMark(r, "books_ref_fill") || booksMark(r, "books_date_fill") || booksMark(r, "books_b2b_ref_fill");
+    var m = booksMark(r, "books_ref_fill") || booksMark(r, "books_date_fill") || booksMark(r, "books_b2b_ref_fill") ||
+      booksMark(r, "books_b2b_date_fill");
     /* R5: and "זו לא החשבונית" beside it */
     return m && rowFill(r) ? "<p class=\"fin-dx-books fin-fill-said\">" + esc(m.text) + " " + nagButton(m.kind, r.id, m.evidence, "detail") +
       "</p>" + nagBack(m) : "";

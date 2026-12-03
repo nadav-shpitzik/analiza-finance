@@ -655,24 +655,35 @@ def invoices_of(documents: list, sides: dict, keys: dict, today: Any, b2b_cited:
 
 def b2b_part(rows: list, documents: list, ev: dict, sides: dict, cited: set, today: Any,
              keys: Optional[dict] = None, d4_numbers: Any = ()) -> tuple:
-    """(FR-D2's proposals with their marks, the months in two sides, the numbers D4 proposes that a company's charge
-    could take too - held by two) of the companies' charges (app/desk/b2b_books.py) - or ({}, {"error": its class}, set())
-    when they cannot be computed: the rest of the part is shown all the same, and the page says the months are missing
-    (as `invoices_of`)."""
+    """(FR-D2's proposals with their marks and FR-D4's days, the months in two sides, the numbers D4 proposes that a
+    company's charge could take too - held by two) of the companies' charges (app/desk/b2b_books.py) - or ({}, {"error":
+    its class}, set()) when they cannot be computed: the rest of the part is shown all the same, and the page says the
+    months are missing (as `invoices_of`)."""
     try:
         books = b2b_paid.Books(documents)
         fills = b2b_books.proposals(rows, documents, books, ev, cited, d4_numbers)
         collide = fills.pop(None, set())
+        numbers = dict(fills)    # FR-D2's: the months read their numbers, and FR-D4's day alone is no number
+        # FR-D4 (03.12): a billed charge with no "מועד דרישת תשלום" is proposed its invoice's day - beside FR-D2's number,
+        # or alone when it cites its invoice already
+        fills.update(b2b_books.date_fills(rows, books, ev, fills, date.fromisoformat(str(today))))
         by_id = {str(r["id"]): r for r in rows}
         for item_id, fill in fills.items():
             if not fill["billed"]:   # a charge not billed yet: its "סימון חויב" holds the number (Nadav 02.12)
                 fill["offer"] = {"number": fill["values"]["number"], "said": b2b_books.offer_said(fill)}
                 continue
-            fill["mark"] = b2b_books.fill_mark(fill, by_id[item_id])
+            if "number" in fill["values"]:
+                fill["mark"] = b2b_books.fill_mark(fill, by_id[item_id])
+                # its evidence is the number alone: the day is the document's, and "זו לא החשבונית" says the document is
+                # not this charge's - so a proposal dismissed before FR-D4 stays hidden with its day added (03.12)
+                said = {"number": fill["values"]["number"]}
+            else:
+                fill["mark"] = b2b_books.date_mark(fill, by_id[item_id])
+                said = {"date": fill["values"]["date"]}
             fill["mark"].update(name=by_id[item_id].get("name", ""), evidence=dz.digest(dz.fill_evidence(
-                fill["mark"]["kind"], item_id, fill["values"])))
+                fill["mark"]["kind"], item_id, said)))
         ends = series_ends(documents)
-        months = b2b_books.months(rows, documents, books, ev, lambda d: inv.where_of(d, sides), fills, cited,
+        months = b2b_books.months(rows, documents, books, ev, lambda d: inv.where_of(d, sides), numbers, cited,
                                   date.fromisoformat(str(today)), lambda n: not_yet_read(n, ends), keys)
         return {i: {k: v for k, v in f.items() if k != "doc"} for i, f in fills.items()}, months, set(collide)
     except Exception as exc:  # noqa: BLE001 - said by class: no document, name or amount reaches the log
@@ -925,7 +936,7 @@ def merge(view: dict, part: dict) -> dict:
             fill = b2_fills.get(r["id"])
             if fill and fill.get("offer") and b2b_books.wants_offer(r) and "billed" in (r.get("actions") or ()):
                 r = dict(r, bill_offer=dict(fill["offer"]))   # not billed yet: the number "סימון חויב" will hold
-            elif fill and fill.get("mark") and b2b_books.wants_number(r):   # still reads as the proposal was made for
+            elif fill and fill.get("mark") and b2b_books.still_proposed(fill, r):   # reads as the proposal was made for
                 m = fill["mark"]
                 r = dict(r, flags=list(r["flags"]) + [m["kind"]], books=list(r.get("books") or []) + [_laid(m)],
                          books_fill=dict(fill["values"]), actions=list(r.get("actions") or []) + [b2b_books.FILL_ACTION])

@@ -41,18 +41,22 @@ PAID_RECEIPT = dict(doc(80700, doc_type=31, card="30001", name="חברה בדו�
 # FR-D2 (02.12): the one uncited tax invoice of the Account's card at a billed charge's amount, in its window (50503: next
 # to 50502, so the series holds no hole)
 B2B_PROPOSED = doc(50503, doc_type=1, card="30001", name="חברה בדויה", total="5900", day="2026-11-03")
-ALL_DOCS = DOCS + [UNCLEAR_DOC, PAID_INVOICE, PAID_RECEIPT, B2B_PROPOSED]
+# FR-D4 (03.12): the tax invoice a billed charge with no "מועד דרישת תשלום" cites, at its amount - its day is proposed
+B2B_DATED = doc(50504, doc_type=1, card="30001", name="חברה בדויה", total="5900", day="2026-11-04")
+ALL_DOCS = DOCS + [UNCLEAR_DOC, PAID_INVOICE, PAID_RECEIPT, B2B_PROPOSED, B2B_DATED]
 # one alert of each kind in ROWS and ALL_DOCS: (kind, its subject)
 ONE_OF_EACH = {"books_receipt_unpaid": "7", "books_ref_invalid": "8", "books_amount_differs": "9", "books_ref_fill": "1",
                "books_date_fill": "3", "books_doc_students": "62606", "books_doc_companies": "62614",
-               "books_doc_unclear": "50501", "books_b2b_paid": "70", "books_b2b_ref_fill": "71"}
+               "books_doc_unclear": "50501", "books_b2b_paid": "70", "books_b2b_ref_fill": "71",
+               "books_b2b_date_fill": "72"}
 
 
 # the B2B Charge row the paid invoice is cited by: "חויב", "לא שולם" (tests/desk_fixtures.b2)
 from tests.desk_fixtures import b2 as b2_row  # noqa: E402
 
 B2B = B2B + [b2_row(70, billing="6", payment="2", amount="10000", invoice="50502"),
-             b2_row(71, billing="6", payment="2", amount="5000", invoice="", due="2026-11-01")]
+             b2_row(71, billing="6", payment="2", amount="5000", invoice="", due="2026-11-01"),
+             b2_row(72, billing="6", payment="2", amount="5000", invoice="50504", due="")]
 
 
 # the charges' Account as the desk's reading holds it, with its "מפתח חשבשבת": FR-D3's mark reads the cards there
@@ -319,7 +323,9 @@ MOVES = {
     # the receipt that paid it moved a day: the mark stays, its evidence moved
     "books_b2b_paid": ("docs", 80700, {"value_date": TODAY.replace(day=6)}),
     # FR-D2 (02.12): the one invoice of its amount is another number now - still proposed, its evidence moved
-    "books_b2b_ref_fill": ("docs", 50503, {"doc_number": "50504"}),
+    "books_b2b_ref_fill": ("docs", 50503, {"doc_number": "50505"}),
+    # FR-D4 (03.12): the invoice it cites is of another day now - still proposed, its evidence moved
+    "books_b2b_date_fill": ("docs", 50504, {"value_date": TODAY.replace(day=5)}),
 }
 
 
@@ -375,6 +381,31 @@ def test_each_kind_hides_while_its_evidence_is_the_same_and_comes_back_when_it_c
     assert {k: e for k, e in alerts(dz.hide(raw, live)).items()} == others
 
 
+def test_fr_d2s_evidence_is_its_number_alone_so_one_hidden_before_fr_d4_added_its_day_stays_hidden():
+    """FR-D4 (03.12): FR-D2's proposal to a charge with no "מועד דרישת תשלום" writes its invoice's day there too. "זו לא
+    החשבונית" says the document is not the charge's, and the day is that document's: the evidence is the number alone, so a
+    proposal hidden before the day was added stays hidden, and one whose day moved is the same proposal."""
+    def without_demand(b2b):
+        out = []
+        for r in b2b:
+            if r["id"] == "71":
+                r = dict(r, **{fd.B2["due"]: "", fd.B2["month"]: "2026-11"})
+            out.append(r)
+        return out
+
+    raw, view, _r = computed(b2b=without_demand(B2B))
+    fill = raw["b2b_fills"]["71"]
+    assert fill["values"] == {"number": "50503", "date": "2026-11-03"}
+    before = dz.digest(dz.fill_evidence("books_b2b_ref_fill", "71", {"number": "50503"}))
+    assert fill["mark"]["evidence"] == before == alerts(computed()[0])[("books_b2b_ref_fill", "71")]
+    v = merged(raw, view, [live_row("books_b2b_ref_fill", "71", before)])
+    assert shown_in(v, "books_b2b_ref_fill", "71") == [] and v["b2b"]["books"]["returned_counts"] == {}
+    row = next(r for r in v["b2b"]["rows"] if r["id"] == "71")
+    assert "books_fill" not in row and "b2b_ref_fill" not in (row.get("actions") or ())
+    raw2, view2, _r = computed(docs=with_doc(ALL_DOCS, 50503, value_date=TODAY.replace(day=2)), b2b=without_demand(B2B))
+    assert raw2["b2b_fills"]["71"]["values"]["date"] == "2026-11-02" and raw2["b2b_fills"]["71"]["mark"]["evidence"] == before
+
+
 def test_a_number_two_documents_of_one_list_carry_names_neither_and_neither_is_hidden_or_came_back():
     """FR-3: a number names one document. Two of one list under one number (a tax invoice and an invoice-receipt on one
     student's card) carry no evidence: no press names either, and a live dismissal of that number hides neither and says
@@ -393,7 +424,8 @@ def test_a_number_two_documents_of_one_list_carry_names_neither_and_neither_is_h
 def test_a_word_is_said_for_each_press_and_a_proposal_is_not_to_be_proposed():
     # Nadav 02.12 ("'לא להציע' זה מאוד מוזר ולא יגיד לחווה כלום"): what the proposal is not - its invoice, or its date alone
     assert {k: dz.WORD[k] for k in dz.ALL_FILL_KINDS} == {"books_ref_fill": "זו לא החשבונית", "books_date_fill": "זה לא התאריך",
-                                                          "books_b2b_ref_fill": "זו לא החשבונית"}
+                                                          "books_b2b_ref_fill": "זו לא החשבונית",
+                                                          "books_b2b_date_fill": "זה לא התאריך"}
     assert {dz.WORD[k] for k in dz.KINDS if k not in dz.ALL_FILL_KINDS} == {"לא פער"}
 
 

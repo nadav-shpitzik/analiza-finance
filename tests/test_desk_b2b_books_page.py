@@ -26,7 +26,7 @@ from tests.test_desk_page import NODE, PAGE, drive
 pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 ACCOUNTS = [dict(acct("A1"), name="חברה א", **{fd.AC["hash_key"]: "30001"})]
-NUMBER_COL, BILLING_COL, AMOUNT_COL = B2["invoice"], B2["billing"], B2["amount"]
+NUMBER_COL, BILLING_COL, AMOUNT_COL, DUE_COL = B2["invoice"], B2["billing"], B2["amount"], B2["due"]
 TAKEN, LATER = "2026-11-26T10:00:01+00:00", "2026-11-26T10:00:09+00:00"
 WRITES = {"permissions": {"approvedScopes": ["boards:read", "boards:write"]}}
 
@@ -65,8 +65,9 @@ def text_of(x: str) -> str:
 
 
 def monday_of(**cells) -> dict:
-    """B2B Charge as the person reads it now: each charge's number, "מצב חיוב" and amount as the desk read them."""
-    board = {r["id"]: {"__name": r["name"], NUMBER_COL: r[NUMBER_COL],
+    """B2B Charge as the person reads it now: each charge's number, "מועד דרישת תשלום" (FR-D4 writes it too, 03.12), "מצב
+    חיוב" and amount as the desk read them."""
+    board = {r["id"]: {"__name": r["name"], NUMBER_COL: r[NUMBER_COL], DUE_COL: r[DUE_COL],
                        BILLING_COL: {"text": r[BILLING_COL], "index": int(r[BILLING_COL + "#"]), "label": r[BILLING_COL]},
                        AMOUNT_COL: r[AMOUNT_COL]} for r in ROWS}
     for rid, c in cells.items():
@@ -125,7 +126,7 @@ def test_from_the_months_view_one_confirmation_one_write_of_exactly_the_number()
     # the box floats in this view, beside the proposal pressed
     assert page.index("<h2>חשבוניות לפי חודש</h2>") < page.index("fin-batch-plan fin-pop") < page.index("fin-sides-t")
     first, again, cited = [s for s in got["sent"] if s["kind"] == "query"]
-    assert first["variables"] == {"i": ["1"], "c": [NUMBER_COL, BILLING_COL, AMOUNT_COL], "b": [B2B_CHARGE]}
+    assert first["variables"] == {"i": ["1"], "c": [NUMBER_COL, DUE_COL, BILLING_COL, AMOUNT_COL], "b": [B2B_CHARGE]}
     assert again["variables"] == first["variables"]
     assert cited["variables"] == {"b": B2B_CHARGE, "c": NUMBER_COL, "v": ["50701"]}
     assert writes_of(got) == [(B2B_CHARGE, "1", {NUMBER_COL: "50701"})]
@@ -173,7 +174,6 @@ def test_each_box_is_in_one_card_with_its_button_and_the_books_button_is_beside_
 from app.desk import dismissals as dz  # noqa: E402
 from tests.desk_fixtures import TODAY as _TODAY  # noqa: E402,F401
 
-DUE_COL = B2["due"]
 OPEN5 = {"tab": "b2b", "query": "", "b2": {"state": "", "view": "list", "customer": "", "open": {"5": True}}}
 
 
@@ -320,7 +320,7 @@ def test_the_gaps_are_in_two_groups_under_one_word_each_what_a_press_writes_firs
 
 def test_one_press_writes_the_months_proposals_each_checked_beside_the_months_button():
     v = served(rows=TWO_ROWS, docs=TWO_DOCS)
-    board = {r["id"]: {"__name": r["name"], NUMBER_COL: r[NUMBER_COL],
+    board = {r["id"]: {"__name": r["name"], NUMBER_COL: r[NUMBER_COL], DUE_COL: r[DUE_COL],
                        BILLING_COL: {"text": r[BILLING_COL], "index": int(r[BILLING_COL + "#"]), "label": r[BILLING_COL]},
                        AMOUNT_COL: r[AMOUNT_COL]} for r in TWO_ROWS}
     got = drive(steps=[{"show": INVOICES}, {"click": [{"booksMonth": "2026-11"}]}, {"click": [{"batchGo": "1"}]}],
@@ -340,7 +340,7 @@ def test_one_press_writes_the_months_proposals_each_checked_beside_the_months_bu
     # the box floats in the months view, beside the month's press
     assert page.index("<h2>חשבוניות לפי חודש</h2>") < page.index("fin-batch-plan fin-pop") < page.index("fin-sides-t")
     reads = [s for s in got["sent"] if s["kind"] == "query"]
-    assert reads[0]["variables"] == {"i": ["1", "3"], "c": [NUMBER_COL, BILLING_COL, AMOUNT_COL], "b": [B2B_CHARGE]}
+    assert reads[0]["variables"] == {"i": ["1", "3"], "c": [NUMBER_COL, DUE_COL, BILLING_COL, AMOUNT_COL], "b": [B2B_CHARGE]}
     cited = sorted(s["variables"]["v"][0] for s in reads if "v" in s["variables"])
     assert cited == ["50701", "50703"]       # each number checked as cited by no other charge, right before its write
     assert writes_of(got) == [(B2B_CHARGE, "1", {NUMBER_COL: "50701"}), (B2B_CHARGE, "3", {NUMBER_COL: "50703"})]
@@ -376,7 +376,7 @@ def test_a_proposals_card_is_said_when_it_is_not_the_charges_company():
 
 def test_a_proposals_press_says_what_it_is_not_and_its_box_says_a_number_alone():
     # Nadav 02.12: "'לא להציע' זה מאוד מוזר ולא יגיד לחווה כלום" - the press says what the proposal is not, and its box
-    # what a company charge is proposed: a number, never a date
+    # what keeps it hidden: its number alone (the day FR-D4 writes beside it since 03.12 is that invoice's own)
     got = run([{"show": INVOICES}, {"click": [{"nag": "books_b2b_ref_fill:1", "nagFrom": "list"}]}])
     shown, box = got["steps"][0]["html"], got["steps"][1]["html"]
     assert 'data-nag="books_b2b_ref_fill:1" data-nag-from="list"' in shown and ">זו לא החשבונית</button>" in shown
@@ -384,3 +384,92 @@ def test_a_proposals_press_says_what_it_is_not_and_its_box_says_a_number_alone()
     pop = h.unescape(box[box.index('class="fin-nag-box'):])
     assert 'aria-label="זו לא החשבונית"' in pop[:200]
     assert "ההצעה תוסתר לכל המשתמשים כל עוד המספר המוצע לחיוב לא השתנה." in pop and "והתאריך" not in pop
+
+
+# ---- FR-D4 (03.12; the email to Chava: "בקרוב "פיננסים" יציע אותו לבד"): the demand day from the invoice it cites ----------
+OPEN7 = {"tab": "b2b", "query": "", "b2": {"state": "", "view": "list", "customer": "", "open": {"7": True}}}
+D4_ROWS = [charge(7, invoice="50600", due="", name="קורס בדוי A783")]
+
+
+def monday7(**cells) -> dict:
+    lab = dict(fd.BILLING)
+    row = {"__name": "קורס בדוי A783", NUMBER_COL: "50600", DUE_COL: "", AMOUNT_COL: "10000",
+           BILLING_COL: {"text": lab["6"], "index": 6, "label": lab["6"]}}
+    row.update(cells)
+    return {"boards": {B2B_CHARGE: {"7": row}}}
+
+
+def run7(steps, monday=None) -> dict:
+    v = served(rows=D4_ROWS, docs=DOCS)
+    return drive(steps=steps, monday=monday or monday7(), context=WRITES,
+                 answers={"GET /api/desk": [{"body": body(v)}], "POST /api/desk/refresh": [{"body": body(v, LATER)}]})
+
+
+def test_fr_d4_the_charges_details_say_the_day_proposed_its_press_and_what_it_is_not():
+    v = served(rows=D4_ROWS, docs=DOCS)
+    row = next(r for r in v["b2b"]["rows"] if r["id"] == "7")
+    assert row["books_fill"] == {"date": "2026-11-02"} and "books_b2b_date_fill" in row["flags"]
+    assert row["actions"][-1] == "b2b_ref_fill"
+    got = drive(body(v), [{"show": OPEN7}])
+    html = got["steps"][0]["html"]
+    page = h.unescape(html)
+    assert "תאריך מחשבשבת: 02.11.2026" in page
+    assert ("באסמכתת חשבונית: חשבונית מס 50600 מ-02.11.2026 על 10,000.00 ₪ ללא מע\"מ, תקפה בכרטיס של החברה ובסכום של "
+            "החיובים שמפנים אליה. מועד דרישת תשלום ריק, ורישום מחשבשבת מעדכן בו את התאריך הזה.") in page
+    assert 'data-books-fill="b2:7" data-books-from="detail"' in html
+    nag = re.search(r'<button[^>]*data-nag="books_b2b_date_fill:7"[^>]*>(.*?)</button>', page)
+    assert nag and nag.group(1) == "זה לא התאריך"
+    assert 'title="ההצעה תוסתר לכל המשתמשים כל עוד התאריך המוצע לחיוב לא השתנה. הצעה חדשה תוצג."' in nag.group(0)
+    # pressed: its confirmation says what it is not and what keeps it hidden - the day alone
+    got = drive(body(v), [{"show": OPEN7}, {"click": [{"nag": "books_b2b_date_fill:7", "nagFrom": "detail"}]}])
+    box = got["steps"][1]["html"]
+    pop = h.unescape(box[box.index('class="fin-nag-box'):])
+    assert 'aria-label="זה לא התאריך"' in pop[:200]
+    assert "ההצעה תוסתר לכל המשתמשים כל עוד התאריך המוצע לחיוב לא השתנה." in pop and "המספר" not in pop[:400]
+
+
+def test_fr_d4_one_confirmation_one_write_of_exactly_the_day_and_no_number_checked():
+    got = run7([{"show": OPEN7}, {"click": [{"booksFill": "b2:7", "booksFrom": "detail"}]}, {"click": [{"batchGo": "1"}]}])
+    shown, plan, done = got["steps"]
+    assert plan["batch"]["phase"] == "confirm"
+    assert plan["batch"]["items"] == [{"key": "b2:7", "verdict": "write", "why": "", "result": None}]
+    assert '<li><b>קורס בדוי A783</b> · מועד דרישת תשלום: אין ערך כרגע, ייכתב 02.11.26</li>' in h.unescape(plan["html"])
+    reads = [s for s in got["sent"] if s["kind"] == "query"]
+    assert reads[0]["variables"] == {"i": ["7"], "c": [NUMBER_COL, DUE_COL, BILLING_COL, AMOUNT_COL], "b": [B2B_CHARGE]}
+    assert not [s for s in reads if "v" in s["variables"]]       # no number is written, so none is checked as cited
+    assert writes_of(got) == [(B2B_CHARGE, "7", {DUE_COL: {"date": "2026-11-02"}})]
+    assert done["batch"]["phase"] == "done" and done["batch"]["items"][0]["result"] == "written"
+
+
+def test_fr_d4_a_charge_whose_invoice_or_demand_day_moved_in_monday_since_is_never_written():
+    # the day rests on the invoice the charge cites, and goes only into an empty cell
+    for cells, said in (({NUMBER_COL: "50600, 50601"}, "אסמכתת חשבונית"), ({DUE_COL: "2026-11-20"}, "מועד דרישת תשלום"),
+                        ({AMOUNT_COL: "9000"}, "סכום לחיוב")):
+        got = run7([{"show": OPEN7}, {"click": [{"booksFill": "b2:7", "booksFrom": "detail"}]}], monday7(**cells))
+        plan = got["steps"][-1]["batch"]
+        assert [(i["key"], i["verdict"]) for i in plan["items"]] == [("b2:7", "skip")], cells
+        assert said in plan["items"][0]["why"] and "השתנתה במאנדיי מאז הקריאה" in plan["items"][0]["why"], cells
+        assert writes_of(got) == []
+
+
+def test_fr_d4_with_fr_d2s_number_one_press_writes_both_and_checks_the_number():
+    r = charge(8, due="", name="קורס בדוי A784")
+    r[fd.B2["month"]] = "2026-11"
+    v = served(rows=[r], docs=DOCS)
+    row = next(x for x in v["b2b"]["rows"] if x["id"] == "8")
+    assert row["books_fill"] == {"number": "50701", "date": "2026-11-04"}
+    lab = dict(fd.BILLING)
+    board = {"8": {"__name": "קורס בדוי A784", NUMBER_COL: "", DUE_COL: "", AMOUNT_COL: "10000",
+                   BILLING_COL: {"text": lab["6"], "index": 6, "label": lab["6"]}}}
+    open8 = {"tab": "b2b", "query": "", "b2": {"state": "", "view": "list", "customer": "", "open": {"8": True}}}
+    got = drive(steps=[{"show": open8}, {"click": [{"booksFill": "b2:8", "booksFrom": "detail"}]}, {"click": [{"batchGo": "1"}]}],
+                monday={"boards": {B2B_CHARGE: board}}, context=WRITES,
+                answers={"GET /api/desk": [{"body": body(v)}], "POST /api/desk/refresh": [{"body": body(v, LATER)}]})
+    shown, plan, done = got["steps"]
+    assert ("רישום מחשבשבת מעדכן את המספר באסמכתת חשבונית ואת התאריך שלה במועד דרישת תשלום."
+            in h.unescape(shown["html"]))
+    assert ('<li><b>קורס בדוי A784</b> · אסמכתת חשבונית: אין ערך כרגע, ייכתב "50701" · מועד דרישת תשלום: אין ערך כרגע, '
+            'ייכתב 04.11.26</li>') in h.unescape(plan["html"])
+    cited = [s["variables"]["v"] for s in got["sent"] if s["kind"] == "query" and "v" in s["variables"]]
+    assert cited == [["50701"]]
+    assert writes_of(got) == [(B2B_CHARGE, "8", {NUMBER_COL: "50701", DUE_COL: {"date": "2026-11-04"}})]
