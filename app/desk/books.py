@@ -792,14 +792,15 @@ def _iso(t: Any) -> Optional[str]:
     return None if t is None else str(t)
 
 
-def said(state: str, reasons: list) -> str:
+def said(state: str, reasons: list, held: str = HELD_SAID) -> str:
     """What the page and the files say beside "לפי הספרים נכון ל-": nothing when the part is fresh; else its reasons'
-    sentences, and what is shown instead; and last its notes (NOTES), which a fresh part says too."""
+    sentences, and what is shown instead (`held`: the tabs' lists show a held part's marks; the summary's card, which
+    counts none of them, says its own, summary.BOOKS_HELD_SAID); and last its notes (NOTES), which a fresh part says too."""
     notes = " ".join(REASONS.get(r, r) for r in reasons if r in NOTES)
     main = [r for r in reasons if r not in NOTES]
     text = "" if state == "ok" else " ".join(REASONS.get(r, r) for r in main)
     if state == "held":
-        text = (text + " " + HELD_SAID).strip()
+        text = (text + " " + held).strip()
     elif state == "none" and not set(main) <= {"pending", "busy"}:
         text = (text + " " + NONE_SAID).strip()
     return (text + " " + notes).strip()
@@ -958,7 +959,8 @@ def merge(view: dict, part: dict) -> dict:
     # charge, the charges typed with VAT - counted only from a current part, and said otherwise (summary.with_books)
     if isinstance(view.get("summary"), dict) and view["summary"].get("state") == "ok":
         shown = out["books"]
-        out["summary"] = sm.with_books(view["summary"], out, shown["state"], shown["as_of"], shown["said"], laid)
+        out["summary"] = sm.with_books(view["summary"], out, shown["state"], shown["as_of"],
+                                       said(shown["state"], shown["reasons"], held=sm.BOOKS_HELD_SAID), laid)
     return out
 
 

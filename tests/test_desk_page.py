@@ -181,11 +181,19 @@ const settle = async () => { for (let i = 0; i < 40; i++) { await new Promise((r
     if (step.mutate) { Object.keys(step.mutate).forEach((b) => Object.keys(step.mutate[b]).forEach((id) => Object.assign(boards[b][id], step.mutate[b][id]))); }
     /* the main button pressed on the desk, and (`release`, below) let go */
     if (step.press) { (handlers.pointerdown || (() => {}))({ button: 0 }); }
+    /* the focus leaving a control of the page ([dataset]): after the press that takes it, as in a browser */
+    if (step.blur) { (handlers.focusout || (() => {}))({ target: { id: "", dataset: step.blur } }); }
     if (step.show) { F._show(step.show); }
     if (step.click) { click(step.click[0], step.click[1]); }
     if (step.type !== undefined) { search.value = step.type; handlers.input({ target: { id: "fin-q", value: step.type, dataset: {} } }); }
-    /* a value typed into a box of the page that is not the search ([dataset, value]), or chosen in a list */
+    /* a value typed into a box of the page that is not the search ([dataset, value]), or chosen in a list; `key`: a key
+       pressed in one ([dataset, key]) before it - a letter typed into a closed list is the browser's type-ahead, whose
+       change follows its keydown */
     if (step.input) { handlers.input({ target: { id: "", value: step.input[1], dataset: step.input[0] } }); }
+    if (step.key) {
+      handlers.keydown({ key: step.key[1], target: { id: "", dataset: step.key[0], matches() { return false; }, closest() { return null; } },
+        preventDefault() {} });
+    }
     if (step.choose) { handlers.change({ target: { id: "", value: step.choose[1], dataset: step.choose[0] } }); }
     if (step.change) { handlers.change({ target: { id: step.change[0], value: step.change[1], dataset: {} } }); }
     if (step.land) {

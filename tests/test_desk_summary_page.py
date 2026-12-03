@@ -516,7 +516,9 @@ def test_the_small_numbers_are_the_servers_and_the_books_are_counted_only_when_c
                                       "documents": {"b2c": 1, "b2b": 2, "unclear": 1}}
     v["summary"]["small"]["receipts"]["oldest_days"] = 3
     html, = render([case()], v)
-    assert small_cards(html)[-1] == "%s 6 %s 4 · %s 2 %s 4" % (w["books"], w["books_students"], w["books_companies"], w["books_documents"])
+    # the documents of the two lists of their name (1 + 2), and apart the list of those whose side is not clear (1)
+    assert small_cards(html)[-1] == "%s 6 %s 4 · %s 2 %s 3 %s 1" % (w["books"], w["books_students"], w["books_companies"],
+                                                                   w["books_documents"], w["books_unclear"])
     assert '<span class="fin-subtle"><span class="fin-sum-lab">%s</span> 3 %s</span>' % (w["receipts_oldest"], w["days"]) in html
     for state, said in (("held", "ההשוואה לחשבשבת לא עדכנית."), ("none", "")):
         v["summary"]["small"]["books"] = {"state": state, "as_of": "2026-11-09T08:00:00+00:00" if said else None, "said": said,
@@ -596,7 +598,7 @@ def test_what_the_tab_draws_holds_no_retired_word_and_keeps_the_house_style(page
         assert not [r for r in RETIRED if r in words], [r for r in RETIRED if r in words]
         assert "\u2014" not in words and "\u2192" not in words and "->" not in words
     assert "אין חשבונית שמתאימה לחיפוש. הסכומים לא משתנים בחיפוש." in text_of(pages[4])
-    assert "אין %s ב%s שנבחר." % (s["words"]["debts"], s["words"]["due"]) in text_of(pages[2])
+    assert s["words"]["empty_run"] == "אין חובות לקוחות במועד ההעברה הצפוי שנבחר." and s["words"]["empty_run"] in text_of(pages[2])
 
 
 def test_no_amount_on_the_tab_is_made_in_the_page(page_view):
@@ -784,3 +786,413 @@ def test_in_a_browser_a_company_and_an_invoice_open_in_the_companies_tab_and_the
         assert st["opened"] == "true" and st["seen"] is True, (size, st)
         assert st["returned"] == {"tab": "summary", "y": st["y0"], "view": "all_invoices"}, (size, st)
         assert st["byName"] == "לקוח A2", (size, st)
+
+
+# ---- 12. the hostile review of 02.12: each confirmed finding with its test ---------------------------------------------
+def _with_charges(*extra: dict) -> dict:
+    """summary_reading() with more charges, each {id, account, amount, demand, invoice, course, billing, payment}."""
+    from tests.desk_fixtures import b2
+
+    r = summary_reading()
+    for x in extra:
+        row = b2(x["id"], billing=x.get("billing", "6"), payment=x.get("payment", "2"), amount=x["amount"],
+                 account=x["account"], deal="D1", due=x.get("demand", "2026-10-12"), invoice=x.get("invoice", ""))
+        row[fd.B2["course"]], row[fd.B2["month"]] = x.get("course", ""), ""
+        r["b2b_charge"]["rows"].append(row)
+    r["b2b_charge"]["items_count"] = len(r["b2b_charge"]["rows"])
+    return r
+
+
+def input_value(html: str) -> str:
+    return unescape(re.search(r'id="fin-q"[^>]*value="([^"]*)"', html).group(1))
+
+
+def test_review_a_billed_voucher_debt_is_taken_off_what_is_expected_on_a_line_of_its_own():
+    """Finding 1, the page: "עוד צפוי להיגבות" is the server's, and its lines say it - the billed voucher cohort's debt on a
+    line of its own under the vouchers, only when there is one, its label a term of the legend, its note said."""
+    v = summary_view(_with_charges({"id": 24, "account": "A3", "amount": "1000", "invoice": "524", "course": "A700"}))
+    s = part_of(v)
+    w, e, d, vv = s["words"], s["expected"], s["debts"], s["vouchers"]
+    # the billed charge's 1,000 is in the debts and in the vouchers' balance: once in the figure (twice before)
+    assert vv["state"] == "ok" and D(e["money"]) == D(d["money"]) + D(s["to_be"]["money"]) + D(vv["money"]) - D("1000")
+    vb = e["voucher_billed"]
+    assert vb == {"money": "1000", "count": 1}
+    html, = render([case()], v)
+    assert figures(html)[2] == [(w["expected"], money(e["money"])), (w["debts"], money(d["money"])),
+                                (w["to_be"], money(s["to_be"]["money"])), (w["vouchers"], money(vv["money"])),
+                                (w["voucher_billed"], money(vb["money"]))]
+    assert w["voucher_billed"] in sm.legend_terms(s["legend"]) and w["voucher_billed"] in summary_labels(html)
+    notes = unescape(re.search(r'<p class="fin-sum-notes">(.*?)</p>', html).group(1))
+    assert "חשבונית פתוחה אחת של מחזור שוברים נספרה" in notes
+    # none billed: no such line
+    assert len(figures(render([case()], summary_view())[0])[2]) == 4
+
+
+def test_review_no_company_is_one_line_and_each_of_its_invoices_opens_its_own_company():
+    """Finding 3, the page: a charge of an account monday no longer returns and one of no company are one "ללא חברה" - one
+    option in "חברה", one line - whose name opens nothing (it is not one company in the companies' tab), and each of whose
+    invoices opens its own company's ledger, with the way back."""
+    v = summary_view(_with_charges({"id": 24, "account": "A99", "amount": "2500", "invoice": "599", "demand": "2026-10-01"}))
+    s = part_of(v)
+    # one option and one line of the name (two before, each with part of the money)
+    assert [c["name"] for c in s["customers"]].count("ללא חברה") == 1
+    html, = render([case(open_={"none": True})], v)
+    assert html.count(">ללא חברה</option>") == 1 and 'data-sum-co="none"' not in html
+    none = cust(s, "none")
+    assert none["opens"] == "" and {i["id"]: i["account"] for i in none["invoices"]} == {"13": "none", "24": "A99"}
+    assert 'data-sum-inv="24" data-sum-of="none"' in html and 'data-sum-inv="13" data-sum-of="none"' in html
+    got = drive(answer(v), [{"show": case(open_={"none": True})}, {"click": [{"sumCo": "none"}]},
+                            {"click": [{"sumInv": "24", "sumOf": "none"}]}, {"click": [{"customer": ""}]},
+                            {"click": [{"sumInv": "13", "sumOf": "none"}]}], useFlushMs=0)
+    stay, a99, back, nothing = (got["steps"][i]["html"] for i in (1, 2, 3, 4))
+    assert 'aria-selected="true" data-fintab="summary"' in stay              # its name opened nothing
+    assert '<h2 class="fin-co-name">ללא חברה</h2>' in a99 and 'data-row="24" tabindex="0" aria-expanded="true"' in a99
+    assert 'data-row="13"' not in a99 and "חזרה לסיכום" in a99
+    assert 'aria-selected="true" data-fintab="summary"' in back
+    assert 'data-row="13" tabindex="0" aria-expanded="true"' in nothing and 'data-row="24"' not in nothing
+    events = [e["d"] for b in got["usage"] for e in b["body"]["events"] if e["k"] == "customer"]
+    assert events == [{"from": "summary_invoice"}, {"from": "all"}, {"from": "summary_invoice"}]
+
+
+def test_review_the_way_back_follows_the_gate_when_a_newer_answer_has_no_summary():
+    """Finding 4: a company opened from the summary, then a newer answer without it (Student Charge's members unreadable:
+    the gate's b2c None) - by "רענון" or by a return to the view. The way back says "כל החברות", leads to the companies'
+    list at its top, and its usage event is the companies' tab's, never a visit to the summary."""
+    both, only = summary_view(), summary_view(b2c=False, b2b=True)
+    for how in ("refresh", "return"):
+        answers = {"GET /api/desk": [{"body": answer(both)}],
+                   "POST /api/desk/refresh": [{"body": answer(only, tabs={"b2c": None, "b2b": True},
+                                                              taken_at="2026-11-09T10:10:00+02:00")}]}
+        newer = {"scrollY": 0, "click": [{"refresh": "1"}]} if how == "refresh" else {"scrollY": 0, "back": [6000, "visible"]}
+        got = drive(answers=answers, steps=[{"click": [{"fintab": "summary"}]}, {"scrollY": 640, "click": [{"sumCo": "A1"}]},
+                                            newer, {"scrollY": 0, "click": [{"customer": ""}]}, {"hide": True}],
+                    board="5097721228", useFlushMs=0, clock=how == "return")
+        opened, withdrawn, left = (got["steps"][i]["html"] for i in (1, 2, 3))
+        assert 'data-customer="">חזרה לסיכום</button>' in opened, how
+        assert [g for _on, g, _t in tabs_of(withdrawn)] == ["b2b"], how
+        assert 'data-customer="">כל החברות</button>' in withdrawn and "חזרה לסיכום" not in withdrawn, how
+        assert 'aria-selected="true" data-fintab="b2b"' in left and "fin-co-name" not in left, how
+        assert got["steps"][3]["scrolled"] == 0, how
+        events = [(e["tab"], e["d"]) for b in got["usage"] for e in b["body"]["events"] if e["k"] == "customer"]
+        assert events == [("summary", {"from": "summary"}), ("b2b", {"from": "all"})], how
+
+
+def test_review_a_confirmation_left_open_in_a_company_closes_on_the_way_back_to_the_summary():
+    """Finding 5: the tab bar closes an open "לא פער" confirmation; "חזרה לסיכום" did not, and it floated over the summary,
+    still able to hide. Every way off its tab closes it as its "ביטול" would, said in the usage."""
+    from tests.test_desk_b2b_paid_page import served as paid_served
+
+    body = paid_served()
+    steps = [{"show": {"tab": "summary"}}, {"click": [{"sumInv": "1", "sumOf": "A1"}]},
+             {"click": [{"nag": "books_b2b_paid:1", "nagFrom": "detail"}]}, {"click": [{"customer": ""}]},
+             {"click": [{"nagGo": "1"}]}]
+    got = drive(body, steps, useFlushMs=0)
+    opened, back = got["steps"][2]["html"], got["steps"][3]["html"]
+    assert "fin-nag-box" in opened and 'aria-selected="true" data-fintab="b2b"' in opened
+    assert 'aria-selected="true" data-fintab="summary"' in back and "fin-nag-box" not in back
+    nag = [(e["d"]["phase"], e["tab"]) for b in got["usage"] for e in b["body"]["events"] if e["k"] == "not_a_gap"]
+    assert nag == [("open", "b2b"), ("cancel", "b2b")]
+    assert not [p for p in got["posts"] if "not-a-gap" in p[0]]                 # nothing hidden from the summary
+    # a box being saved stays through a change of tab (busy, as the tab bar always kept it); its refusal is said where she
+    # is, and the summary's own ways off its tab close it as the tab bar does: a small card, an invoice
+    for leave in ({"sumGo": "receipts"}, {"sumInv": "1", "sumOf": "A1"}):
+        refused = {"hold": True, "reject": {"error": "busy", "status": 503, "body": {"error": "busy"}}}
+        got = drive(answers={"GET /api/desk": [{"body": body}], "POST /api/alerts/not-a-gap": [refused]}, steps=[
+            {"show": {"tab": "b2b", "b2": {"state": "", "view": "list", "customer": "A1", "open": {"1": True}}}},
+            {"click": [{"nag": "books_b2b_paid:1", "nagFrom": "detail"}]}, {"click": [{"nagGo": "1"}]},
+            {"click": [{"fintab": "summary"}]}, {"land": "POST /api/alerts/not-a-gap"}, {"click": [leave]}], useFlushMs=0)
+        kept, failed, left = (got["steps"][i]["html"] for i in (3, 4, 5))
+        assert "fin-nag-box" in kept and 'aria-selected="true" data-fintab="summary"' in failed, leave
+        assert "fin-nag-box" in failed and "fin-nag-box" not in left, leave
+
+
+def test_review_an_invoice_found_by_its_debt_opens_in_its_companys_ledger_and_the_search_comes_back(page_view):
+    """Finding 6: a search the summary matched by the debt it shows (a partly paid invoice's remainder) followed to its
+    company kept the search, and the companies' tab drew the charges that search finds there - not the invoice. The search
+    is held aside on the way, the company's ledger is drawn with the invoice open, and the way back gives it back."""
+    two = next(i for c in part_of(page_view)["customers"] for i in c["invoices"] if i["id"] == "2")
+    assert two["partial"] == "balance" and D(two["money"]) == D("5000")
+    steps = [{"show": case()}, {"type": "5000", "wait": 400}, {"click": [{"sumInv": "2", "sumOf": "A2"}]},
+             {"click": [{"customer": ""}]}]
+    got = drive(answer(page_view), steps, useSearchMs=60)
+    found, co, back = (got["steps"][i]["html"] for i in (1, 2, 3))
+    assert 'fin-subrow-found" data-sum-inv="2"' in found and input_value(found) == "5000"
+    assert '<h2 class="fin-co-name">לקוח A2</h2>' in co and 'data-row="2" tabindex="0" aria-expanded="true"' in co
+    assert input_value(co) == "" and "חיפוש בכל החיובים" not in co
+    assert 'aria-selected="true" data-fintab="summary"' in back and input_value(back) == "5000"
+    assert 'fin-subrow-found" data-sum-inv="2"' in back
+
+
+def test_review_a_companys_name_typed_into_its_list_is_chosen_when_the_typing_stops(page_view):
+    """Finding 7, in node: each letter typed into the closed list "חברה" moved the choice and redrew the desk, so the
+    browser's type-ahead began again on a new list. While letters come, nothing is drawn; when they stop the last choice
+    is applied once, with one usage event; Enter applies it at once."""
+    sel = {"sumCompany": "1"}
+    steps = [{"show": case()},
+             {"key": [sel, "b"], "choose": [sel, "A3"], "raw": True},
+             {"key": [sel, "r"], "choose": [sel, "A4"], "raw": True},
+             {"key": [sel, "a"], "raw": True},
+             {"wait": 1300, "raw": True}]
+    got = drive(answer(page_view), steps, useFlushMs=0)
+    first = got["steps"][0]["html"]
+    assert all(got["steps"][i]["html"] == first for i in (1, 2, 3))           # no drawing while she types
+    settled = got["steps"][4]["html"]
+    assert 'option value="A4" selected' in settled and "fin-sum-small" not in settled
+    events = [e["d"] for b in got["usage"] for e in b["body"]["events"] if e["k"] == "sum_company"]
+    assert events == [{"pick": "one"}]
+    enter = drive(answer(page_view), [{"show": case()}, {"key": [sel, "b"], "choose": [sel, "A3"], "raw": True},
+                                      {"key": [sel, "Enter"], "raw": True}], useFlushMs=0)
+    assert enter["steps"][1]["html"] == enter["steps"][0]["html"]
+    assert 'option value="A3" selected' in enter["steps"][2]["html"]
+    # a choice of the mouse (no letter before it) is drawn at once, as before
+    mouse = drive(answer(page_view), [{"show": case()}, {"choose": [sel, "A2"], "raw": True}], useFlushMs=0)
+    assert 'option value="A2" selected' in mouse["steps"][1]["html"]
+    # a press elsewhere on the desk takes the focus from the list while a name typed waits: nothing is drawn between the
+    # press and its click (QA 24.11: a drawing there loses the click), and the click applies both, each said once
+    pressed = drive(answer(page_view), [{"show": case()}, {"key": [sel, "b"], "choose": [sel, "A3"], "raw": True},
+                                        {"press": True, "blur": sel, "raw": True},
+                                        {"click": [{"sumBox": "late"}], "release": True, "raw": True}], useFlushMs=0)
+    first = pressed["steps"][0]["html"]
+    assert pressed["steps"][1]["html"] == first and pressed["steps"][2]["html"] == first
+    clicked = pressed["steps"][3]["html"]
+    assert 'option value="A3" selected' in clicked and 'aria-pressed="true" data-sum-box="late"' in clicked
+    events = [(e["k"], e["d"]) for b in pressed["usage"] for e in b["body"]["events"] if e["k"] in ("sum_company", "sum_due")]
+    assert sorted(events, key=str) == sorted([("sum_company", {"pick": "one"}),
+                                              ("sum_due", {"first": "late", "last": "late", "by": "box"})], key=str)
+
+
+@pytest.mark.skipif(PW_ROOT is None, reason="node with playwright is not installed")
+def test_review_in_a_browser_a_companys_name_typed_into_its_closed_list_is_the_one_chosen(serve):  # noqa: F811
+    """Finding 7, in Chromium: the type-ahead of a focused, closed list. Each letter that moved the choice redrew the desk,
+    and the new list began the type-ahead again: "bra" chose "Beta Group", "alps" and "alpi" "Alpha Training". Latin
+    names, because Playwright types Latin as real key presses. The list is the same element while she types; the name she
+    typed is chosen, drawn, and sent once (one `sum_company` a name)."""
+    r = summary_reading()
+    names = {"A1": "Alpha Training", "A2": "Alpine Labs", "A3": "Beta Group", "A4": "Bravo Academy", "A5": "Alps Consulting"}
+    for a in r["accounts"]:
+        a["name"] = names.get(a["id"], a["name"])
+    v = summary_view(r)
+    assert sorted(c["name"] for c in part_of(v)["customers"] if c["key"] != "none") == sorted(names.values())
+    base, _log = serve(v)
+    got = qa_visit(r"""
+  await page.click('[data-fintab="summary"]');
+  await page.waitForSelector(".fin-sum");
+  out.steps[at] = { typed: {} };
+  for (const [word, key] of [["bra", "A4"], ["alps", "A5"], ["alpi", "A2"]]) {
+    await page.waitForTimeout(1200);          /* the browser's own type-ahead begins anew after a second */
+    await page.focus("[data-sum-company]");
+    await page.$eval("[data-sum-company]", (s) => { s.__mark = 1; });
+    await page.keyboard.type(word, { delay: 60 });
+    const same = await page.$eval("[data-sum-company]", (s) => s.__mark === 1 && document.activeElement === s);
+    await page.waitForFunction((k) => { const s = document.querySelector("[data-sum-company]");
+      return s && s.__mark !== 1 && s.value === k; }, key, { timeout: 5000 });
+    out.steps[at].typed[word] = { same: same, chosen: await page.$eval("[data-sum-company]", (s) => s.options[s.selectedIndex].textContent),
+      focused: await page.evaluate(() => !!document.activeElement && document.activeElement.dataset.sumCompany === "1"),
+      small: await page.$$eval(".fin-sum-small", (x) => x.length) };
+  }
+  await Promise.all([page.waitForRequest((q) => q.url().endsWith("/api/usage"), { timeout: 15000 }),
+    page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange")); })]);
+  await page.waitForTimeout(200);
+  out.steps[at].usage = usage.slice();
+""", base, fake_sdk({}), sizes=((1280, 748),), setup=r"""
+  const usage = [];
+  await page.route("**/api/usage", (q) => { usage.push(JSON.parse(q.request().postData() || "{}"));
+    q.fulfill({ contentType: "application/json", body: JSON.stringify({ stored: 0, refused: 0 }) }); });
+""")
+    assert got["errors"] == [], got["errors"]
+    st = got["steps"]["1280x748"]
+    assert {w: x["chosen"] for w, x in st["typed"].items()} == {"bra": "Bravo Academy", "alps": "Alps Consulting",
+                                                                 "alpi": "Alpine Labs"}, st
+    assert all(x["same"] and x["focused"] and x["small"] == 0 for x in st["typed"].values()), st
+    events = [e.get("d") for b in st["usage"] for e in b["events"] if e["k"] == "sum_company"]
+    assert events == [{"pick": "one"}] * 3, events
+
+
+def test_review_the_books_card_held_says_a_sentence_true_of_the_card():
+    """Finding 9, the page: the card under a held books part said "מוצגים הסימונים והרשימות מהעותק השלם האחרון" beside its
+    "-". It draws the server's sentence for the card (through merge): nothing is counted here, the tabs show the marks."""
+    from tests.test_desk_summary import _books
+
+    held, _v = _books("held")
+    v = fd.json_safe(fd.visible_part(held, True, True))
+    card = small_cards(render([case()], v)[0])[-1]
+    assert "הסימונים לא נספרים כאן" in card and "בשתי הלשוניות" in card
+    assert card.startswith("%s -" % part_of(v)["words"]["books"])
+
+
+def test_review_the_books_card_counts_the_unclear_documents_on_a_line_of_their_own(page_view):
+    """Finding 10, the page: the documents of the unclear list were added into the line named for the two other lists, so
+    three documents of the unclear list read as three of lists that are empty."""
+    w = part_of(page_view)["words"]
+    lines = {}
+    for docs in ({"b2c": 0, "b2b": 0, "unclear": 3}, {"b2c": 1, "b2b": 0, "unclear": 1}, {"b2c": 1, "b2b": 2, "unclear": 0}):
+        x = copy.deepcopy(page_view)
+        x["summary"]["small"]["books"] = {"state": "ok", "as_of": None, "said": "", "b2c": 1, "b2b": 1, "documents": docs}
+        lines[docs["unclear"]] = small_cards(render([case()], x)[0])[-1]
+    assert "%s 3" % w["books_documents"] not in lines[3] and lines[3].endswith(" %s 3" % w.get("books_unclear"))
+    assert lines[1].endswith(" %s 1 %s 1" % (w["books_documents"], w["books_unclear"]))
+    assert lines[0].endswith(" %s 3" % w["books_documents"]) and w["books_unclear"] not in lines[0]
+
+
+def test_review_the_legends_line_on_the_summary_names_the_summarys_parts(page_view):
+    """Finding 16, the page: one line under "מקרא" for every tab named "השיבוצים" and "הסימונים", parts the summary's legend
+    does not have, and not its "מה לא נכנס". On the summary it is the part's own line; on the two tabs it is as it was."""
+    legend, b2b_legend = render([case(legend=True), dict(case(legend=True), tab="b2b")], page_view)
+    about = lambda h: text_of(re.search(r'<div class="fin-legend-head"><h2>מקרא</h2>(.*?)</div>', h).group(1))  # noqa: E731
+    s = part_of(page_view)
+    assert "השיבוצים" not in about(legend) and [p["title"] for p in s["legend"]][1] in about(legend)
+    assert about(legend) == s["words"]["legend_about"]
+    assert about(b2b_legend) == "המונחים והחישובים של המסך, השיבוצים, הסימונים, ומקור הנתונים במאנדיי. כל השאר נקרא כאן בשם שלו במאנדיי."
+    assert "ועוד עוד" not in text_of(legend)
+
+
+def test_review_an_empty_list_says_the_run_chosen_as_a_definite_date(page_view):
+    """Finding 17, the page: "אין חובות לקוחות במועד העברה צפוי שנבחר." - the filter's name pasted into a sentence. The
+    page draws the server's two sentences."""
+    run, = render([case(company="A3", first="m2", last="m2")], page_view)
+    assert "במועד העברה צפוי שנבחר" not in text_of(run)
+    assert part_of(page_view)["words"]["empty_run"] in text_of(run)
+    none = summary_view(snap_one_to_bill())
+    every, = render([case()], none)
+    assert part_of(none)["words"]["empty"] == "אין חובות לקוחות." and "אין חובות לקוחות." in text_of(tab_body(every))
+
+
+def snap_one_to_bill() -> dict:
+    """A reading whose one charge is to be billed: no debt at all."""
+    from tests.desk_fixtures import acct, b2, deal, sc, snap
+
+    return snap([sc(1, paid="1180", paid_date="2026-11-03")], [b2(1, billing="1", payment="2", due="2026-11-20")],
+                deals=[deal("D1")], accounts=[acct("A1", "שוטף+30")])
+
+
+def test_review_the_vouchers_card_and_line_are_the_balance_never_its_approved_part(page_view):
+    """Finding 19, the page: the fixture holds two voucher parts now, so the balance and its approved part differ, and the
+    card and the line under "עוד צפוי להיגבות" are each held to its own."""
+    s = part_of(page_view)
+    v, w = s["vouchers"], s["words"]
+    assert D(v["money"]) != D(v["approved"])
+    html, = render([case()], page_view)
+    assert figures(html)[2][3] == (w["vouchers"], money(v["money"]))
+    assert small_cards(html)[0] == "%s %s %s %s" % (w["small_vouchers"], money(v["money"]), w["vouchers_approved"],
+                                                    money(v["approved"]))
+
+
+def _poisoned(v: dict) -> tuple[dict, dict]:
+    """The part with every total the page picks replaced by a sentinel that is no sum of anything (about 9 million, apart
+    by 1,013.07 each, with agorot): the ranges of every run for all and for each company, the figures, the boxes, each
+    company's own figures and boxes and months, the months and their total, what is to be demanded and its months, the
+    vouchers and the small numbers. Counts stay. Returns the view and {path: sentinel}."""
+    x = copy.deepcopy(v)
+    s, given, k = x["summary"], {}, [0]
+
+    def put(d: dict, key: str, path: str) -> None:
+        k[0] += 1
+        d[key] = given[path] = str(D(9000000) + D(k[0]) * D("1013.07"))
+
+    for scope, runs_ in s["ranges"].items():
+        for run, cell in runs_.items():
+            put(cell, "money", "ranges.%s.%s" % (scope, run))
+    for key in ("total", "b2b", "students", "month"):
+        put(s["revenue"], key, "revenue." + key)
+    for key in ("money", "late"):
+        put(s["debts"], key, "debts." + key)
+    put(s["expected"], "money", "expected.money")
+    put(s["to_be"], "money", "to_be.money")
+    for key in ("money", "approved"):
+        put(s["vouchers"], key, "vouchers." + key)
+    put(s["small"]["refunds"], "money", "refunds.money")
+    for b in s["buckets"]:
+        put(b, "money", "buckets." + b["key"])
+    for m in s["months"]:
+        for key in ("b2b", "students", "total", "open", "late"):
+            put(m, key, "months.%s.%s" % (m["key"], key))
+    for key in ("b2b", "students", "total", "open", "late"):
+        put(s["months_total"], key, "months_total." + key)
+    for m in s["to_be_months"]:
+        put(m, "money", "to_be_months." + m["key"])
+    for c in s["customers"]:
+        for key in ("revenue", "money", "late", "expected", "to_be"):
+            put(c, key, "%s.%s" % (c["key"], key))
+        for b, cell in c["buckets"].items():
+            put(cell, "money", "%s.buckets.%s" % (c["key"], b))
+        for m in c["months"]:
+            for key in ("b2b", "open", "late"):
+                put(m, key, "%s.months.%s.%s" % (c["key"], m["key"], key))
+        for key in ("b2b", "open", "late"):
+            put(c["months_total"], key, "%s.months_total.%s" % (c["key"], key))
+    return x, given
+
+
+def test_review_every_total_on_the_tab_is_picked_from_the_part_never_added_in_the_page(page_view):
+    """Finding 18: the only test of "no sum in the page" accepted any amount found anywhere in the part, and the fixture's
+    part ties by construction, so a page adding the money up drew the very same strings. Here every total of the part is a
+    sentinel no sum can make, and each is drawn where its total belongs - for every company and all, every run, both
+    lists: a page that adds draws something else."""
+    v, g = _poisoned(page_view)
+    s = part_of(v)
+    w = s["words"]
+    keys = [b["key"] for b in s["buckets"]]
+    scopes = [""] + [c["key"] for c in s["customers"]]
+    cases = [case(company=k, first=f, last=l, view=view) for k in scopes for f, l in runs(keys)
+             for view in ("by_customer", "all_invoices")]
+    pages = render(cases, v)
+    late_box = lambda c: g["%s.buckets.late" % c] if c else g["buckets.late"]  # noqa: E731
+    for c, html in zip(cases, pages):
+        f = c["sum"]
+        rkey = "%s:%s" % (f["from"], f["to"]) if f["from"] else "late:no_date"
+        inrun = keys[keys.index(f["from"]):keys.index(f["to"]) + 1] if f["from"] else keys
+        scope_key = f["company"] or "*"
+        run = s["ranges"][scope_key][rkey]
+        body = tab_body(html)
+        if not run["count"]:
+            continue
+        # the list's head line and its total row: the run's own sum
+        head = text_of(re.search(r'<h2>%s</h2><div class="fin-subtle">(.*?)</div>' % re.escape(w[f["view"]]), body).group(1))
+        assert head.endswith(money(g["ranges.%s.%s" % (scope_key, rkey)])), (c, head)
+        if f["view"] == "by_customer":
+            tbl = table(html, "debts")
+            assert foot(tbl)[4] == money2(g["ranges.%s.%s" % (scope_key, rkey)]), c
+            assert foot(tbl)[5] == (money2(late_box(f["company"])) if "late" in inrun else "-"), c
+            for k, cs in company_rows(tbl):
+                assert cs[4] == money2(g["ranges.%s.%s" % (k, rkey)]), (c, k)
+                assert cs[5] == (money2(g["%s.buckets.late" % k]) if "late" in inrun else "-"), (c, k)
+        else:
+            tbl = table(html, "invoices")
+            assert foot(tbl)[-1] == money2(g["ranges.%s.%s" % (scope_key, rkey)]), c
+    # the figures, the boxes, the months and their total, what is to be demanded, the small numbers - for all
+    every, = render([case()], v)
+    assert figures(every) == [
+        [(w["revenue"], money(g["revenue.total"])), (w["revenue_b2b"], money(g["revenue.b2b"])),
+         (w["revenue_students"], money(g["revenue.students"])), (w["revenue_month"], money(g["revenue.month"]))],
+        [(w["debts"], money(g["debts.money"])), (w["debts_late"], money(g["debts.late"]))],
+        [(w["expected"], money(g["expected.money"])), (w["debts"], money(g["debts.money"])),
+         (w["to_be"], money(g["to_be.money"])), (w["vouchers"], money(g["vouchers.money"]))]]
+    assert [m for _k, _l, m, _c in boxes(every)] == [money(g["buckets." + k]) for k in keys]
+    months = table(every, "months")
+    assert foot(months)[1:] == [money2(g["months_total." + k]) for k in ("b2b", "students", "total", "open", "late")]
+    rows = [cells("<td>" + r) for r in re.findall(r"<tr(?: class=\"fin-sum-now\")?><td class=\"k-sum-month\">(.*?)</tr>", months, re.S)]
+    assert [r[1:] for r in rows] == [[money2(g["months.%s.%s" % (m["key"], k)]) for k in ("b2b", "students", "total", "open", "late")]
+                                    for m in s["months"]]
+    tobe = text_of(every[every.index('<p class="fin-sum-tobe">'):].split("</p>")[0])
+    assert tobe.endswith("%s %s" % (w["total"], text_of(money2(g["to_be.money"]))))
+    for m in s["to_be_months"]:
+        assert text_of(money2(g["to_be_months." + m["key"]])) in tobe, m["key"]
+    cards = small_cards(every)
+    assert text_of(money(g["vouchers.money"])) in cards[0] and text_of(money(g["vouchers.approved"])) in cards[0]
+    assert text_of(money(g["refunds.money"])) in cards[1]
+    # and for each company: its own figures, boxes, months and their total, what is to be demanded
+    for c in s["customers"]:
+        html, = render([case(company=c["key"])], v)
+        k = c["key"]
+        now = next(m for m in c["months"] if m["now"])
+        assert figures(html) == [
+            [(w["revenue"], money(g[k + ".revenue"])), (w["revenue_month"], money(g["%s.months.%s.b2b" % (k, now["key"])]))],
+            [(w["debts"], money(g[k + ".money"])), (w["debts_late"], money(g[k + ".late"]))],
+            [(w["expected"], money(g[k + ".expected"])), (w["debts"], money(g[k + ".money"])), (w["to_be"], money(g[k + ".to_be"]))]], k
+        assert [m for b, _l, m, _c in boxes(html)] == [money(g["%s.buckets.%s" % (k, b)]) for b in keys
+                                                         if b != "no_date" or c["buckets"]["no_date"]["count"]], k
+        assert foot(table(html, "months"))[1:] == [money2(g["%s.months_total.%s" % (k, x)]) for x in ("b2b", "open", "late")], k
+        if c["to_be_months"]:
+            line = text_of(html[html.index('<p class="fin-sum-tobe">'):].split("</p>")[0])
+            assert line.endswith("%s %s" % (w["total"], text_of(money2(g[k + ".to_be"])))), k

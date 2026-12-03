@@ -219,7 +219,8 @@ def summary_reading() -> dict:
     billed before its demand day, an earlier year's debt, terms "אחר" and none, a payment label the desk does not know, the
     three states not billed yet (one past its month, one with no amount, one of a voucher cohort), a cancelled charge; and
     the students: months of money, a refund, an earlier year's payment, the receipts' queue, a refund to execute, and a
-    voucher student's deposit (cohort A700, priced, on the voucher track)."""
+    voucher student's deposit (cohort A700, priced, on the voucher track), beside a second voucher student in another part
+    of the balance."""
     from tests.desk_fixtures import acct, b2, deal, sc, snap
     from tests.test_desk_cohorts import coh, enr
     from app.desk import view as fd
@@ -269,8 +270,10 @@ def summary_reading() -> dict:
         sc(10, paid="2000", enr=["E1"], paid_date="2026-08-01"),
     ]
     accounts = [acct("A1", "שוטף+30"), acct("A2"), acct("A3", "אחר"), acct("A4", "שוטף+60"), acct("A5", "שוטף")]
-    return snap(payments, charges, cohorts=[coh("C1", "A700", price="10,000", roster=["E1"])],
-                enrollments=[enr("E1", "C1", voucher="1")], deals=[deal("D1")], accounts=accounts)
+    # two voucher students in two parts (the review of 02.12): the balance and its approved part are two numbers
+    return snap(payments, charges, cohorts=[coh("C1", "A700", price="10,000", roster=["E1", "E2"])],
+                enrollments=[enr("E1", "C1", voucher="1"), enr("E2", "C1", voucher="0")], deals=[deal("D1")],
+                accounts=accounts)
 
 
 def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True) -> dict:

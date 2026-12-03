@@ -2676,6 +2676,14 @@
   }
   /* the companies whose lines the tab draws: the one chosen, or every one the server listed */
   function sumScope(c) { return c ? [c] : sumPart().customers; }
+  /* the company a line or one of its invoices opens in the companies' tab: the invoice's own, or the line's one company -
+     "ללא חברה" holds the charges of no company and of an account monday no longer returns, and when it holds more than
+     one of them its line opens none ("", rule 11 of app/desk/summary.py; the review of 02.12) */
+  function sumOpens(x, invId) {
+    var i = invId ? x.invoices.filter(function (y) { return String(y.id) === String(invId); })[0] : null;
+    var line = x.opens !== undefined ? x.opens : x.key;
+    return invId ? (i ? i.account || line : "") : line;
+  }
   /* a company's invoices in the run chosen, in the server's order (the nearest expected date first, none last) */
   function sumInvs(x) { return x.invoices.filter(function (i) { return sumIn(i.bucket); }); }
   /* the search: a company by its name; an invoice by its company, its number, or its amount (its debt or its charge's whole
@@ -2770,6 +2778,10 @@
     /* the spec's 4.7: charges typed with VAT in a column without it, said beside the debts (counted as typed) */
     if (awv) { debts.push([w.amount_with_vat, "<span class=\"fin-badtext\">" + NF.format(awv) + "</span>"]); }
     var expected = [[w.debts, money(d.money)], [w.to_be, money(s.to_be.money)], [w.vouchers, e.vouchers_in ? money(v.money) : NOT_SET]];
+    /* a billed voucher cohort's debt, in the debts and in the vouchers both: taken off the expected once, and said on its
+       own line, so the lines say the figure (rule 10 of app/desk/summary.py; the review of 02.12) */
+    var vb = e.voucher_billed;
+    if (e.vouchers_in && vb && vb.count) { expected.push([w.voucher_billed, money(vb.money)]); }
     return "<div class=\"fin-sum-figs\">" +
       sumFig(w.revenue, money(r.total), [[w.revenue_b2b, money(r.b2b)], [w.revenue_students, money(r.students)],
         [w.revenue_month, money(r.month)]], "", true) +
@@ -2808,8 +2820,9 @@
       "</select></label>" + (f.from ? "<label class=\"fin-field\"><span>" + esc(w.until) + "</span><select class=\"fin-select fin-sum-sel\" " +
         "data-sum-to=\"1\">" + opts(s.buckets.slice(keys.indexOf(f.from)), f.to) + "</select></label>" : "") + "</div>";
   }
-  /* nothing to list: no debt at all, or none in the run chosen */
-  function sumNone(s) { return "אין " + s.words.debts + (state.sum.from ? " ב" + s.words.due + " שנבחר" : "") + "."; }
+  /* nothing to list: no debt at all, or none in the run chosen - the server's sentences (the review of 02.12: the filter's
+     name pasted into a sentence read "במועד העברה צפוי שנבחר") */
+  function sumNone(s) { return state.sum.from ? s.words.empty_run : s.words.empty; }
   /* "חובות לפי לקוח": a line per company with a debt in the run chosen, opening to its invoices */
   function sumCustomersTable(s, c, q) {
     var w = s.words;
@@ -2825,8 +2838,8 @@
       /* the nearest expected date of the run's invoices: the server's own when every date is chosen */
       var next = state.sum.from ? (invs.filter(function (i) { return i.due; })[0] || null)
         : (x.next_due ? { due: x.next_due, bucket: x.next_late ? "late" : "" } : null);
-      var name = "<button type=\"button\" class=\"fin-linkbtn fin-sum-co\" data-sum-co=\"" + esc(x.key) + "\" title=\"" + esc(SUM_OPEN_TITLE) +
-        "\">" + sumMark(x.name, sumNameFound(x, q) ? q : "") + "</button>";
+      var name = sumOpens(x) ? "<button type=\"button\" class=\"fin-linkbtn fin-sum-co\" data-sum-co=\"" + esc(x.key) + "\" title=\"" +
+        esc(SUM_OPEN_TITLE) + "\">" + sumMark(x.name, sumNameFound(x, q) ? q : "") + "</button>" : sumMark(x.name, sumNameFound(x, q) ? q : "");
       var row = "<tr class=\"fin-rowbtn" + (open ? " open" : "") + (found ? " fin-sum-found" : "") + "\" data-sum-row=\"" + esc(x.key) +
         "\" tabindex=\"0\" aria-expanded=\"" + open + "\"><td class=\"k-more\">" + MORE + "</td><td class=\"k-sum-company\">" + name +
         "</td><td class=\"k-sum-terms\">" + sumTermsOf(x) + "</td><td class=\"k-sum-count n\">" + NF.format(run.count) + "</td>" +
@@ -2963,12 +2976,15 @@
         esc(od === 0 ? "מהיום" : plural(od, "יום אחד", w.days)) + "</span>"], "receipts", students));
     if (b && b.state !== "off") {
       if (b.state === "ok") {
-        var docs = b.documents ? (b.documents.b2c || 0) + (b.documents.b2b || 0) + (b.documents.unclear || 0) : 0;
+        /* the documents with no charge: the two lists of that name, and apart the list of those whose side is not clear,
+           each under its own word (the review of 02.12: the unclear ones were counted under the others' name) */
+        var dc = b.documents || {}, listed = (dc.b2c || 0) + (dc.b2b || 0), unclear = dc.unclear || 0;
         /* a count, never money: the two tabs' marks added (QA 11) */
         cards.push(sumCard(w.books, NF.format((b.b2c || 0) + (b.b2b || 0)), [
           "<button type=\"button\" class=\"fin-linkbtn\" data-sum-go=\"books_b2c\">" + esc(w.books_students) + " " + NF.format(b.b2c || 0) +
             "</button> · <button type=\"button\" class=\"fin-linkbtn\" data-sum-go=\"books_b2b\">" + esc(w.books_companies) + " " +
-            NF.format(b.b2b || 0) + "</button>"].concat(docs ? [sumLab(w.books_documents) + " " + NF.format(docs)] : [])));
+            NF.format(b.b2b || 0) + "</button>"].concat(listed ? [sumLab(w.books_documents) + " " + NF.format(listed)] : [])
+          .concat(unclear ? [sumLab(w.books_unclear) + " " + NF.format(unclear)] : [])));
       } else {
         var bsaid = sumBooksSaid(b);
         cards.push(sumCard(w.books, NOT_SET, bsaid ? ["<span class=\"fin-badtext\">" + esc(bsaid) + "</span>"] : []));
@@ -2980,10 +2996,12 @@
   function sumGo(go) {
     if (go === "books_b2b") {
       var f = state.b2;
+      leaveTab("b2b");
       state.tab = "b2b"; f.state = "tasks"; f.view = "list"; f.customer = ""; f.back = null; f.open = {};
       use("state");
       return;
     }
+    leaveTab("b2c");
     state.tab = "b2c"; state.sc.period = ""; state.sc.open = {};
     if (go === "vouchers") { state.sc.view = "cohorts"; use("view", { view: "cohorts" }); return; }
     state.sc.view = "list";
@@ -4870,9 +4888,12 @@
      columns and labels have no entry - they are called by their monday names */
   function legendHtml() {
     var parts = ((VIEW[state.tab] && VIEW[state.tab].legend) || []).concat(state.tab === "b2c" && cohortsPart() ? [cohortsPart().legend] : []);
+    /* its line under the heading names the parts below it: the two tabs' own, or the summary's, which it sends (the review
+       of 02.12: the tabs' line promised "השיבוצים" and "הסימונים" on a legend of other parts) */
+    var about = state.tab === "summary" && sumWords().legend_about ? sumWords().legend_about
+      : "המונחים והחישובים של המסך, השיבוצים, הסימונים, ומקור הנתונים במאנדיי. כל השאר נקרא כאן בשם שלו במאנדיי.";
     return "<section class=\"fin-legend\" id=\"fin-legend\" aria-label=\"מקרא\"><div class=\"fin-legend-head\"><h2>מקרא</h2>" +
-      "<span class=\"fin-subtle\">המונחים והחישובים של המסך, השיבוצים, הסימונים, ומקור הנתונים במאנדיי. כל השאר נקרא " +
-      "כאן בשם שלו במאנדיי.</span></div>" + parts.map(function (p) {
+      "<span class=\"fin-subtle\">" + esc(about) + "</span></div>" + parts.map(function (p) {
         return "<h3 class=\"fin-legend-part\">" + esc(p.title) + "</h3><dl>" + p.items.map(function (x) {
           return "<div><dt>" + esc(x.term) + "</dt><dd>" + esc(x.text) + "</dd></div>";
         }).join("") + "</dl>";
@@ -5075,6 +5096,7 @@
   }
   function render() {
     if (!VIEW) { noReading(); return; }        /* D2: nothing read on the server yet */
+    sumTake();                                 /* a choice typed in the summary's lists, before anything is drawn */
     /* QA 24.11: what the search box holds is what she typed, focused or not, its debounce (onInput, 250ms after the last
        key) run or not - text typed just before an answer landed, or while the focus was in monday's frame, was drawn over
        from state.query, which only the debounce and the focused box fed. No drawing draws over the box now, and state.query
@@ -5597,10 +5619,11 @@
     }
     if (el.dataset.sumCo || el.dataset.sumInv) {
       var sinv = el.dataset.sumInv || "", skey = el.dataset.sumCo || el.dataset.sumOf || "";
-      if (!sumCustomer(skey)) { return; }
+      var sx = sumCustomer(skey), saim = sx ? sumOpens(sx, sinv) : "";
+      if (!saim) { return; }
       /* said on the summary's tab, where it was pressed */
       use("customer", { from: sinv ? "summary_invoice" : "summary" });
-      openCompany(skey, "summary");
+      openCompany(saim, "summary");
       /* an invoice: its charge's details open in the company's ledger, and the page goes to it */
       if (sinv) { state.b2.open[sinv] = true; }
       render();
@@ -5616,16 +5639,13 @@
       render(); scrollPageTo(y); return;
     }
     if (el.dataset.fintab) {
-      /* a confirmation of "לא פער" / "זו לא החשבונית" belongs to the tab it was pressed on: another tab closes it as its "ביטול"
-         would, unless it is being saved (the UX review of 26.11: it floated over the companies' tab, about a student) */
-      if (NAG && !busyNag() && el.dataset.fintab !== state.tab) {
-        if (NAG.phase === "confirm") { use("not_a_gap", { alert: NAG.kind, phase: "cancel" }); }
-        NAG = null;
-      }
+      leaveTab(el.dataset.fintab);
       /* a company opened from the summary whose tab is left by the tab bar: the trip is over, and its way back is the
-         companies' own list again (the way it would have been) */
+         companies' own list again (the way it would have been); the summary's search held aside is given back */
       if (state.b2.back && state.b2.back.tab && el.dataset.fintab !== "b2b") {
+        var held = state.b2.back.query;
         state.b2.back = { state: state.b2.back.state, view: state.b2.back.view, y: 0 };
+        if (held && !state.query) { setQuery(held); }
       }
       state.tab = el.dataset.fintab; use("tab");
     }
@@ -5648,23 +5668,52 @@
   /* The summary (02.12) opens a company here too, from its name or one of its invoices (`from` "summary"): the way back is
      the summary, where she was (back.tab and its height), and the companies' tab is left as it was before - its list, or
      the list a company open in it would have gone back to */
+  /* The summary's search is held aside on the way (`back.query`) and given back when the trip ends: kept, it drew the
+     companies' list of every charge it finds (b2Rows), not the company's ledger - an invoice the summary found by the
+     debt it shows was not in that list (the review of 02.12) */
   function openCompany(aid, from) {
     var f = state.b2;
     if (from === "summary") {
       var was = f.customer ? (f.back || { state: "", view: "list" }) : { state: f.state, view: f.view };
-      f.back = { tab: "summary", state: was.state, view: was.view, y: window.scrollY || 0 };
+      f.back = { tab: "summary", state: was.state, view: was.view, y: window.scrollY || 0, query: state.query };
+      setQuery("");
+      leaveTab("b2b");
       state.tab = "b2b";
     } else if (!f.customer) { f.back = { state: f.state, view: f.view, y: window.scrollY || 0 }; }
     f.customer = aid; f.state = ""; f.view = "list"; f.open = {};
   }
+  /* back from a company: to where she was, and to the summary only while the server still sends it - a newer answer
+     without it (Student Charge's members unreadable, a membership changed) leaves the companies' list at its top, never
+     the tab the gate withdrew (the review of 02.12: "חזרה לסיכום" was offered there, and pressed, said it in the usage) */
   function leaveCompany() {
     var f = state.b2, back = f.back || { state: "", view: "list", y: 0 };
+    var to = back.tab && tabOffered(back.tab) ? back.tab : "";
     f.customer = ""; f.state = back.state; f.view = back.view; f.open = {}; f.back = null;
-    if (back.tab) { state.tab = back.tab; }
-    return back.y;
+    if (back.tab && back.query && !state.query) { setQuery(back.query); }
+    if (to) { leaveTab(to); state.tab = to; }
+    return back.tab && !to ? 0 : back.y;
   }
-  /* the way back's words: to every company, or to the summary a company was opened from */
-  function backWord() { return state.b2.back && state.b2.back.tab === "summary" ? "חזרה לסיכום" : "כל החברות"; }
+  /* the way back's words: to every company, or to the summary a company was opened from while it is offered */
+  function backWord() {
+    return state.b2.back && state.b2.back.tab === "summary" && tabOffered("summary") ? "חזרה לסיכום" : "כל החברות";
+  }
+  /* the search box and what it holds, set by the page (a trip from the summary), as typing would leave them */
+  function setQuery(q) {
+    clearTimeout(typing);
+    state.query = q;
+    var box = document.getElementById("fin-q");
+    if (box) { box.value = q; }
+  }
+  /* A confirmation of "לא פער" / "זו לא החשבונית" belongs to the tab it was pressed on: whatever moves to another tab - the
+     tab bar, the summary's company or invoice, "חזרה לסיכום", a small number's list - closes it as its "ביטול" would,
+     unless it is being saved (the UX review of 26.11: it floated over the companies' tab, about a student; the review of
+     02.12: the summary's ways changed the tab around the tab bar's rule, and it floated over the summary, still hiding) */
+  function leaveTab(next) {
+    if (NAG && !busyNag() && next !== state.tab) {
+      if (NAG.phase === "confirm") { use("not_a_gap", { alert: NAG.kind, phase: "cancel" }); }
+      NAG = null;
+    }
+  }
   /* a charge's row in the list on the screen, brought to the middle of the view (an invoice opened from the summary); false
      where there is none, or no document to scroll (node) */
   function rowInView(id) {
@@ -5694,6 +5743,7 @@
     }, 250);
   }
   function onKey(ev) {
+    if (sumListOf(ev.target)) { sumTyping(ev); return; }
     /* Enter in a billing detail's box: "המשך" */
     if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.bill !== undefined) { ev.preventDefault(); billGo(); return; }
     /* Enter in an action's box presses its button */
@@ -5711,27 +5761,65 @@
   }
   function onChange(ev) {
     if (ev.target.dataset && ev.target.dataset.bill !== undefined) { billTyped(ev.target.dataset.bill, ev.target.value); return; }
-    /* the summary's (02.12): a company, and the first and the last box of "מועד העברה צפוי" */
-    if (ev.target.dataset && ev.target.dataset.sumCompany !== undefined) {
-      state.sum.company = ev.target.value; state.sum.open = {};
-      sumFix();
-      use("sum_company", { pick: state.sum.company ? "one" : "all" });
-      redraw(); return;
-    }
-    if (ev.target.dataset && ev.target.dataset.sumFrom !== undefined) {
-      var sk = sumKeys();
-      state.sum.from = ev.target.value;
-      if (!state.sum.to || sk.indexOf(state.sum.to) < sk.indexOf(state.sum.from)) { state.sum.to = state.sum.from; }
-      sumFix(); sumDueUsed(state.sum.from ? "select" : "all"); redraw(); return;
-    }
-    if (ev.target.dataset && ev.target.dataset.sumTo !== undefined) {
-      state.sum.to = ev.target.value;
-      sumFix(); sumDueUsed("select"); redraw(); return;
+    /* the summary's (02.12): a company, and the first and the last box of "מועד העברה צפוי" - a choice typed waits for the
+       typing to stop (sumTyping) */
+    var slist = sumListOf(ev.target);
+    if (slist) {
+      var chosen = { list: slist, value: ev.target.value };
+      if (Date.now() - SUM_TYPED < SUM_TYPE_MS) { SUM_WAIT = chosen; sumLater(); return; }
+      SUM_WAIT = null; clearTimeout(SUM_TIMER);
+      sumChoose(chosen); redraw(); return;
     }
     if (ev.target.id !== "fin-period") { return; }
     state.sc.period = ev.target.value; state.sc.open = {};
     use("period", { period: state.sc.period });
     redraw();
+  }
+
+  /* The summary's lists ("חברה", and "מועד העברה צפוי" from and to). A choice made by typing a name into a closed list -
+     the browser's type-ahead, which fires a change on each letter that moves the choice - is applied when the typing
+     stops: each drawing built the list anew, and the type-ahead began again on the new one, so "bra" chose the first "b"
+     and then the first "r" (the review of 02.12). SUM_TYPE_MS after the last letter (the browser's own window), on Enter,
+     on leaving the list, or before any drawing (render) it is applied, once, with its one usage event; a mouse's choice at
+     once. The typing stopping and the list left are drawn as a drawing she did not ask for this moment (landed): a press
+     elsewhere on the desk that took the focus from the list keeps its click (QA 24.11). */
+  var SUM_TYPE_MS = 1000, SUM_TYPED = 0, SUM_WAIT = null, SUM_TIMER = null;
+  function sumListOf(el) {
+    var ds = el && el.dataset;
+    return !ds ? "" : ds.sumCompany !== undefined ? "company" : ds.sumFrom !== undefined ? "from" : ds.sumTo !== undefined ? "to" : "";
+  }
+  function sumLater() {
+    clearTimeout(SUM_TIMER);
+    SUM_TIMER = setTimeout(function () { if (SUM_WAIT) { landed(); } }, SUM_TYPE_MS);
+  }
+  function sumTyping(ev) {
+    if (ev.key === "Enter") { if (SUM_WAIT) { redraw(); } return; }
+    if (ev.key && ev.key.length === 1 && ev.key !== " ") { SUM_TYPED = Date.now(); if (SUM_WAIT) { sumLater(); } }
+  }
+  function sumLeft(ev) {
+    if (SUM_WAIT && sumListOf(ev.target)) { setTimeout(function () { if (SUM_WAIT) { landed(); } }, 0); }
+  }
+  /* a choice applied: the page's state and its usage event (closed words, written out for the static check) */
+  function sumChoose(c) {
+    var f = state.sum, sk = sumKeys();
+    if (c.list === "company") {
+      f.company = c.value; f.open = {};
+      sumFix();
+      use("sum_company", { pick: f.company ? "one" : "all" });
+    } else if (c.list === "from") {
+      f.from = c.value;
+      if (!f.to || sk.indexOf(f.to) < sk.indexOf(f.from)) { f.to = f.from; }
+      sumFix(); sumDueUsed(f.from ? "select" : "all");
+    } else {
+      f.to = c.value;
+      sumFix(); sumDueUsed("select");
+    }
+  }
+  function sumTake() {
+    if (!SUM_WAIT) { return; }
+    var c = SUM_WAIT;
+    SUM_WAIT = null; clearTimeout(SUM_TIMER);
+    sumChoose(c);
   }
 
   /* desk.js calls this once: deps = { api(path), post(path, payload, keep), monday (the SDK whenever monday supplied a
@@ -5752,6 +5840,7 @@
     root.addEventListener("input", onInput);
     root.addEventListener("keydown", onKey);
     root.addEventListener("change", onChange);
+    root.addEventListener("focusout", sumLeft);
     document.addEventListener("visibilitychange", onVisible);
     /* D4: the students by cohort's own clicks and keys, beside the desk's (onCohortClick: inside the desk only) */
     document.addEventListener("click", onCohortClick);

@@ -378,34 +378,51 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   same rule, a payment label the desk does not know none (`status_unknown`): the companies' "יתרה פתוחה" plus the
   remainders. The expected date is the row's `due`, "עבר המועד" any debt past it (not the tab's "בפיגור"); six boxes
   (`BUCKETS`) and every contiguous run of them, for all and for each company (`ranges`), summed here: the page picks, never
-  adds. "עוד יידרש": to bill, planned, and pending with an amount, by month, never a charge whose "קוד קורס" names a priced
-  voucher cohort (`voucher_excluded`); the vouchers: the cohorts' "יתרה לגבייה" and its approved part, converted, only when
-  that part is `ok`. Each listed company carries the same figures (its months, boxes, to be demanded, invoices).
-  `books.merge` lays `small.books` (the era's marks of each tab and the documents with no charge, only from a current part,
-  else said, never 0) and `small.amount_with_vat` (from the months in two sides laid on this reading) by
-  `summary.with_books`, never changing the cached view. Its own legend and words (`summary_legend`, `summary_words`: every
-  label a term), its notes as sentences (`notes_said`). Usage: `TABS` gains `summary`, the kinds `sum_company` (`pick`) and
+  adds. "עוד יידרש": to bill, planned, and pending with an amount, by month ("ללא חודש" with neither date), never a charge
+  whose "קוד קורס" names a priced voucher cohort (`voucher_excluded`); billed, such a charge is a debt, and its debt is
+  taken off "עוד צפוי להיגבות" once, since the cohort's balance holds it (`expected.voucher_billed`, a line and a note of
+  its own; the review of 02.12: billing it counted it twice). A charge not billed in "חריג, לבדיקה" with an amount is in
+  no sum, said (`exception_not_billed`, and in the legend's "מה לא נכנס"). The vouchers: the cohorts' "יתרה לגבייה" and
+  its approved part, converted, only when that part is `ok`. Each listed company carries the same figures (its months,
+  boxes, to be demanded, invoices); a charge whose account the reading did not return is "ללא חברה" with the charges of
+  none (`account_missing`: one company of the name), its line opening the one account it holds (`opens`, "" for several)
+  and each invoice its own (`account`). `books.merge` lays `small.books` (the era's marks of each tab, the documents of the
+  two lists with no charge and apart the unclear ones, only from a current part, else said in words true of the card -
+  `BOOKS_HELD_SAID` through `books.said(held=)` - never 0) and `small.amount_with_vat` (from the months in two sides laid
+  on this reading) by `summary.with_books`, never changing the cached view. Its own legend and words (`summary_legend`,
+  `summary_words`: every label a term, and the legend's own line `legend_about`), its notes as sentences (`notes_said`).
+  Usage: `TABS` gains `summary`, the kinds `sum_company` (`pick`) and
   `sum_due` (`first`, `last`, `by`) whose values are closed lists (`CHOICES`), and words under kinds of before
   (`SUMMARY_WORDS`), each sent by the page half (below). No schema change, no read of its
   own, no /health field. Tests: `tests/test_desk_summary.py` (every tie to the tabs, the boxes, the ranges, the months and
-  the companies, and an oracle of the contract's definitions over random readings).
+  the companies, and an oracle of the contract's definitions over random readings; the hostile review of 02.12,
+  `test_review_*`: each finding with its test, two voucher parts apart, a payment after the current month).
   **The page half** (frontend/finance.js, its block "the summary tab"; finance.css `fin-sum-*`): the third tab, drawn only
   when the server sends `tabs.summary` and the part (`tabOffered`; an answer without it draws the two tabs, and a summary
   chosen falls back as any tab does), its words the part's own (`words`) and its legend the part's (`legendHtml` draws
-  `VIEW.summary.legend` unchanged). From the top: "חברה" (a select, "כל החברות" then each company by name, "ללא חברה"
+  `VIEW.summary.legend` unchanged, under its own line, `legend_about`). From the top: "חברה" (a select, "כל החברות" then each company by name, "ללא חברה"
   last); three figures as cards; the boxes of "מועד העברה צפוי" (a box pressed chooses it, again every date; "ללא מועד"
   only when it holds a debt); "חובות לפי לקוח" / "כל החשבוניות הפתוחות" with the two lists of the run (the second from the
   first box on); the months with the year's total, what falls outside the year said under it and "עוד יידרש" by month;
   four small cards; the notes, one muted line. **It picks, never adds money**: every total, a filtered one too, is the
   part's (`sumRun`: `ranges[company or "*"]["<first>:<last>"]`, every date "late:no_date"; past due in a run is the box
-  "כבר עבר" when the run holds it), and `tests/test_desk_summary_page.py` holds every amount drawn to one of the part's own
-  (the books card adds two counts, never money, QA 11). A company chosen (`state.sum.company`) reads its own line - its
-  figures, boxes, months without the students, invoices - opens by itself, and the students' parts, the vouchers and the
-  notes leave the screen; a choice a newer reading lacks falls back (`sumFix`, as `scPeriod`). A company's line opens to its
-  invoices in the run (`data-sum-row`, the chevron of QA 6); its name or an invoice (`data-sum-co`, `data-sum-inv`) opens it
-  in the companies' tab (`openCompany(aid, "summary")`, an invoice's charge details open and brought into view,
-  `rowInView`) with its way back "חזרה לסיכום" (`state.b2.back.tab`, `backWord`; `leaveCompany` restores the tab and the
-  height), forgotten when the companies' tab is left by the tab bar. A small card opens its list (`sumGo`: "לפי מחזור",
+  "כבר עבר" when the run holds it). `test_review_every_total_on_the_tab_is_picked_from_the_part_never_added_in_the_page`
+  (tests/test_desk_summary_page.py) proves it: every total of the part a sentinel no sum of its parts makes, each drawn
+  where its total belongs, for every company, run and view (the review of 02.12: the fixture's part ties, so a page that
+  added drew the same strings); the books card adds two counts, never money (QA 11). A company chosen (`state.sum.company`)
+  reads its own line - its figures, boxes, months without the students, invoices - opens by itself, and the students'
+  parts, the vouchers, the small cards and the notes leave the screen; a choice a newer reading lacks falls back (`sumFix`,
+  as `scPeriod`). A name typed into a closed list ("חברה", the two of "מועד העברה צפוי") is applied when the typing stops
+  (`SUM_TYPE_MS`, the browser's own second), on Enter, on leaving the list, or before any drawing (`sumTake`), once with its
+  one usage event; a mouse's choice at once (the review of 02.12: a drawing between letters began the type-ahead again). A
+  company's line opens to its invoices in the run (`data-sum-row`, the chevron of QA 6); its name or an invoice
+  (`data-sum-co`, `data-sum-inv`) opens it in the companies' tab (`openCompany(aid, "summary")`, an invoice's charge details
+  open and brought into view, `rowInView`; "ללא חברה" of several accounts opens none, each invoice its own, `sumOpens`),
+  the summary's search held aside on the way (`back.query`, `setQuery`: kept, it drew every charge it finds instead of the
+  company's ledger) and given back, with its way back "חזרה לסיכום" (`state.b2.back.tab`, `backWord`; `leaveCompany`
+  restores the tab and the height) only while the summary is offered (`tabOffered`; else "כל החברות", the companies' list
+  at its top), forgotten when the companies' tab is left by the tab bar. Any change of tab - the tab bar, a trip from the
+  summary, its way back, a small card - closes an open "לא פער" confirmation as its "ביטול" would (`leaveTab`). A small card opens its list (`sumGo`: "לפי מחזור",
   "החזר לביצוע", "שולם, קבלה לטיפול", each tab's "לטיפול"). A search marks a company by its name and an invoice by its
   number or amount, opens its company (closed under that search only, `SUM_SHUT`) and changes no number; `searchCounts`
   counts the invoices it finds. Usage: `use()` sends `st` "" on the tab; `sum_company` (`pick`), `sum_due` (`first`,
@@ -415,7 +432,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   the server's (`tests/desk_page_view.py` `summary_view`, a synthetic reading with every box filled). Tests:
   `tests/test_desk_summary_page.py` (node: every run for every company and all, the figures, the months, the small numbers,
   the way back, the search, the labels against `sm.legend_terms`, escaping, usage through `clean_batch`; Playwright at 1280
-  and 1400: everything fits, click and Enter, the way back to the height left).
+  and 1400: everything fits, click and Enter, the way back to the height left, a name typed into "חברה"; the review of
+  02.12, `test_review_*`).
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

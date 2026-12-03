@@ -75,6 +75,9 @@ B2_ROWS = [
     charge(20, billing="1", amount="650", account="A4", demand="2026-10-10", invoice=""),  # to bill, its demand day passed
     charge(21, payment="1", amount="5000", account="A5", demand="2025-06-01", invoice="521"),  # paid, an earlier year
     charge(22, amount="200", account="A3", demand="2026-11-05", invoice="522"),      # "אחר": due on the demand day
+    # the review of 02.12: not billed yet, with an amount, in "חריג, לבדיקה" - in no sum, said in a note of their own
+    charge(23, billing="1", payment="1", amount="2345", demand="2026-11-25", invoice=""),   # "שולם" before "חויב"
+    charge(24, billing="0", payment="31", amount="3456", demand="2026-12-10", invoice=""),  # a label the desk does not know
 ]
 SC_ROWS = [
     sc(1, paid="1180", paid_date="2026-01-15"),
@@ -87,9 +90,11 @@ SC_ROWS = [
     sc(8, st="0", paid="", receipt="0"),
     sc(9, receipt="0", paid="118", created="2026-10-20T10:00:00Z"),                   # the queue's oldest, by its making
     sc(10, paid="2000", enr=["E1"], paid_date="2026-08-01"),                          # a voucher student's deposit
+    sc(11, paid="1180", paid_date="2026-12-15"),                                      # a month after the desk's (a cheque)
 ]
-COHORTS = [coh("C1", "A700", price="10,000", roster=["E1"])]
-ENROLLMENTS = [enr("E1", "C1", voucher="1")]
+# two voucher students in two parts (the review of 02.12): the balance and its approved part are two numbers
+COHORTS = [coh("C1", "A700", price="10,000", roster=["E1", "E2"])]
+ENROLLMENTS = [enr("E1", "C1", voucher="1"), enr("E2", "C1", voucher="0")]
 
 
 def reading(b2_rows=B2_ROWS, sc_rows=SC_ROWS, cohorts=COHORTS, enrollments=ENROLLMENTS, accounts=ACCOUNTS, **over):
@@ -155,15 +160,27 @@ def oracle(v: dict, today: date) -> dict:
     cohorts = v["b2c"]["cohorts"]
     codes = {x["code"] for x in cohorts["cohorts"]} if cohorts["state"] == "ok" else set()
     live = [r for r in v["b2b"]["rows"] if r["bucket"] != "cancelled"]
+    by_customer = v["b2b"]["by_customer"]
+
+    def key_of(r: dict) -> str:
+        """Rule 11: an account the reading did not return (no billing details of its own) is "ללא חברה"."""
+        return "none" if by_customer[r["account_id"]]["billing"] is None else r["account_id"]
     revenue = {m: D(0) for m in months}
     opened, late = {m: D(0) for m in months}, {m: D(0) for m in months}
     debts, boxes = [], defaultdict(lambda: [D(0), 0])
     to_be, to_be_rows, excluded = D(0), [], 0
+    voucher_billed, not_billed = [D(0), 0], 0
     for r in live:
         m = month_of(r)
+        named = bool(set(re.findall(r"A[0-9]{3}", r["course"])) & codes)
         if r["billing_idx"] == "6" and r["amount_known"] and m in revenue:
             revenue[m] += r["amount"]
+        if r["state"] == "exception" and r["billing_idx"] != "6" and r["amount_known"]:
+            not_billed += 1
         debt = debt_of(r)
+        if debt and named:
+            voucher_billed[0] += debt
+            voucher_billed[1] += 1
         if debt:
             debts.append((r, debt))
             box = box_of(r["due"], today)
@@ -173,7 +190,7 @@ def oracle(v: dict, today: date) -> dict:
                 opened[m] += debt
                 late[m] += debt if box == "late" else 0
         if r["state"] in ("to_bill", "planned", "pending"):
-            if set(re.findall(r"A[0-9]{3}", r["course"])) & codes:
+            if named:
                 excluded += 1
             elif r["amount_known"]:
                 to_be += r["amount"]
@@ -182,10 +199,17 @@ def oracle(v: dict, today: date) -> dict:
     for p in v["b2c"]["periods"]:
         if p["kind"] == "month" and p["key"] in revenue:
             students[p["key"]] = ex(p["money_in"] - p["refunded"])
-    keys = {r["account_id"] for r, _d in debts} | {r["account_id"] for r in to_be_rows} | {
-        r["account_id"] for r in live if r["billing_idx"] == "6" and r["amount_known"] and month_of(r) in revenue}
+    keys = {key_of(r) for r, _d in debts} | {key_of(r) for r in to_be_rows} | {
+        key_of(r) for r in live if r["billing_idx"] == "6" and r["amount_known"] and month_of(r) in revenue}
+    # the students' money outside the year: each month's own, converted once; and the payments of no month, once
+    converted = {p["key"]: ex(p["money_in"] - p["refunded"]) for p in v["b2c"]["periods"] if p["kind"] == "month"}
+    undated = [r for r in v["b2c"]["rows"] if not r.get("month")]
+    apart = {"earlier": sum((x for k, x in converted.items() if k < months[0]), D(0)),
+             "later": sum((x for k, x in converted.items() if k > months[-1]), D(0)),
+             "no_month": ex(sum((r["money_in"] - r["refunded"] for r in undated), D(0)))}
     return {"months": months, "revenue": revenue, "students": students, "open": opened, "late": late, "debts": debts,
-            "boxes": boxes, "to_be": to_be, "to_be_rows": to_be_rows, "excluded": excluded, "keys": keys}
+            "boxes": boxes, "to_be": to_be, "to_be_rows": to_be_rows, "excluded": excluded, "keys": keys,
+            "key_of": key_of, "voucher_billed": voucher_billed, "not_billed": not_billed, "apart": apart, "live": live}
 
 
 def assert_ties(v: dict, today: date) -> None:
@@ -226,9 +250,20 @@ def assert_ties(v: dict, today: date) -> None:
     assert sum((x["money"] for x in s["to_be_months"]), D(0)) == s["to_be"]["money"]
     assert sum(x["count"] for x in s["to_be_months"]) == s["to_be"]["count"]
     assert s["notes"]["voucher_excluded"] == o["excluded"]
+    assert s["notes"]["exception_not_billed"] == o["not_billed"]
     vin = s["vouchers"]["state"] == "ok"
-    assert s["expected"] == {"money": debts["money"] + s["to_be"]["money"] + (s["vouchers"]["money"] if vin else 0),
-                             "vouchers_in": vin}
+    vb = {"money": o["voucher_billed"][0], "count": o["voucher_billed"][1]}
+    assert s["expected"] == {"money": debts["money"] + s["to_be"]["money"] + (s["vouchers"]["money"] - vb["money"] if vin else 0),
+                             "vouchers_in": vin, "voucher_billed": vb}
+    assert s["notes"]["voucher_billed"] == vb["count"] and (vin or not vb["count"])
+    # the vouchers are the cohorts' own balance and its approved part, converted once each (the review of 02.12)
+    if vin:
+        totals = v["b2c"]["cohorts"]["totals"]
+        assert (s["vouchers"]["money"], s["vouchers"]["approved"]) == (ex(totals["balance"]), ex(totals["part_approved"]))
+    # the students' money outside the year, each line from its own months (the review of 02.12: the later one was untested)
+    for x in s["months_outside"]:
+        assert x["students"] == o["apart"][x["key"]] and x["total"] == x["b2b"] + x["students"], x["key"]
+        assert s["revenue"][x["key"]]["money"] == x["total"], x["key"]
     # every contiguous range, for every company and for all
     _ranges_tie(s["ranges"]["*"], s["buckets"])
     assert s["ranges"]["*"]["late:no_date"] == {"money": debts["money"], "count": debts["invoices"]}
@@ -263,9 +298,17 @@ def assert_ties(v: dict, today: date) -> None:
         apart = [row for row in billed if _where(month_of(row), o["months"]) == x["key"]]
         assert x["b2b"] == sum((row["amount"] for row in apart), D(0)), x["key"]
         assert sum((c["months_outside"][i]["b2b"] for c in s["customers"]), D(0)) == sum(
-            (row["amount"] for row in apart if row["account_id"] in o["keys"]), D(0)), x["key"]
+            (row["amount"] for row in apart if o["key_of"](row) in o["keys"]), D(0)), x["key"]
     every = [i["id"] for c in s["customers"] for i in c["invoices"]]
     assert sorted(every) == sorted(row["id"] for row, _d in o["debts"])          # each debt once, under its company
+    # rule 11: one company per key, never two of one name; each line opens its one account, and each invoice its own
+    rows = {r["id"]: r for r in o["live"]}
+    assert len({c["name"] for c in s["customers"]}) == len(s["customers"])
+    for c in s["customers"]:
+        ids = {r["account_id"] for r in o["live"] if o["key_of"](r) == c["key"]}
+        assert c["opens"] == (next(iter(ids)) if len(ids) == 1 else ""), c["key"]
+        assert all(i["account"] == rows[i["id"]]["account_id"] and o["key_of"](rows[i["id"]]) == c["key"]
+                   for i in c["invoices"]), c["key"]
 
 
 def _where(month: str, months: list) -> str:
@@ -314,7 +357,8 @@ def test_the_sums_tie_through_random_readings():
                 rows.append(charge(100 + i, billing=billing, payment=payment,
                                    amount=rng.choice(["", "0", "1000", "2500.50", "777.77", "-300"]),
                                    paid=rng.choice(["", "", "590", "1180", "99999"]),
-                                   account=rng.choice(["R0", "R1", "R2", "R3", "R4", "R5", ""]), demand=demand,
+                                   # R9: an account the reading does not return (rule 11, the review of 02.12)
+                                   account=rng.choice(["R0", "R1", "R2", "R3", "R4", "R5", "", "R9"]), demand=demand,
                                    invoice=rng.choice(["", "601", "602, 603"]),
                                    month=rng.choice(["", "", "2026-05", "2025-12", "2026-13", "May"]),
                                    course=rng.choice(["", "", "A700", "A701, A700", "A800"])))
@@ -418,15 +462,18 @@ def test_rows_of_an_earlier_year_and_of_a_later_month_are_said_apart_and_their_d
     assert (out["earlier"]["b2b"], out["earlier"]["open"], out["earlier"]["students"]) == (D("6500"), D("1500"), D("1000.00"))
     assert out["earlier"]["count"] == 3 and s["notes"]["earlier"] == 3 == s["revenue"]["earlier"]["count"]
     assert s["revenue"]["earlier"]["money"] == D("7500.00")
-    assert (out["later"]["b2b"], out["later"]["open"], out["later"]["count"]) == (D("900"), D("650.00"), 2)
+    # a payment of a month after the desk's (a cheque of 15.12): said apart, its money converted once, never dropped
+    assert (out["later"]["b2b"], out["later"]["open"], out["later"]["count"]) == (D("900"), D("650.00"), 3)
+    assert out["later"]["students"] == ex(D("1180")) == D("1000.00") and out["later"]["total"] == D("1900.00")
     assert inv(s, 17)["bucket"] == "late" and inv(s, 17)["month_label"] == "נובמבר 2025"
 
 
 def test_a_voucher_cohorts_charge_is_not_to_be_demanded_twice_and_is_counted_apart():
     s = part()
     assert s["notes"]["voucher_excluded"] == 1 and s["to_be"]["count"] == 4
-    assert s["vouchers"] == {"state": "ok", "money": ex(D("8000")), "approved": ex(D("8000")), "said": ""}
-    assert s["expected"]["money"] == s["debts"]["money"] + s["to_be"]["money"] + ex(D("8000"))
+    # E1 approved (10,000 less its 2,000) and E2 in another part (10,000): the balance and its approved part apart
+    assert s["vouchers"] == {"state": "ok", "money": ex(D("18000")), "approved": ex(D("8000")), "said": ""}
+    assert s["expected"]["money"] == s["debts"]["money"] + s["to_be"]["money"] + ex(D("18000"))
     # a cohort off the track names no voucher: its charge is to be demanded
     off = part(cohorts=[coh("C1", "A700", price="10,000", roster=["E1"], flow_="1")])
     assert off["notes"]["voucher_excluded"] == 0 and off["to_be"]["money"] == s["to_be"]["money"] + D("1200")
@@ -437,7 +484,8 @@ def test_the_cohorts_unread_leave_the_vouchers_out_said_in_their_own_words_and_e
     v = built(cohorts_read={"ok": False, "reason": why})
     s = v["summary"]
     assert s["vouchers"] == {"state": "unread", "money": None, "approved": None, "said": v["b2c"]["cohorts"]["said"]}
-    assert s["expected"] == {"money": s["debts"]["money"] + s["to_be"]["money"], "vouchers_in": False}
+    assert s["expected"] == {"money": s["debts"]["money"] + s["to_be"]["money"], "vouchers_in": False,
+                             "voucher_billed": {"money": D(0), "count": 0}}
     assert s["notes"]["voucher_excluded"] == 0 and s["to_be"]["count"] == 5          # no line names a voucher cohort
     assert_ties(v, TODAY)
 
@@ -456,14 +504,14 @@ def test_a_cohort_line_that_does_not_tie_keeps_its_money_and_says_so():
     v = built()
     cohorts = dict(v["b2c"]["cohorts"], checks={"ties": False})
     got = sm.build_summary(v["b2c"]["rows"], v["b2c"]["periods"], v["b2b"]["rows"], cohorts, TODAY)
-    assert got["vouchers"]["money"] == ex(D("8000")) and got["vouchers"]["said"] == ch.NOT_TIED
+    assert got["vouchers"]["money"] == ex(D("18000")) and got["vouchers"]["said"] == ch.NOT_TIED
 
 
 def test_to_be_demanded_by_its_month_a_passed_one_said_and_no_month_last():
     s = part()
     assert [(x["key"], x["label"], x["money"], x["count"], x["past"], x["now"]) for x in s["to_be_months"]] == [
         ("2026-10", "אוקטובר 2026", D("650"), 1, True, False), ("2026-11", "נובמבר 2026", D("700"), 1, False, True),
-        ("2026-12", "דצמבר 2026", D("800"), 1, False, False), ("no_date", "ללא מועד", D("900"), 1, False, False)]
+        ("2026-12", "דצמבר 2026", D("800"), 1, False, False), ("no_month", "ללא חודש", D("900"), 1, False, False)]
     assert cust(s, "A4")["to_be_months"] == [s["to_be_months"][0]] and cust(s, "A4")["to_be"] == D("650")
 
 
@@ -502,7 +550,7 @@ def test_a_company_chosen_reads_the_figures_the_whole_would_have_with_its_charge
 
 def test_an_invoice_says_its_number_its_month_its_date_and_how_its_money_was_counted():
     s = part()
-    assert inv(s, 1) == {"id": "1", "ref": "501", "month": "2026-09", "month_label": "ספטמבר 2026", "money": D("1000"),
+    assert inv(s, 1) == {"id": "1", "account": "A1", "ref": "501", "month": "2026-09", "month_label": "ספטמבר 2026", "money": D("1000"),
                          "whole": D("1000"), "partial": "", "due": "2026-10-30", "terms": "שוטף+30", "days_late": 10,
                          "bucket": "late", "state": "overdue"}
     assert inv(s, 7)["ref"] == "" and s["notes"]["ref_missing"] == 1
@@ -575,7 +623,7 @@ def test_a_failure_of_the_summary_is_its_parts_alone_said_and_logged_by_class(mo
 
 
 # ---- 4. the books, laid by merge -----------------------------------------------------------------------------------------
-def _books(state="ok", same_reading=True):
+def _books(state="ok", same_reading=True, extra_docs=()):
     from tests.test_desk_b2b_paid import ACCOUNTS as PAID_ACCOUNTS, KEYS, inv as invoice, rcpt, unpaid
     from tests.test_desk_books import copy, doc, pay
 
@@ -585,6 +633,7 @@ def _books(state="ok", same_reading=True):
     rows_b2 = [unpaid(1, "50600", due="2026-11-01"), unpaid(2, "50601", due="2026-09-01")]
     docs = [doc(62502), doc(62503), doc(62509, day="2026-10-01"), invoice(50600), invoice(50601, day="2026-09-01"),
             rcpt(80600, "11800", ["50600"], day="2026-11-20"), rcpt(80601, "11800", ["50601"], day="2026-09-20")]
+    docs += list(extra_docs)
     rd_ = reading_of(snap(rows_sc, rows_b2, accounts=PAID_ACCOUNTS))
     view = fd.build_view(rd_, TODAY)
     computed = db.compute(rd_, view, copy(docs), KEYS)
@@ -611,7 +660,8 @@ def test_the_books_gaps_are_counted_only_from_a_current_part_and_said_otherwise(
     held, _v = _books("held")
     hb = held["summary"]["small"]["books"]
     assert (hb["state"], hb["b2c"], hb["b2b"], hb["documents"]) == ("held", None, None, None)
-    assert hb["said"] == db.said("held", ["copy_stale"]) and held["summary"]["small"]["amount_with_vat"] is None
+    assert hb["said"] == db.said("held", ["copy_stale"], held=sm.BOOKS_HELD_SAID)
+    assert held["summary"]["small"]["amount_with_vat"] is None
     other, _v = _books(same_reading=False)                                 # current, of another reading: no sides laid
     assert other["summary"]["small"]["books"]["b2c"] == 1 and other["summary"]["small"]["amount_with_vat"] is None
 
@@ -686,8 +736,8 @@ LABELS = ("tab", "vat_note", "company", "all_companies", "no_company", "revenue"
           "no_month", "partial", "partial_unknown", "total", "months", "col_month_table", "col_b2b", "col_students",
           "col_total", "col_open_month", "col_open_late", "now", "year_total", "to_be_line", "small_vouchers",
           "vouchers_balance", "vouchers_approved", "refunds", "receipts", "receipts_oldest", "books", "books_students",
-          "books_companies", "books_documents", "amount_with_vat")
-SENTENCES = ("boxes_about", "months_about", "vouchers_not_in", "days")
+          "books_companies", "books_documents", "amount_with_vat", "voucher_billed", "books_unclear")
+SENTENCES = ("boxes_about", "months_about", "vouchers_not_in", "days", "legend_about", "empty", "empty_run")
 
 
 def test_every_word_the_page_draws_is_a_term_of_the_summarys_own_legend():
@@ -776,3 +826,255 @@ def test_the_usage_doc_names_the_summarys_tab_kinds_and_words():
     for kind, details in usage.SUMMARY_WORDS.items():
         for words in details.values():
             assert set(words) <= set(re.findall(r"`([a-z0-9_]+)`", rows["`%s`" % kind])), kind
+
+
+# ---- 8. the hostile review of 02.12: each confirmed finding with its test ------------------------------------------------
+DEC2 = date(2026, 12, 2)
+
+
+def _voucher_view(billing, payment, invoice="", paid="", read=True) -> dict:
+    """One charge of the voucher cohort A700 (its balance 10,000 before VAT: one approved student, no payment) in a state."""
+    rows = [charge(1, billing=billing, payment=payment, amount="10000", account="A1", demand="2026-11-20", invoice=invoice,
+                   paid=paid, course="A700")]
+    over = {} if read else {"cohorts_read": {"ok": False, "reason": "track_refused"}}
+    return fd.build_view(reading(b2_rows=rows, sc_rows=[], cohorts=[coh("C1", "A700", price="11,800", roster=["E1"])],
+                                 enrollments=[enr("E1", "C1", voucher="1")], **over), DEC2)
+
+
+def test_review_a_billed_voucher_cohorts_charge_is_counted_once_in_what_is_expected():
+    """Finding 1 (important): a "קוד קורס" of a priced voucher cohort kept its charge out of "עוד יידרש" only until it was
+    billed; billed, its debt joined "חובות לקוחות" while the cohort's balance stayed in the vouchers, and "עוד צפוי
+    להיגבות" held the ministry's 10,000 twice, with no word. Now every state gives the same expected, the debt is still a
+    debt, and what was taken off is said - its own line and its own note."""
+    states = {"pending": ("7", "2", "", ""), "approved": ("1", "2", "", ""), "billed": ("6", "2", "900", ""),
+              "partial": ("6", "0", "900", "5900"), "paid": ("6", "1", "900", "")}
+    views = {name: _voucher_view(*x) for name, x in states.items()}
+    got = {name: v["summary"] for name, v in views.items()}
+    # the one figure first: the ministry's 10,000 once, whatever the charge's state (billed, it was 20,000)
+    assert {n: x["expected"]["money"] for n, x in got.items()} == {n: D("10000.00") for n in states}
+    assert {n: x["vouchers"]["money"] for n, x in got.items()} == {n: D("10000.00") for n in states}
+    for v in views.values():
+        assert_ties(v, DEC2)
+    billed, partial = got["billed"], got["partial"]
+    assert billed["debts"]["money"] == D("10000") and inv(billed, 1)["money"] == D("10000")     # owed: still a debt
+    assert billed["expected"]["voucher_billed"] == {"money": D("10000"), "count": 1}
+    assert partial["debts"]["money"] == D("5000.00") == partial["expected"]["voucher_billed"]["money"]
+    assert billed["notes"]["voucher_billed"] == 1 and billed["notes"]["voucher_excluded"] == 0
+    assert got["pending"]["notes"]["voucher_excluded"] == 1 and got["pending"]["notes"]["voucher_billed"] == 0
+    said = [x for x in billed["notes_said"] if "מחזור שוברים" in x]
+    assert said == ['חשבונית פתוחה אחת של מחזור שוברים נספרה ב"חובות לקוחות", ולא נספרה שוב ב"עוד צפוי להיגבות": '
+                    'היתרה של המחזור כבר ב"שוברים".']
+    assert billed["words"]["voucher_billed"] in sm.legend_terms(billed["legend"])
+    # the vouchers not in: nothing is in them twice, so the billed charge is a debt like any other in the expected
+    unread = _voucher_view("6", "2", "900", read=False)["summary"]
+    assert unread["expected"] == {"money": D("10000"), "vouchers_in": False, "voucher_billed": {"money": D(0), "count": 0}}
+    assert unread["notes"]["voucher_billed"] == 0
+
+
+def test_review_a_charge_not_billed_in_exception_is_in_no_sum_and_said_in_a_note_of_its_own():
+    """Findings 2, 8 and 22: a charge not billed yet, with an amount, that the companies' tab puts in "חריג, לבדיקה" - an
+    unknown "מצב חיוב", an unknown "סטטוס תשלום", or "שולם" before "חויב" - was in no figure and no note, while the legend
+    said every charge not billed is in "עוד יידרש". Each is counted in a note of its own now, apart from the billed
+    "status_unknown" (which counts billed charges only), and the legend says the exception."""
+    rows = [charge(1, billing="5", amount="5000", demand="2026-12-10", invoice=""),
+            charge(2, billing="1", payment="31", amount="3000", demand="2026-12-10", invoice=""),
+            charge(3, billing="0", payment="1", amount="2000", demand="2026-12-10", invoice=""),
+            charge(4, billing="1", amount="700", demand="2026-12-10", invoice="")]
+    v = fd.build_view(reading(b2_rows=rows, sc_rows=[]), DEC2)
+    s = v["summary"]
+    assert [r["state"] for r in v["b2b"]["rows"]] == ["exception", "exception", "exception", "to_bill"]
+    assert v["b2b"]["numbers"]["exception"] == {"count": 3, "money": D("10000")}
+    assert s["to_be"] == {"money": D("700"), "count": 1} and s["debts"]["money"] == 0 and s["revenue"]["b2b"] == 0
+    # said: nothing on the tab named the 10,000 before
+    assert '3 חיובים שעוד לא חויבו נמצאים ב"חריג, לבדיקה" בלשונית הלקוחות העסקיים, ולא נספרו באף סכום כאן.' in s["notes_said"]
+    assert (s["notes"].get("exception_not_billed"), s["notes"]["status_unknown"]) == (3, 0)
+    assert_ties(v, DEC2)
+    # the billed twin of an unknown label: its own note, and never this one
+    twin = fd.build_view(reading(b2_rows=[charge(1, payment="31", amount="3000", demand="2026-11-10")], sc_rows=[]), DEC2)
+    assert (twin["summary"]["notes"]["status_unknown"], twin["summary"]["notes"]["exception_not_billed"]) == (1, 0)
+    # the reading of every edge holds one of each (23 and 24), and its one billed unknown label (19) alone in its note
+    whole = part()
+    assert (whole["notes"]["exception_not_billed"], whole["notes"]["status_unknown"]) == (2, 1)
+    # the legend says it where it says what is "עוד יידרש", and lists it under what is not in
+    texts = {x["term"]: x["text"] for p in s["legend"] for x in p["items"]}
+    revenue = texts[" · ".join(s["words"][k] for k in ("revenue", "revenue_b2b", "revenue_students", "revenue_month"))]
+    assert 'הוא ב"עוד יידרש", חוץ מחיוב ב"חריג, לבדיקה", שלא נספר כאן ונאמר בהערות שבתחתית.' in revenue
+    apart = next(p for p in s["legend"] if p["title"] == "מה לא נכנס")
+    assert any(x["term"] == 'חיובים שעוד לא חויבו ב"חריג, לבדיקה"' for x in apart["items"])
+
+
+def test_review_a_company_monday_no_longer_returns_is_no_company_with_the_charges_of_none():
+    """Finding 3: a charge whose account the reading did not return kept its id and was named "ללא חברה", so the filter
+    offered "ללא חברה" twice, each with part of the money the legend gives the word. It is one company now, with the
+    charges of no company; its line opens no single company, and each invoice opens its own."""
+    rows = [charge(1, amount="1000", account="", deal_="", demand="2026-10-01", invoice="901"),
+            charge(2, amount="2500", account="A99", demand="2026-10-01", invoice="902"),
+            charge(3, amount="4000", account="A1", demand="2026-10-01", invoice="903")]
+    v = fd.build_view(reading(b2_rows=rows, sc_rows=[]), DEC2)
+    s = v["summary"]
+    assert {r["account_id"]: r["account"] for r in v["b2b"]["rows"]} == {"none": "ללא חברה", "A99": "ללא חברה",
+                                                                         "A1": "לקוח A1"}
+    # one company of the name, with all of its money (two, each with part of it, before)
+    assert [(c["key"], c["name"], c["money"]) for c in s["customers"]] == [("A1", "לקוח A1", D("4000")),
+                                                                           ("none", "ללא חברה", D("3500"))]
+    assert [c["opens"] for c in s["customers"]] == ["A1", ""]
+    assert set(s["ranges"]) == {"*", "A1", "none"} and s["ranges"]["none"]["late:no_date"] == {"money": D("3500"), "count": 2}
+    assert s["debts"]["customers"] == 2
+    assert {i["id"]: i["account"] for i in cust(s, "none")["invoices"]} == {"1": "none", "2": "A99"}
+    assert_ties(v, DEC2)
+    # one kind alone: the line opens its one company in the companies' tab
+    alone = fd.build_view(reading(b2_rows=rows[1:], sc_rows=[]), DEC2)["summary"]
+    assert [(c["key"], c["name"], c["opens"]) for c in alone["customers"]] == [("A1", "לקוח A1", "A1"),
+                                                                               ("none", "ללא חברה", "A99")]
+    # an account the reading returned is its own company, terms or none (A2 has none, A3 "אחר")
+    whole = part()
+    assert (cust(whole, "A2")["opens"], cust(whole, "A3")["opens"], cust(whole, "none")["opens"]) == ("A2", "A3", "none")
+    assert sm.account_missing(dict(v["b2b"]["rows"][1])) and not any(
+        sm.account_missing(r) for r in built()["b2b"]["rows"])
+
+
+def test_review_the_books_card_says_a_held_part_in_words_true_of_the_card():
+    """Finding 9: the card carried the books part's own sentence, whose end ("מוצגים הסימונים והרשימות מהעותק השלם
+    האחרון") is true beside the tabs' lists and false under the card's "-". The card says its reasons and that it counts
+    nothing until the comparison is current; the tabs keep their sentence."""
+    held, _v = _books("held")
+    said = held["summary"]["small"]["books"]["said"]
+    # what the card says of itself, before what it says of the two tabs: never that anything is shown
+    head = said.split("בשתי הלשוניות")[0]
+    assert "מוצגים" not in head and head.endswith("הסימונים לא נספרים כאן עד שההשוואה לחשבשבת תהיה עדכנית. ")
+    assert said == db.REASONS["copy_stale"] + " " + sm.BOOKS_HELD_SAID
+    assert held["books"]["said"] == db.said("held", ["copy_stale"]) == db.REASONS["copy_stale"] + " " + db.HELD_SAID
+    # a part with no copy says what it says beside the tabs: nothing is shown anywhere
+    assert db.said("none", ["never_completed"], held=sm.BOOKS_HELD_SAID) == db.said("none", ["never_completed"])
+
+
+def test_review_the_part_that_failed_says_what_is_missing_never_that_its_tab_is_not_shown():
+    """Finding 11: the sentence is drawn inside the tab "סיכום", chosen; it said that very tab was not shown."""
+    assert sm.CRASHED_SAID == ('לא ניתן להציג את המספרים של "סיכום": החישוב שלהם נכשל. יש לפנות לנדב לבדיקת התקלה בשרת. '
+                               'שתי הלשוניות האחרות מוצגות כרגיל.')
+    assert "לא מוצגת" not in sm.CRASHED_SAID and sm.not_built(TODAY)["said"] == sm.CRASHED_SAID
+
+
+def test_review_what_is_to_be_demanded_with_no_month_is_said_as_the_months_say_it():
+    """Finding 12: a charge to be demanded with neither date was "ללא מועד" on the line under the months, which call the
+    same condition "ללא חודש" - while the box "ללא מועד" holds the debts with no demand day, a month or not."""
+    s = part()
+    last = s["to_be_months"][-1]
+    assert (last["key"], last["label"]) == ("no_month", sm.NO_MONTH_WORD) == ("no_month", s["months_outside"][2]["label"])
+    assert sm.NO_DATE_BOX not in [x["label"] for x in s["to_be_months"]]
+    text = next(x["text"] for p in s["legend"] for x in p["items"] if x["term"] == s["words"]["to_be_line"])
+    assert 'ב"ללא חודש"' in text and sm.NO_DATE_BOX not in text
+
+
+def _legend_of(s: dict, word: str) -> str:
+    """The legend's text of the term that begins with `word`."""
+    return next(x["text"] for p in s["legend"] for x in p["items"] if x["term"].startswith(word))
+
+
+def test_review_the_vouchers_part_agrees_with_the_cards_label():
+    """Finding 13: "מתוכה" (feminine, of a "יתרה" the card never draws) under the card's "שוברים פתוחים"; and the legend's
+    "כל אחת" of a pair whose second is masculine."""
+    s = part()
+    w = s["words"]
+    assert w["vouchers_approved"] == "מתוכם " + ch.PARTS["approved"]["label"]
+    vouchers = _legend_of(s, w["small_vouchers"])
+    assert "כל אחד מהם מחולק" in vouchers and "כל אחת" not in vouchers
+
+
+def test_review_the_legend_says_all_that_a_company_chosen_takes_off_the_tab():
+    """Finding 14: the legend said only the students' and the vouchers' parts leave when a company is chosen; the books'
+    card, the other small numbers, the line of charges typed with VAT and the notes go too."""
+    s = part()
+    w = s["words"]
+    company = _legend_of(s, w["company"])
+    for gone in ("הסטודנטים והשוברים", w["amount_with_vat"], "ארבעת המספרים הקטנים", "פערים מול חשבשבת", "וההערות"):
+        assert gone in company, gone
+
+
+def test_review_the_legend_quotes_its_terms_inside_a_sentence():
+    """Finding 15: "חובות לקוחות, ועוד עוד יידרש, ועוד שוברים." - a term pasted bare after "ועוד"."""
+    s = part()
+    assert not [x["text"] for p in s["legend"] for x in p["items"] if "ועוד עוד" in x["text"]]
+    expected = _legend_of(s, s["words"]["expected"])
+    assert expected.startswith('חובות לקוחות, ועוד "עוד יידרש", ועוד "שוברים".') and 'כבר ב"שוברים"' in expected
+
+
+def test_review_the_summarys_legend_line_names_its_own_parts():
+    """Finding 16: the line under "מקרא" is the two tabs' ("השיבוצים, הסימונים"); the summary sends its own, which names
+    "מה לא נכנס", a part only its legend has."""
+    s = part()
+    w = s["words"]
+    assert w["legend_about"] == ("המונחים והחישובים של הסיכום, מה לא נכנס בו, ומקור הנתונים במאנדיי. כל השאר נקרא כאן בשם "
+                                 "שלו במאנדיי.")
+    assert [p["title"] for p in s["legend"]][1] in w["legend_about"] and "השיבוצים" not in w["legend_about"]
+
+
+def test_review_an_empty_list_says_the_run_chosen_as_a_definite_date():
+    """Finding 17: the page pasted the filter's name into "אין חובות לקוחות במועד העברה צפוי שנבחר." The server sends both
+    sentences, the second with "מועד ההעברה הצפוי"."""
+    w = part()["words"]
+    assert (w["empty"], w["empty_run"]) == ("אין חובות לקוחות.", "אין חובות לקוחות במועד ההעברה הצפוי שנבחר.")
+
+
+def test_review_the_books_card_names_the_unclear_documents_apart():
+    """Finding 10: the documents whose side is not clear were counted under the name of the two lists they are not in. They
+    have a word of their own, a term of the legend that names their list, and the legend says the big number is the marks."""
+    s = part()
+    w, terms = s["words"], sm.legend_terms(s["legend"])
+    books = _legend_of(s, w["books"])
+    assert books.startswith("המספר הגדול: הסימונים") and '"%s"' % fd.BOOKS_UNCLEAR_TITLE in books
+    assert w.get("books_unclear") == "מסמכים שלא ברור של מי הם" and w["books_unclear"] in terms
+    merged, _v = _books(extra_docs=[_unclear_doc()])
+    docs = merged["summary"]["small"]["books"]["documents"]
+    assert docs["unclear"] == len(merged["books_unclear"]["documents"]) == 1
+    assert (docs["b2c"], docs["b2b"]) == (len(merged["b2c"]["books"]["documents"]), len(merged["b2b"]["books"]["documents"]))
+
+
+def _unclear_doc():
+    from tests.test_desk_books import doc
+    return doc(50403, doc_type=1, card="20009")   # a tax invoice on a card no Account names (tests/test_desk_books.py's)
+
+
+def test_review_the_vouchers_balance_and_its_approved_part_are_two_numbers():
+    """Finding 19: every fixture held one voucher student, approved, so the balance and its approved part were one number
+    and a swap of the two passed every test. E2 is in another part now: they differ, and each is the cohorts' own."""
+    v = built()
+    s, totals = v["summary"], v["b2c"]["cohorts"]["totals"]
+    assert (totals["balance"], totals["part_approved"]) == (D("18000"), D("8000"))
+    assert s["vouchers"]["money"] == ex(totals["balance"]) == D("15254.24")
+    assert s["vouchers"]["approved"] == ex(totals["part_approved"]) == D("6779.66")
+    assert s["vouchers"]["money"] != s["vouchers"]["approved"]
+    assert s["expected"]["money"] == s["debts"]["money"] + s["to_be"]["money"] + D("15254.24")
+
+
+def test_review_a_payment_of_a_month_after_the_desks_is_said_apart_with_its_money():
+    """Finding 20: no reading held a students' payment of a month after the current one, so its line's money could be
+    dropped or moved with every test green. A cheque of 15.12 (1,180 with VAT) on the desk's 9.11."""
+    s = part()
+    out = {x["key"]: x for x in s["months_outside"]}
+    assert out["later"]["students"] == ex(D("1180")) == D("1000.00")
+    assert out["earlier"]["students"] == ex(D("1180")) == D("1000.00")          # sc(5), of 20.12.2025: its own line
+    assert s["revenue"]["later"] == {"money": D("900") + D("1000.00"), "count": 3}
+    assert s["revenue"]["students"] == sum((m["students"] for m in s["months"]), D(0))   # never in the year's
+
+
+def test_review_the_charges_typed_with_vat_count_that_gap_alone():
+    """Finding 21: the count of the charges typed with VAT was tested on a reading with one gap of any kind, so counting the
+    rows of every gap passed. A charge whose amount differs from its invoice is a gap with rows too: it is not counted."""
+    from tests.test_desk_b2b_books import ACCOUNTS as BB_ACCOUNTS
+    from tests.test_desk_b2b_books import charge as bb_charge
+    from tests.test_desk_b2b_books import inv1
+    from tests.test_desk_books import copy
+
+    rd_ = reading_of(snap([], [bb_charge(1, invoice="50700", amount="11800", account="A3"),
+                               bb_charge(2, invoice="50701", amount="5000", account="A1"),
+                               bb_charge(3, invoice="50702", amount="7000", account="A1")], accounts=BB_ACCOUNTS))
+    view = fd.build_view(rd_, TODAY)
+    computed = db.compute(rd_, view, copy([inv1(50700, card="30009"), inv1(50701, excl="5000"), inv1(50702, excl="5000")]),
+                          {"30001": ["חברה א"], "30003": ["חברה ב"]})
+    computed.update(state="ok", reasons=[], as_of=None, key="k")
+    merged = db.merge(view, computed)
+    gaps = [(g["kind"], sorted(x["id"] for x in g.get("rows") or [])) for m in merged["b2b"]["books"]["invoices"]["months"]
+            for g in (m.get("sides") or {}).get("gaps", [])]
+    assert ("amount_with_vat", ["1"]) in gaps and ("amount_differs", ["3"]) in gaps
+    assert merged["summary"]["small"]["amount_with_vat"] == 1
