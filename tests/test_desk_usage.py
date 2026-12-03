@@ -100,6 +100,35 @@ def test_every_period_and_word_with_digits_the_page_can_send_passes():
     assert refused == 0 and len(rows) == 2
 
 
+def test_why_a_reading_did_not_reach_the_screen_is_kept_in_the_pages_own_words():
+    """03.12: Chava's five failed opens of 29.11-03.12 were all "unknown" - no answer at all, an answer that was not JSON and
+    the page's own drawing failing shared that one value. Each cause has a word of its own (FAIL_WORDS), kept as a
+    `load_failed` and as a `reread_failed` - the page's re-read on her return or after a held reading, under its `how` -
+    and `unknown` is only what none of them named. A `reread_failed` without its `how`, or with a word of another
+    alphabet, is refused like any event."""
+    assert usage.FAIL_WORDS == ("network", "cut", "not_json", "page_error", "unknown")
+    events = [ev("load_failed", code=w) for w in usage.FAIL_WORDS]
+    events += [ev("reread_failed", how=how, code=w) for how in ("visible", "focus", "follow") for w in usage.FAIL_WORDS]
+    events += [ev("reread_failed", how="follow", code="http_503"), ev("reread_failed", how="visible", code="rate_limited")]
+    rows, refused = usage.clean_batch(batch(*events), 7)
+    assert refused == 0 and len(rows) == len(events)
+    assert rows[-1] == {"kind": "reread_failed", "page_ms": 1200, "tab": "b2c", "state": "tasks", "user_id": 7,
+                        "session": SESSION_ID, "desk": "finance", "detail": {"how": "visible", "code": "rate_limited"}}
+    bad = [ev("reread_failed", code="network", where="name"), ev("reread_failed", how="Visible", code="network"),
+           ev("reread_failed", how="follow", code="TypeError: Failed to fetch")]
+    assert usage.clean_batch(batch(*bad), 7) == ([], 3)
+    # the page names each word where its cause is met: desk.js what met the request on its way, finance.js its own drawing
+    glue = re.sub(r"/\*.*?\*/", "", (ROOT / "frontend" / "desk.js").read_text(encoding="utf-8"), flags=re.S)
+    page = page_code()
+    assert {w for w in usage.FAIL_WORDS if '{ error: "%s"' % w in glue} == {"network", "cut", "not_json"}
+    assert {w for w in usage.FAIL_WORDS if '{ error: "%s"' % w in page} == {"page_error"}
+    assert 'function failWord(e) { return useWord(e && e.error) || "unknown"; }' in page
+    # one way to say a failure: each `load_failed` and `reread_failed` the page sends - an open or a press, a return, and
+    # the page's own second request - goes through failWord
+    sent = re.findall(r'use\("(?:load_failed|reread_failed)", \{[^}]*\}\)', page)
+    assert len(sent) == 3 and all("code: failWord(e)" in s for s in sent), sent
+
+
 @pytest.mark.parametrize("body", [
     batch(ev(), desk="sales"), batch(ev(), session_id="short"), batch(ev(), session_id="UPPER-and-dashes-123"),
     batch(), {"desk": "finance", "session": SESSION_ID, "events": "state"}, batch(*[ev()] * (usage.MAX_EVENTS + 1)),
@@ -577,7 +606,7 @@ def test_the_doc_names_every_list_a_file_is_asked_for_and_every_view():
 def test_each_numbered_query_after_the_first_reads_one_user():
     """analiza-metrics' copy counted every user in its queries 5-9 (the docs repo's session note of 24.11)."""
     which, *numbered = doc_sql("## 3.")
-    assert "desk_events" in which and len(numbered) == 10
+    assert "desk_events" in which and len(numbered) == 11
     assert "GROUP BY user_id" in numbered[0]
     for n, sql in enumerate(numbered[1:], start=2):
         assert "user_id = 12345678" in sql, n
@@ -590,11 +619,13 @@ def test_the_docs_queries_run_on_the_table_and_count_one_user_where_they_say(pg)
         rows, _ = usage.clean_batch(batch(ev("open", ms=800, board="sc"), ev("search", len=9, kind="digits", results=0,
                                                                               unfiltered=0),
                                           ev("act", action="refund_done", phase="done"), ev("open_item", where="name"),
-                                          ev("id_shown"), ev("state"), ev("export_ids", results=12), session_id=sid), user)
+                                          ev("id_shown"), ev("state"), ev("export_ids", results=12),
+                                          ev("load_failed", code="network", tab="b2b"),
+                                          ev("reread_failed", how="follow", code="page_error"), session_id=sid), user)
         store.append_events(pg, rows)
     which, *numbered = doc_sql("## 3.")
     with psycopg.connect(pg) as conn:  # one transaction, rolled back: §5's DELETE runs too, and changes nothing
-        assert conn.execute(which).fetchone()[0] == 14
+        assert conn.execute(which).fetchone()[0] == 18
         got = [conn.execute(sql).fetchall() for sql in numbered]
         for sql in doc_sql():
             conn.execute(sql)
@@ -606,3 +637,6 @@ def test_the_docs_queries_run_on_the_table_and_count_one_user_where_they_say(pg)
     assert got[7] == [("id_shown", None, 1)]                        # 8
     assert [(r[1], r[2], r[3]) for r in got[8]] == [(1, 800.0, 800)]  # 9
     assert got[9] == [("made", 1, 12)]                               # 10 (D4): her file with the ID number
+    # 11 (03.12): why the screen did not load or update - her two, each in its own word, not both users' four
+    assert sorted(r[1:] for r in got[10]) == [("load_failed", "b2b", None, "network", 1),
+                                              ("reread_failed", "b2c", "follow", "page_error", 1)]

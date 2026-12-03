@@ -5283,12 +5283,39 @@
     took(next);
     if (newer || !VIEW) { VIEW = next.view || null; index(VIEW); }
   }
+  /* ---------- why a reading did not reach the screen, in one closed word (03.12) ----------
+     Chava's five failed opens of 29.11-03.12 were all "unknown": no answer at all, an answer that was not JSON, and this
+     page's own drawing failing on an answer that came shared that one value. Each says its cause now (Analiza-Monday
+     CLAUDE.md, "a best-effort failure leaves a trace"): the server's word for its own refusal; desk.js's for what met the
+     request on its way (`network`, `cut`, `not_json`); `page_error`, this page throwing while it takes or draws an answer
+     that came, tagged where the answer is drawn (`drawing`); and `unknown` only for what none of them named. Never the
+     error's message or its stack: either can carry a name or an amount. The words: app/desk/usage.py FAIL_WORDS */
+  function failWord(e) { return useWord(e && e.error) || "unknown"; }
+  function drawing(draw) {
+    return function (answer) {
+      try { return draw(answer); } catch (err) { throw { error: "page_error" }; }
+    };
+  }
+  /* the reading on the screen, and the way back to it: an answer the page could not draw is never drawn again, and the
+     reading shown before it stays, as after a refresh that failed - with none before it, the page says it could not show
+     one */
+  function onScreen() { return { body: BODY, view: VIEW, at: bodyAt }; }
+  function backTo(was) {
+    if (!was) { return; }
+    BODY = was.body; VIEW = was.view; bodyAt = was.at;
+    if (VIEW) { index(VIEW); }
+  }
   function followUp(body) {
     if (!body.refreshing || pending) { return pending; }
-    pending = deps.api("/api/desk?fresh=1").then(function (next) {
+    var was = null;
+    pending = deps.api("/api/desk?fresh=1").then(drawing(function (next) {
+      was = onScreen();
       takeNewer(next);
       landed();
-    }).catch(function () {
+    })).catch(function (e) {
+      /* the page's own second request: its failure says why (03.12), and the reading on the screen stays */
+      use("reread_failed", { how: "follow", code: failWord(e) });
+      if (e && e.error === "page_error") { backTo(was); }
       if (BODY) { BODY.refreshing = false; landed(); }
       flash("העדכון נכשל, ומוצגים הנתונים הקודמים.");
     }).then(function () { pending = null; });
@@ -5334,7 +5361,10 @@
   }
   function load(fresh) {
     var p = fresh ? deps.post("/api/desk/refresh") : deps.api("/api/desk");
-    return p.then(function (body) {
+    /* 03.12: the reading on the screen when the answer came, and whether the answer's drawing was done */
+    var was = null, shown = false;
+    return p.then(drawing(function (body) {
+      was = onScreen();
       /* a desk already on the screen ("רענון", "לנסות שוב") is redrawn as any answer is: what was typed and the scroll stay
          (QA 24.11); the first drawing is the desk itself */
       var drawn = !!VIEW;
@@ -5342,6 +5372,7 @@
       if (body.view || !VIEW) { took(body); VIEW = body.view || null; index(VIEW); }
       else if (BODY) { BODY.refreshing = false; }
       if (drawn) { landed(); } else { render(); }
+      shown = true;
       if (fresh && VIEW && body.last_attempt && body.last_attempt.ok === false) { flash("הרענון נכשל, ומוצגים הנתונים הקודמים."); }
       else if (fresh && VIEW && !body.view && body.view_error) { flash(VIEW_ERROR_KEPT); }
       /* the desk on the screen for the first time this visit: how long it took, and from which board */
@@ -5351,8 +5382,14 @@
           board: deps.board === BOARD.b2 ? "b2" : deps.board === BOARD.sc ? "sc" : "", refreshing: !!body.refreshing });
       }
       followUp(body);
-    }).catch(function (e) {
-      use("load_failed", { code: useWord(e && e.error) || "unknown" });
+    })).catch(function (e) {
+      use("load_failed", { code: failWord(e) });
+      if (e && e.error === "page_error") {
+        /* thrown after the desk was drawn: said, and the desk stays as it was drawn */
+        if (shown) { return; }
+        /* an answer the page could not draw: the reading shown before it, if any, stays (below), never this one again */
+        backTo(was);
+      }
       if (VIEW && e && e.error === "rate_limited") { notBefore(e); landed(); flashWait(e.retryAfter); return; }
       /* a desk on the screen stays, and its status line says the refresh failed (D4's review, 4a); only a page with no
          desk yet says the error in its place */
@@ -5386,7 +5423,8 @@
   function onFocus() { askAgain("focus"); }
   function askAgain(how) {
     if (!VIEW || !refetchDue(BODY, bodyAt, Date.now(), refreshNotBefore, !!pending)) { return; }
-    use("back", { how: how === "focus" ? "focus" : "visible" });
+    var said = how === "focus" ? "focus" : "visible", was = null;
+    use("back", { how: said });
     BODY.refreshing = true; landed();
     pending = deps.post("/api/desk/refresh").catch(function (e) {
       if (!e || e.error !== "rate_limited") { throw e; }
@@ -5400,10 +5438,15 @@
         if (!(Date.parse(held.taken_at) > Date.parse(shown))) { throw e; }
         return held;
       });
-    }).then(function (next) {
+    }).then(drawing(function (next) {
+      was = onScreen();
       takeNewer(next);
       landed();
-    }).catch(function () {
+    })).catch(function (e) {
+      /* 03.12: a return that failed says why, under the return's own `how`; "not yet" with no newer reading held is the gap
+         at work, not a failure */
+      if (!e || e.error !== "rate_limited") { use("reread_failed", { how: said, code: failWord(e) }); }
+      if (e && e.error === "page_error") { backTo(was); }
       if (BODY) { BODY.refreshing = false; landed(); }
     }).then(function () {
       pending = null;

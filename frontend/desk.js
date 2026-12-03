@@ -58,7 +58,11 @@
   }
   /* resolves with the JSON body, or rejects with {error, blocked?, status?, body?, retryAfter?} - the shapes finance.js
      reads. token_expired is asked again once with a fresh token: monday rotates the sessionToken while the iframe stays
-     open, and one refresh is the whole fix. */
+     open, and one refresh is the whole fix.
+     What met the request on its way has a word of its own (03.12: Chava's five failed opens were all "unknown", three
+     causes sharing one value): `network`, no answer at all - the connection failed, or was reset as a Republish replaced
+     the instance; `cut`, an answer whose body stopped on its way; `not_json`, an answer that came whole and is not JSON.
+     Never the browser's message, which can carry what the answer held (the words: app/desk/usage.py FAIL_WORDS). */
   function call(method, path, payload, isRetry, keep) {
     return getToken(!!isRetry).then(function (token) {
       var init = { method: method, headers: { "Authorization": "Bearer " + token }, cache: "no-store" };
@@ -68,7 +72,7 @@
       }
       /* a request sent as the view goes out of sight (the desk's last usage batch) may outlive the page */
       if (keep) { init.keepalive = true; }
-      return fetch(path, init);
+      return fetch(path, init).then(null, function () { throw { error: "network" }; });
     }).then(function (resp) {
       if (resp.status === 401) {
         return resp.json().catch(function () { return {}; }).then(function (b) {
@@ -92,7 +96,10 @@
                   status: resp.status, body: b };
         });
       }
-      return resp.json();
+      /* read whole, then parsed: a body that stopped on its way and a body that is not JSON are two causes */
+      return resp.text().then(function (text) {
+        try { return JSON.parse(text); } catch (e) { throw { error: "not_json", status: resp.status }; }
+      }, function () { throw { error: "cut", status: resp.status }; });
     });
   }
   function api(path) { return call("GET", path); }

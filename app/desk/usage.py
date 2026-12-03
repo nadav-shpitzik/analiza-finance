@@ -6,7 +6,8 @@ alphabets, so a row written here reads like a row written there, and the history
 one vocabulary. New here: this paragraph, the note on `bill`, the one kind the ported page no longer sends, D4's
 `books_fill` with its count `rows`, R5's three kinds of "לא פער" (`not_a_gap`, `not_a_gap_undo`, `not_a_gap_list`), and
 the summary tab's (02.12, app/desk/summary.py): its `tab` word, its two filters (`sum_company`, `sum_due`), whose details
-are closed lists of their own (CHOICES), and the words it sends under kinds of before (SUMMARY_WORDS).
+are closed lists of their own (CHOICES), and the words it sends under kinds of before (SUMMARY_WORDS); and since 03.12 a
+failure's cause (FAIL_WORDS), and a re-read the page made on its own that failed (`reread_failed`).
 Since the
 review of D2 (a32395f), three alphabets are narrower than analiza-metrics', each to what its page sends: the visit's id is
 letters only, a word carries no number (WORD_RUN, WORD_DIGITS), and a period is a period key the page can name - so a
@@ -45,7 +46,7 @@ PAGE_MS_MAX = 7 * 24 * 3600 * 1000
 # holds the two together).
 KINDS: dict[str, tuple[str, ...]] = {
     "open": ("ms", "board", "refreshing"),     # the first reading drawn: how long it took, the board, the stored one
-    "load_failed": ("code",),                  # the page could not draw a reading: the server's error word
+    "load_failed": ("code",),                  # the page could not draw a reading: the server's error word, or FAIL_WORDS'
     "tab": (),                                 # a tab chosen (the event's own `tab`)
     "state": (),                               # a tile chosen (the event's own `st`)
     "period": ("period",),                     # a period chosen on the students tab
@@ -79,6 +80,10 @@ KINDS: dict[str, tuple[str, ...]] = {
     "notes": ("open",),                        # "פרטים על הנתונים"
     "refresh": (),                             # the "רענון" button
     "back": ("how",),                          # the page asked again on her return (another tab, or the item card closed)
+    # 03.12, new here: a re-read the page made on its own failed, and the reading on the screen stayed - on her return
+    # (`how` as `back`'s: visible, focus) or the page's second request after a held reading (follow); `code` as
+    # `load_failed`'s. A return's "not yet" (429) with no newer reading held is the refresh gap at work, never sent
+    "reread_failed": ("how", "code"),
     "hide": (),                                # the page went out of sight
     "id_shown": (),                            # an ID number read and shown in a payment's details
     "id_empty": (),                            # read, and the lead holds none
@@ -92,6 +97,15 @@ KINDS: dict[str, tuple[str, ...]] = {
     "sum_company": ("pick",),
     "sum_due": ("first", "last", "by"),
 }
+# The page's own words for why a reading did not reach the screen (`code` of `load_failed` and `reread_failed`, 03.12),
+# beside the server's own error words (http_<status>, rate_limited, not_a_board_member...), so the code stays a word, not
+# a closed list. Chava's five failed opens of 29.11-03.12 were all "unknown", three causes sharing one value; each has
+# its own now. What met the request on its way (frontend/desk.js `call`): `network`, no answer at all - the connection
+# failed, or was reset as a Republish replaced the instance; `cut`, an answer whose body stopped on its way; `not_json`,
+# an answer that came whole and is not JSON. `page_error`: the page threw while it took or drew an answer that came
+# (frontend/finance.js `drawing`). `unknown`: none of them, and no word from the server. Never the error's message or
+# its stack: either can carry a name or an amount
+FAIL_WORDS = ("network", "cut", "not_json", "page_error", "unknown")
 # the detail keys that are numbers, and the largest each may be
 NUMBERS = {"ms": 600_000, "len": 200, "results": 100_000, "unfiltered": 100_000, "fields": 10, "rows": 100}
 FLAGS = frozenset({"refreshing", "open"})

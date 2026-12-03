@@ -18,7 +18,7 @@
 | `kind` | מתי | `detail` |
 |---|---|---|
 | `open` | המסך הציג קריאה ראשונה | `ms` כמה זמן לקח, `board` (‏`sc` / ‏`b2`), `refreshing` (הוצגה הקריאה השמורה) |
-| `load_failed` | המסך לא הצליח להציג נתונים | `code` מילת השגיאה של השרת |
+| `load_failed` | המסך לא הצליח להציג נתונים | `code` מילת השגיאה של השרת, או מילה של המסך עצמו (03.12): ‏`network` (לא הגיעה תשובה בכלל: החיבור נכשל, או נותק כש-Republish החליף את המופע), ‏`cut` (תשובה התחילה להגיע ונקטעה בדרך), ‏`not_json` (הגיעה תשובה שלמה שאינה JSON), ‏`page_error` (התשובה הגיעה, והמסך נכשל כשקלט או צייר אותה), ‏`unknown` (שום דבר מאלה, ואין מילה מהשרת). עד 03.12 כל מילה של המסך נרשמה `unknown` |
 | `tab` | מעבר לשונית | - |
 | `state` | לחיצה על שיבוץ; גם מספר קטן בתחתית הסיכום שפתח את הרשימה שלו (02.12: "החזר לביצוע", "שולם, קבלה לטיפול", "לטיפול" של כל לשונית) | - (השיבוץ ב-`state`, הלשונית ב-`tab`) |
 | `period` | בחירת תקופה | `period` (‏`2026-10`, ‏`2026-09+2026-10`, או ריק) |
@@ -39,6 +39,7 @@
 | `legend` / `notes` | "מקרא" / "פרטים על הנתונים" | `open` |
 | `refresh` | "רענון" | - |
 | `back` | המסך קרא שוב כשחזרו אליו | `how`: ‏`visible` (לשונית אחרת), ‏`focus` (כרטיס של מאנדיי נסגר) |
+| `reread_failed` | קריאה חוזרת שהמסך עשה מעצמו נכשלה, והנתונים שעל המסך נשארו (03.12). "עוד לא" (429) כשאין קריאה חדשה יותר אינו כשל, ולא נשלח | `how`: ‏`visible`, ‏`focus` (כמו ב-`back`), ‏`follow` (הבקשה השנייה של המסך אחרי קריאה שמורה); `code` כמו ב-`load_failed` |
 | `hide` | המסך יצא מהעין | - |
 | `id_shown` / `id_empty` / `id_failed` | ת.ז נקראה בפרטים / אין בליד / לא נקראה | `code` למה לא נקראה |
 | `id_copied` | כפתור ההעתקה ליד ת.ז | `code` (ריק = הועתק, ‏`failed`) |
@@ -154,6 +155,18 @@ GROUP BY 1 ORDER BY 1 DESC;
 SELECT coalesce(detail->>'code', 'made') AS outcome, count(*) AS files, sum((detail->>'results')::int) AS rows
 FROM desk_events WHERE kind = 'export_ids' AND user_id = 12345678 AND at > now() - interval '30 days'
 GROUP BY 1 ORDER BY 2 DESC;
+```
+
+**11. למה המסך לא נטען או לא התעדכן (03.12)** - ‏`network` בדקות של Republish הוא כנראה המופע שהוחלף, ובשעה אחרת כנראה החיבור שלה.
+‏`page_error` שחוזר על אותה לשונית הוא באג בציור של המסך: משווים לגרסה שהייתה בפריסה באותה שעה. עד 03.12 כל אלה נרשמו
+`unknown`.
+
+```sql
+SELECT (at AT TIME ZONE 'Asia/Jerusalem')::date AS day, kind, tab, detail->>'how' AS how, detail->>'code' AS code,
+       count(*)
+FROM desk_events WHERE kind IN ('load_failed', 'reread_failed') AND user_id = 12345678
+  AND at > now() - interval '30 days'
+GROUP BY 1, 2, 3, 4, 5 ORDER BY 1 DESC, 6 DESC;
 ```
 
 ## 4. אחרי הפריסה

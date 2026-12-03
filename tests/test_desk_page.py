@@ -2017,6 +2017,98 @@ def test_the_page_sends_its_usage_in_closed_words_and_never_a_name_an_amount_a_s
         assert secret not in text, secret
 
 
+# --- 03.12: why a reading did not reach the screen, in one closed word -----------------------------------------------------
+
+# A view the page throws on while it takes it (its rows are not a list): the stand-in for any drawing bug a real reading may
+# meet - the page's own fault, never a word of the server's
+BROKEN = {"b2c": {"rows": 5}}
+CANNOT = "לא הצלחנו לטעון את הנתונים"
+
+
+def failures(got: dict) -> list:
+    """The failures the page sent as usage events, in order: (kind, details)."""
+    return [(e["k"], e.get("d", {})) for b in got["usage"] for e in b["body"]["events"] if e["k"].endswith("_failed")]
+
+
+@pytest.mark.parametrize("failure, code", [
+    ({"error": "network"}, "network"), ({"error": "cut", "status": 200}, "cut"),
+    ({"error": "not_json", "status": 200}, "not_json"), ({"status": 502, "error": "http_502"}, "http_502"),
+    ({"message": "Failed to fetch"}, "unknown")])
+def test_an_open_that_fails_says_its_cause_in_a_word_of_its_own_and_offers_to_try_again(failure, code):
+    """03.12: Chava's five failed opens were all "unknown". desk.js names what met the request on its way (the glue's own
+    test), the server names its refusal, and "unknown" is left for what none of them named - never the browser's message."""
+    got = drive(answers={"GET /api/desk": [{"reject": failure}]}, monday={"absent": True}, useFlushMs=0)
+    assert failures(got) == [("load_failed", {"code": code})]
+    assert CANNOT in got["first"] and 'data-retry="1"' in got["first"] and "Failed" not in json.dumps(got["usage"])
+
+
+def test_an_answer_the_page_cannot_draw_is_said_as_page_error_and_the_next_try_draws_the_desk():
+    """Before 03.12 a throw while the first answer was drawn left the page's catch through the same drawing: the open ended
+    on desk.js's "משהו השתבש" with no way to try again, and its event said "unknown". Now its word is `page_error`, the
+    screen says the data could not be loaded with "ניסיון חוזר", nothing draws that answer again (a return asks nothing:
+    no reading is on the screen), and the retry draws the next answer - the visit's first `open`."""
+    got = drive(answers={"GET /api/desk": [{"body": answer(BROKEN)}, {"body": answer()}]}, monday={"absent": True},
+                clock=True, useFlushMs=0,
+                steps=[{"back": [60_000, "visible"], "raw": True}, {"back": [60_000, "focus"], "raw": True},
+                       {"click": [{"retry": "1"}], "raw": True}])
+    away, focused, retried = (s["html"] for s in got["steps"])
+    assert CANNOT in got["first"] and 'data-retry="1"' in got["first"] and "fin-tabs" not in got["first"]
+    assert CANNOT in away and CANNOT in focused
+    assert [c for c in got["calls"] if "/totals" not in c] == ["GET /api/desk", "GET /api/desk"]
+    assert "fin-tabs" in retried and CANNOT not in retried
+    kinds = [e["k"] for b in got["usage"] for e in b["body"]["events"]]
+    assert failures(got) == [("load_failed", {"code": "page_error"})] and kinds.index("load_failed") < kinds.index("open")
+
+
+def test_a_refresh_whose_answer_cannot_be_drawn_keeps_the_desk_and_says_the_refresh_failed():
+    """A desk on the screen and "רענון" pressed: an answer the page throws on is never drawn - the reading on the screen
+    stays, drawn again as it was, and the line beside its time says the refresh failed (`page_error` sent); the next
+    refresh lands as any answer does."""
+    got = drive(answers={"GET /api/desk": [{"body": answer()}],
+                         "POST /api/desk/refresh": [{"body": answer(BROKEN)}, {"body": newer_body(NEWER, 0)}]},
+                monday={"absent": True}, useFlushMs=0,
+                steps=[{"click": [{"refresh": "1"}], "raw": True}, {"show": {"tab": "b2b"}},
+                       {"click": [{"refresh": "1"}], "raw": True}, {"show": {"tab": "b2c"}}])
+    failed, other_tab, again, students = (s["html"] for s in got["steps"])
+    assert "fin-tabs" in failed and '<span class="fin-refresh-failed" role="status">%s.</span>' % REFRESH_FAILED in failed
+    assert "fin-tabs" in other_tab and "שורה-חדשה" not in failed + other_tab
+    assert "fin-tabs" in again and "fin-refresh-failed" not in again and "שורה-חדשה" in students
+    assert failures(got) == [("load_failed", {"code": "page_error"})]
+
+
+@pytest.mark.parametrize("how", ["visible", "focus"])
+def test_a_return_that_fails_says_why_under_its_own_how_and_the_reading_on_the_screen_stays(how):
+    """03.12: the page's re-read on her return failed in silence. It says its cause now (`reread_failed`, its `how` the
+    return's), and the desk stays: an answer it cannot draw is never drawn. "Not yet" (429) with no newer reading held is
+    the refresh gap at work, and nothing is sent for it."""
+    not_yet = {"reject": {"error": "rate_limited", "retryAfter": 1}}
+    got = drive(answers={"GET /api/desk": [{"body": answer()}, {"body": answer()}],
+                         "POST /api/desk/refresh": [{"reject": {"error": "network"}}, {"body": answer(BROKEN, taken_at=NEWER)},
+                                                    not_yet, {"body": newer_body(NEWER, 0)}]},
+                monday={"absent": True}, clock=True, useFlushMs=0,
+                steps=[{"back": [60_000, how], "raw": True}, {"back": [60_000, how], "raw": True},
+                       {"back": [60_000, how], "raw": True}, {"back": [60_000, how], "raw": True}])
+    *stayed, landed = (s["html"] for s in got["steps"])
+    for html in stayed:
+        assert "fin-tabs" in html and "fin-refreshing" not in html and "שורה-חדשה" not in html
+    assert "שורה-חדשה" in landed
+    assert failures(got) == [("reread_failed", {"how": how, "code": "network"}),
+                             ("reread_failed", {"how": how, "code": "page_error"})]
+
+
+@pytest.mark.parametrize("failure, code", [({"reject": {"error": "network"}}, "network"),
+                                           ({"body": answer(BROKEN, taken_at=NEWER)}, "page_error")])
+def test_the_pages_own_second_request_that_fails_says_why_and_the_held_reading_stays(failure, code):
+    """A held reading answered at once (`refreshing`) is followed by the page's own `?fresh=1`. When that fails, the held
+    reading stays and a flash says the update failed - and since 03.12 the failure says its cause (`follow`)."""
+    got = drive(answers={"GET /api/desk": [{"body": answer(refreshing=True)}], "GET /api/desk?fresh=1": [failure]},
+                monday={"absent": True}, useFlushMs=0, steps=[{"raw": True}, {"show": {"tab": "b2b"}}])
+    for step in got["steps"]:
+        assert "fin-tabs" in step["html"] and "fin-refreshing" not in step["html"]
+    assert got["toasts"] == ["העדכון נכשל, ומוצגים הנתונים הקודמים."]
+    assert failures(got) == [("reread_failed", {"how": "follow", "code": code})]
+
+
 # --- D2: nothing from an answer, or from monday, is ever parsed as HTML unescaped ----------------------------------------
 
 def test_every_value_an_answer_or_monday_gives_is_escaped_into_the_page():
@@ -2091,8 +2183,12 @@ const queue = (input.fetch || []).slice();
 global.fetch = function (path, init) {
   fetches.push({ path: path, init: init });
   const a = queue.shift() || { status: 200, body: {} };
+  /* 03.12: no answer at all (`fails`), an answer whose body stops on its way (`cut`), or a body as it came (`raw`) */
+  if (a.fails) { return Promise.reject(new TypeError("Failed to fetch")); }
+  const text = a.raw !== undefined ? a.raw : a.body === undefined ? "" : JSON.stringify(a.body);
   return Promise.resolve({ status: a.status, ok: a.status >= 200 && a.status < 300,
     json: () => a.body === undefined ? Promise.reject(new Error("no json")) : Promise.resolve(a.body),
+    text: () => a.cut ? Promise.reject(new TypeError("network error")) : Promise.resolve(text),
     headers: { get: (h) => (a.headers || {})[h] || null } });
 };
 global.window = { location: { search: input.search || "" }, matchMedia: () => ({ matches: false }),
@@ -2166,6 +2262,27 @@ def test_the_glue_asks_a_fresh_token_once_on_token_expired_and_carries_a_429_and
     post = got["fetches"][1]["init"]
     assert post["method"] == "POST" and post["keepalive"] is True and post["headers"]["Content-Type"] == "application/json"
     assert json.loads(post["body"]) == {"events": []} and "keepalive" not in got["fetches"][0]["init"]
+
+
+def test_what_meets_a_request_on_its_way_is_said_in_a_word_of_its_own_never_in_the_browsers_words():
+    """03.12: Chava's five failed opens of 29.11-03.12 were all "unknown", three causes sharing one value. No answer at all
+    is `network` (a connection that failed, or one a Republish reset); an answer whose body stopped on its way is `cut`; an
+    answer that came whole and is not JSON is `not_json` - an HTML page in the server's place, an empty body, JSON cut
+    short. The browser's own message is never carried: it can hold what the answer held. A good answer is its JSON as
+    before, the usage batch sent as the view goes out of sight fails in the same word, and so does the request asked again
+    with a fresh token."""
+    got = glue(context={"boardId": 1}, mountCalls=[["GET", "/api/desk"]] * 6 + [["POST", "/api/usage", {"events": []}, True]],
+               fetch=[{"fails": True}, {"status": 200, "cut": True}, {"status": 200, "raw": "<!DOCTYPE html><title>x</title>"},
+                      {"status": 200, "raw": ""}, {"status": 200, "raw": '{"view": {"b2c": '},
+                      {"status": 200, "body": {"view": None}}, {"fails": True}])
+    assert got["results"] == [{"err": {"error": "network"}}, {"err": {"error": "cut", "status": 200}},
+                              {"err": {"error": "not_json", "status": 200}}, {"err": {"error": "not_json", "status": 200}},
+                              {"err": {"error": "not_json", "status": 200}}, {"ok": {"view": None}},
+                              {"err": {"error": "network"}}]
+    assert got["fetches"][-1]["init"]["keepalive"] is True
+    got = glue(context={"boardId": 1}, tokens=["tok-1", "tok-2"], mountCalls=[["GET", "/api/desk"]],
+               fetch=[{"status": 401, "body": {"error": "token_expired"}}, {"fails": True}])
+    assert got["results"] == [{"err": {"error": "network"}}] and len(got["fetches"]) == 2
 
 
 def test_check_1_draws_the_self_check_with_the_pages_sdk_and_never_mounts_the_desk():
