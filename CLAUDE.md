@@ -233,7 +233,9 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   the students' (a card with an invoice-receipt and no proforma, no Account's key; candidates by name, the row's before its
   first "|" and shown whole, never a match), the
   companies' (an Account's `מפתח חשבשבת`, the whole board read by `AccountKeys`, never `text_mm3y3gm7`), card 10091 counted
-  apart, the unclear ones to a member of both charge boards only (`visible_part`). A card key that is masked ("#": the copy's
+  apart while no Account owns it (`cards.vouchers_apart`: since 03.12 the vouchers are B2B Charge rows of משרד הביטחון, so
+  their charges' evidence makes it that Account's card, its documents counted, listed and judged as any company's), the
+  unclear ones to a member of both charge boards only (`visible_part`). A card key that is masked ("#": the copy's
   cleaning masks a key of six digits or more) or empty names no card (`card_of`): its side is judged by the card's name
   (`side_card`: NFKC, case folded, spaces collapsed; evidence only, never matched to an Account or a row), so a proforma beside
   a company's masked invoice-receipts makes them unclear (FR-C4, 18.11); with neither a key nor a name, alone, by its type. Computed per reading and per books run
@@ -314,7 +316,7 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   on `b2b.books.invoices` (B2B Charge's members) and, for the cards whose side is not clear, on `books_unclear.invoices`
   (a member of both boards only). An invoice issued: status 1, type 1 or 2, not below zero, on a company's card (an
   Account's "מפתח חשבשבת"), by the month of its `value_date`, before VAT; credits (type 3, or 1/2 below zero) apart as
-  their size; the vouchers' card and the unclear apart; a document with no total counted and never summed, one with no
+  their size; the vouchers' card (while no Account owns it) and the unclear apart; a document with no total counted and never summed, one with no
   date or dated after the month (`undated`, `later`) counted in its own part's totals, each said - nothing lost silently.
   A month's sum always ties to its lines (an invoice by its size; its kind by FR-4 as `place_of` reads it). Twelve months,
   the reading's own first. An exception there is `{"error"}` and never takes the part down. The page (finance.js, its

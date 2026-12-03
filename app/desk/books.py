@@ -27,7 +27,7 @@ THREE THINGS, all computed here, once per reading and per books copy, and only d
    Charge rows whose name equals the card's name as a set of words - **a candidate, never a match, never a link, never a
    fill** (the law of the rules' §5). A row's name is compared as the person's (`person_name`: before its first "|", so
    the balance payment "X | השלמת תשלום" is X's candidate) and shown whole. On a company's card, with the Accounts that
-   name it. Card VOUCHER_CARD is counted apart (FR-D1).
+   name it. Card VOUCHER_CARD is counted apart while no Account owns it (FR-D1, cards.vouchers_apart).
 3. **The side of a card** (FR-6, the plan §1a.2.3, until B3's sort codes): an Account's "מפתח חשבשבת" (read from the whole
    Accounts board, `AccountKeys`) is a company's card; otherwise a card that holds an invoice-receipt and no proforma
    (type 78: students are sent none) is a student's; anything else is `unclear`, and its documents are shown only to a

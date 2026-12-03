@@ -15,7 +15,9 @@ WHAT COUNTS, each by a rule the desk already keeps (the rules' §2):
    Israel's day) and the ones before it, newest first, each listed even when nothing was issued in it.
 4. **A company's** is the desk's own side of a card (cards.card_sides and side_of, FR-6 until B3's sort codes): a card
    that is an Account's "מפתח חשבשבת". The vouchers' card (cards.VOUCHER_CARD, Defence's vouchers, FR-D1) is counted
-   apart; a card whose side is not clear is counted apart too, and said only where the unclear documents are (a member of
+   apart while no Account owns it (`cards.vouchers_apart`: since 03.12 its invoices are B2B Charge rows, and once those
+   rows cite them the card is the Account's by evidence, its invoices that Account's); a card whose side is not clear is
+   counted apart too, and said only where the unclear documents are (a member of
    both charge boards: app/desk/view.py `visible_part` drops `books_unclear`); a student's card is the students' tab's,
    never here.
 5. **Before VAT** (`total_excl`), as every figure of the companies' tab (FR-M3). A document without one is counted and
@@ -37,8 +39,8 @@ from decimal import Decimal
 from typing import Optional
 
 from ..books.doctypes import VALID_STATUS, role
-from ..recon.cards import (INVOICE, INVOICE_RECEIPT, VOUCHER_CARD, card_of, day_of, money_of, norm_key, number_of,
-                           side_of, type_name)
+from ..recon.cards import (INVOICE, INVOICE_RECEIPT, day_of, money_of, norm_key, number_of, side_of, type_name,
+                           vouchers_apart)
 from .view import HE_MONTHS
 
 MONTHS = 12          # the desk's month and the eleven before it
@@ -96,7 +98,7 @@ def kind_of(doc: dict) -> Optional[str]:
 
 def where_of(doc: dict, sides: dict) -> Optional[str]:
     """"companies", "students", "vouchers" or "unclear" (rule 4): the desk's own side of the document's card."""
-    if card_of(doc) == VOUCHER_CARD:
+    if vouchers_apart(doc, sides):
         return "vouchers"
     side, _why = side_of(doc, sides)
     return {"company": "companies", "student": "students", "unclear": "unclear"}.get(side)

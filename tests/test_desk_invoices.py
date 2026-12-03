@@ -86,18 +86,27 @@ def test_the_month_is_the_documents_date_and_twelve_months_are_listed_newest_fir
 
 
 def test_the_vouchers_card_and_a_card_whose_side_is_not_clear_are_counted_apart_never_listed():
-    """Rule 4: card 10091 (Defence's vouchers, FR-D1) apart on each month, whether or not an Account names it; a card whose
-    side is not clear apart in `unclear`; neither is in the companies' count, sum or documents."""
+    """Rule 4: card 10091 (Defence's vouchers, FR-D1) apart on each month while no Account owns it, and that Account's
+    once one does (cards.vouchers_apart: since 03.12 the vouchers are B2B Charge rows; the evidence of its charges is
+    test_desk_b2b_books.py's); a card whose side is not clear apart in `unclear`; neither is in the companies' count, sum
+    or documents."""
     docs = [company(50600, excl="10000"), company(50601, card="10091", excl="7000"), company(50602, card="10091", excl="1000"),
             doc(50603, doc_type=1, day="2026-11-06", card="20009", excl="4000"),   # only tax invoices: unclear
             doc(63002, day="2026-11-07", card="20010", excl="900"), doc(40511, doc_type=78, day="2026-11-01", card="20010")]
-    for keys in (KEYS, dict(KEYS, **{"10091": ["משרד בדוי"]})):
-        part, _v, _r = run([], docs, keys=keys)
-        nov = months_of(part)["2026-11"]
-        assert (nov["count"], nov["total_excl"], [e["number"] for e in nov["documents"]]) == (1, D("10000"), ["50600"])
-        assert (nov["vouchers"]["count"], nov["vouchers"]["total_excl"]) == (2, D("8000"))
-        unclear = part["invoices"]["unclear"]["months"]["2026-11"]
-        assert (unclear["count"], unclear["total_excl"]) == (2, D("4900"))
+    part, _v, _r = run([], docs, keys=KEYS)
+    nov = months_of(part)["2026-11"]
+    assert (nov["count"], nov["total_excl"], [e["number"] for e in nov["documents"]]) == (1, D("10000"), ["50600"])
+    assert (nov["vouchers"]["count"], nov["vouchers"]["total_excl"]) == (2, D("8000"))
+    unclear = part["invoices"]["unclear"]["months"]["2026-11"]
+    assert (unclear["count"], unclear["total_excl"]) == (2, D("4900"))
+    # an Account's key names the card: its invoices are that company's, none apart
+    part, _v, _r = run([], docs, keys=dict(KEYS, **{"10091": ["משרד בדוי"]}))
+    nov = months_of(part)["2026-11"]
+    assert (nov["count"], nov["total_excl"]) == (3, D("18000"))
+    assert sorted(e["number"] for e in nov["documents"]) == ["50600", "50601", "50602"]
+    assert (nov["vouchers"]["count"], nov["vouchers"]["total_excl"]) == (0, D("0"))
+    unclear = part["invoices"]["unclear"]["months"]["2026-11"]
+    assert (unclear["count"], unclear["total_excl"]) == (2, D("4900"))
 
 
 def test_before_vat_and_a_document_without_a_total_is_counted_never_summed_and_said():

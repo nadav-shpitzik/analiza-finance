@@ -277,6 +277,27 @@ def test_a_card_found_by_evidence_is_shown_by_its_accounts_name():
 
 
 # ---- the copy's snapshot: each document's cohort codes, found in the database (no text of the books leaves it) ----------
+
+
+def test_vouchers_card_is_its_accounts_once_its_charges_cite_it():
+    """FR-D1 since 03.12 (cards.vouchers_apart; Nadav: the vouchers are B2B Charge rows of משרד הביטחון, "צריך להיות
+    במקום אחד"): charges of an Account citing tax invoices on card 10091 at their amounts make the card the Account's by
+    evidence, so its month counts those invoices on the books' side beside the charges that bill them. Before, the card was
+    apart whatever named it: the month billed the charges with nothing on the books' side and no gap to say why (live,
+    03.12: 1,200 in August, 2,300 in September and 1,200 in October of משרד הביטחון). An invoice of the card no charge
+    cites is a gap of that Account's month, as any company's; with no charge citing the card it stays apart."""
+    docs = [inv1(50831, excl="1200", card="10091", name="שוברים"), inv1(50854, excl="450", card="10091", name="שוברים"),
+            inv1(50890, excl="650", card="10091", name="שוברים")]
+    raw = [charge(1, invoice="50831", amount="1200", account="A3"), charge(2, invoice="50854", amount="450", account="A3")]
+    ev, _f, months = run(raw, docs)
+    assert ev["extra"] == {"A3": {"10091"}}
+    nov = month(months)
+    assert (nov["billed"]["total"], nov["standing"]["count"], nov["standing"]["total"]) == (D("1650"), 3, D("2300"))
+    assert gaps(months) == ["doc_no_row"] and nov["difference"] == D("-650")
+    _ev, _f, months = run([], docs)
+    assert (month(months)["standing"]["count"], gaps(months), month(months)["difference"]) == (0, [], D("0"))
+
+
 from tests.conftest import needs_pg  # noqa: E402
 from tests.test_desk_books import ANALIZA, pg, seed  # noqa: E402,F401 - `pg` is the fixture
 

@@ -17,7 +17,8 @@ proposes are judged by one code, never by two copies (a test holds the two in ag
    payment named "<student> | השלמת תשלום" meets its card); a card's name is compared whole, only as the books cleaned it.
 3. **Where a document lands** (`place_of`, spec §6.3.1), the first of PLACES that fits: outside (another status or type, a
    cancellation, before the era, or a student's outside Student Charge's window), cited by a charge row (`cited_numbers`),
-   answered "not found" (missing), counted apart (the vouchers' card), or the students', the companies' or the unclear.
+   answered "not found" (missing), counted apart (the vouchers' card while no Account owns it, `vouchers_apart`), or the
+   students', the companies' or the unclear.
    The era begins on ERA_FROM for the desk's lists (Chava's start); FR-C2 asks it from the first day of Student Charge's
    window, so its students' documents are the desk's of the whole of 2026.
 """
@@ -40,7 +41,7 @@ from .reading import AC
 ERA_FROM = date(2026, 10, 25)
 # FR-7: Student Charge cites documents of this year only (A1's window, the same constant)
 STUDENT_WINDOW_YEAR = a1.WINDOW_YEAR
-# FR-D1: Defence's vouchers, counted apart until the vouchers board is a matching target
+# FR-D1: Defence's vouchers, counted apart while no Account owns the card (`vouchers_apart`)
 VOUCHER_CARD = "10091"
 INVOICE, INVOICE_RECEIPT, PROFORMA = "invoice", "invoice_receipt", "proforma"
 LISTED_ROLES = (INVOICE, INVOICE_RECEIPT)  # types 1 and 2: what a charge row cites (FR-C1, FR-D1)
@@ -205,6 +206,17 @@ def side_of(doc: dict, sides: dict) -> tuple:
 
 
 # ---- where a document lands ------------------------------------------------------------------------------------------
+def vouchers_apart(doc: dict, sides: dict) -> bool:
+    """Whether a document is counted apart as Defence's vouchers (FR-D1): on VOUCHER_CARD while no Account owns that card,
+    by its key or by evidence (app/desk/b2b_books.py `keys_with`, judged in `card_sides`). Until 03.12 the vouchers lived
+    on a board of their own, so the card was counted apart whatever named it. Since then they are B2B Charge rows of משרד
+    הביטחון (Nadav, 03.12: "לוח וואצ'רים לא מתוחזק ... צריך להיות במקום אחד"; the docs repo's B2B record §16.7): once
+    those rows cite the card's tax invoices it is that Account's card, and its documents are counted, listed and judged as
+    any company's - an invoice of it no row cites is a gap, never apart, and the rows citing it tie to the books."""
+    card = card_of(doc)
+    return card == VOUCHER_CARD and (sides.get(card) or ("",))[0] != "company"
+
+
 def place_of(doc: dict, cited: set, sides: dict, era_from: date = ERA_FROM) -> tuple:
     """(place, why) of one held document, the first of PLACES that fits. `era_from`: the era's first day - the desk's
     lists ERA_FROM; FR-C2 the first day of Student Charge's window."""
@@ -224,7 +236,7 @@ def place_of(doc: dict, cited: set, sides: dict, era_from: date = ERA_FROM) -> t
         return "cited", ""
     if doc.get("missing"):
         return "missing", ""
-    if card_of(doc) == VOUCHER_CARD:
+    if vouchers_apart(doc, sides):
         return "vouchers", ""
     side, why = side_of(doc, sides)
     if side == "student":

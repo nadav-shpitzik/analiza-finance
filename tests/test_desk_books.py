@@ -663,15 +663,20 @@ def test_type2_on_b2b_card_is_not_a_student_without_a_row():
 
 
 def test_voucher_card_counted_apart():
-    """FR-D1: card 10091 (Defence's vouchers) is counted apart, one line with its count, never listed - whether or not an
-    Account names it."""
+    """FR-D1: card 10091 (Defence's vouchers) is counted apart, one line with its count, never listed - while no Account
+    owns it. Since 03.12 the vouchers are B2B Charge rows (cards.vouchers_apart; Nadav: "צריך להיות במקום אחד"), so an
+    Account that owns the card - its key names it, or its charges cite the card's tax invoices (evidence, test of
+    test_desk_b2b_books.py) - holds its documents as any company's: listed when no row cites them, none apart."""
     docs = [doc(50500, doc_type=1, card="10091"), doc(50501, doc_type=1, card="10091"), doc(50502, doc_type=1, card="30001")]
-    for keys in ({"30001": ["משרד בדוי"]}, {"30001": ["משרד בדוי"], "10091": ["משרד בדוי"]}):
-        part, view, _r = run([], docs, keys=keys)
-        assert part["vouchers"] == 2 and [e["number"] for e in part["companies"]] == ["50502"]
-        merged = db.merge(view, dict(part, state="ok", reasons=[], as_of=None, key="k"))
-        assert merged["b2b"]["books"]["vouchers_said"].startswith("בכרטיס 10091 בחשבשבת")
-        assert "2 מסמכים" in merged["b2b"]["books"]["vouchers_said"]
+    part, view, _r = run([], docs, keys={"30001": ["משרד בדוי"]})
+    assert part["vouchers"] == 2 and [e["number"] for e in part["companies"]] == ["50502"]
+    merged = db.merge(view, dict(part, state="ok", reasons=[], as_of=None, key="k"))
+    assert merged["b2b"]["books"]["vouchers_said"].startswith("בכרטיס 10091 בחשבשבת")
+    assert "2 מסמכים" in merged["b2b"]["books"]["vouchers_said"]
+    part, view, _r = run([], docs, keys={"30001": ["משרד בדוי"], "10091": ["משרד בדוי"]})
+    assert part["vouchers"] == 0 and sorted(e["number"] for e in part["companies"]) == ["50500", "50501", "50502"]
+    merged = db.merge(view, dict(part, state="ok", reasons=[], as_of=None, key="k"))
+    assert not merged["b2b"]["books"].get("vouchers_said")
 
 
 def test_every_document_lands_in_exactly_one_place_and_each_list_holds_its_place():
