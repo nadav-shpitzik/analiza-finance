@@ -121,12 +121,12 @@ def view() -> dict:
         b2_row("9902", "חיוב 2 · 2026-11", "to_bill", "7703", "חברה ג", "", billing="מאושר לחיוב", billing_idx="1",
                amount="20000", open_money="0", demand="2026-11-20", due="", flags=["terms_missing"], age_band="no_due"),
         b2_row("9903", "חיוב 3 · 2026-11", "partial", "7702", "חברה ב", "שוטף+60", payment="שולם חלקית", payment_idx="0",
-               amount="17500", paid_so_far="9000", balance="11650", open_money="7627.12", due="2026-12-31",
+               amount="17500", paid_so_far="9000", balance="9872.88", open_money="9872.88", due="2026-12-31",
                age_band="current", invoice="503", actions=["b2b_paid"]),
     ]
     b2_counts = {"overdue": (1, "15000"), "to_bill": (1, "20000"), "partial": (1, "17500")}
     numbers = _states(b2_counts, [s[0] for s in B2B_STATES])
-    numbers["partial"].update(balance="11650", balance_unknown=0)
+    numbers["partial"].update(balance="9872.88", balance_unknown=0)
     aging0 = {"current": "0", "d1_30": "0", "d31_60": "0", "d61_90": "0", "d90": "0", "no_due": "0"}
 
     def customer(aid, name, terms, aging, open_, overdue, to_bill, tasks, partial=("0", 0)):
@@ -136,7 +136,7 @@ def view() -> dict:
                 "partial_count": partial[1], "exceptions": 0, "tasks": tasks}
 
     customers = [customer("7701", "חברה א", "שוטף+30", {"d1_30": "15000"}, "15000", "15000", "0", 1),
-                 customer("7702", "חברה ב", "שוטף+60", {"current": "7627.12"}, "7627.12", "0", "0", 1, ("11650", 1)),
+                 customer("7702", "חברה ב", "שוטף+60", {"current": "9872.88"}, "9872.88", "0", "0", 1, ("9872.88", 1)),
                  customer("7703", "חברה ג", "", {}, "0", "0", "20000", 1)]
     by_customer = {}
     for aid, name, terms in accounts:
@@ -157,7 +157,6 @@ def view() -> dict:
         {"key": "name", "header": "חברה", "group": "", "kind": "text", "shown_when": ""},
         {"key": "terms", "header": "תנאי תשלום", "group": "", "kind": "text", "shown_when": ""},
         {"key": "to_bill", "header": "לחיוב החודש (ללא מע\"מ)", "group": "", "kind": "money", "shown_when": ""},
-        {"key": "partial_balance", "header": "יתרה לגבייה (כולל מע\"מ)", "group": "שולם חלקית", "kind": "money", "shown_when": ""},
         {"key": "tasks", "header": "לטיפול", "group": "", "kind": "int", "shown_when": ""}]
     aging_columns += [{"key": "aging_" + k, "header": h, "group": "לפי מועד פירעון", "kind": "money",
                        "shown_when": "aging_no_due" if k == "no_due" else ""} for k, _label, h in band_heads]
@@ -177,7 +176,7 @@ def view() -> dict:
                 "dated_by_payment": 5, "actions": {"board": SC_BOARD, "list": SC_ACTIONS},
                 "legend": legend([("תקבול", "שורה בלוח Student Charge."), ("שיבוץ", "הרשימה שהמסך שם בה את התקבול.")])},
         "b2b": {"states": [{"key": k, "label": label, "task": task, "about": about} for k, label, task, about in B2B_STATES],
-                "tasks_about": "כל מה שמחכה לפעולה, יחד.", "numbers": numbers, "count": 3, "open": "22627.12",
+                "tasks_about": "כל מה שמחכה לפעולה, יחד.", "numbers": numbers, "count": 3, "open": "24872.88",
                 "overdue": "15000", "overdue_no_terms": "0", "customers": customers, "by_customer": by_customer,
                 "bands": [{"key": k, "label": label, "heading": h} for k, label, h in band_heads],
                 "aging_columns": aging_columns, "rows": b2_rows, "deals": 1, "accounts_count": 3, "vat_rate": "1.18",
@@ -271,17 +270,52 @@ def summary_reading() -> dict:
         sc(10, paid="2000", enr=["E1"], paid_date="2026-08-01"),
     ]
     accounts = [acct("A1", "שוטף+30"), acct("A2"), acct("A3", "אחר"), acct("A4", "שוטף+60"), acct("A5", "שוטף")]
-    # two voucher students in two parts (the review of 02.12): the balance and its approved part are two numbers
-    return snap(payments, charges, cohorts=[coh("C1", "A700", price="10,000", roster=["E1", "E2"])],
-                enrollments=[enr("E1", "C1", voucher="1"), enr("E2", "C1", voucher="0")], deals=[deal("D1")],
-                accounts=accounts)
+    # two voucher students in two parts (the review of 02.12): the balance and its approved part are two numbers; and a
+    # third whose request is not submitted yet (Chava 07.12): in the balance and the small card, apart from the expected
+    return snap(payments, charges, cohorts=[coh("C1", "A700", price="10,000", roster=["E1", "E2", "E3"])],
+                enrollments=[enr("E1", "C1", voucher="1"), enr("E2", "C1", voucher="0"), enr("E3", "C1", voucher="17")],
+                deals=[deal("D1")], accounts=accounts)
 
 
-def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True) -> dict:
-    """GET /api/desk's view of `reading` (summary_reading by default) as the server sends it to a reader of these boards."""
+SUMMARY_AS_OF = "2026-11-09T08:00:00+00:00"
+
+
+def issued_docs() -> list:
+    """A synthetic copy of the books for the summary's invoices issued (rule 13, 07.12): a company's invoices in three
+    months, the vouchers' card, students' invoice-receipts, a credit of each side and an invoice on a card whose side is not
+    clear. Invented names, no ID number."""
+    from tests.test_desk_books import doc
+    from tests.test_desk_invoices import company, student
+
+    return [company(50600, excl="10000"), company(50601, day="2026-10-02", excl="5000.50"),
+            company(50604, day="2026-03-15", excl="1234.56"), company(50602, card="10091", excl="7000"),
+            company(70601, doc_type=3, excl="1200", total="1416"),
+            student(62600, total="4000"), student(62601, total="2500", card="20002", name="יואב שטרן", day="2026-10-20"),
+            student(70600, doc_type=3, total="1000"), doc(50603, doc_type=1, day="2026-11-06", card="20009", excl="4000")]
+
+
+def issued_part(view: dict, reading: dict, state: str = "ok", reasons=(), docs: list | None = None) -> dict:
+    """The summary's invoices issued as app/desk/books.py merge lays them: the books computed over the reading on a
+    synthetic copy (issued_docs), from a part of `state`."""
+    from app.desk import books as db
+    from tests.test_desk_books import copy
+    from tests.test_desk_invoices import KEYS
+
+    part = db.compute(reading, view, copy(issued_docs() if docs is None else docs), KEYS)
+    merged = db.merge(view, dict(part, state=state, reasons=list(reasons), as_of=SUMMARY_AS_OF, key="k"))
+    return merged["summary"]["invoices"]
+
+
+def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True, issued: bool = True) -> dict:
+    """GET /api/desk's view of `reading` (summary_reading by default) as the server sends it to a reader of these boards,
+    with the invoices issued the books lay on the summary (rule 13) unless `issued` is False. Only those: the books' card
+    and the other parts merge lays stay as a reading without the books has them."""
     from datetime import date
 
     from app.desk import view as fd
 
-    v = fd.build_view(reading or summary_reading(), date.fromisoformat(SUMMARY_TODAY))
+    reading = reading or summary_reading()
+    v = fd.build_view(reading, date.fromisoformat(SUMMARY_TODAY))
+    if issued and isinstance(v.get("summary"), dict) and v["summary"].get("state") == "ok":
+        v["summary"] = dict(v["summary"], invoices=issued_part(v, reading))
     return fd.json_safe(fd.visible_part(v, b2c, b2b))

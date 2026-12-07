@@ -274,7 +274,9 @@ def test_the_companies_file_is_for_b2b_members_only_and_carries_the_balance(desk
     ws = openpyxl.load_workbook(io.BytesIO(f.content))["חיובים"]
     heads = [x.value for x in ws[1]]
     rows = {ws.cell(row=i, column=heads.index("מזהה במאנדיי") + 1).value: [x.value for x in ws[i]] for i in (2, 3)}
-    assert rows["1"][heads.index('יתרה לגבייה (כולל מע"מ)')] == 6800 and rows["2"][heads.index("שיבוץ")] == "בפיגור"
+    # before VAT since 07.12, as the board's "יתרה לתשלום (ללא מע"מ)": 10,000 less 5,000 / 1.18
+    assert rows["1"][heads.index('יתרה לגבייה (ללא מע"מ)')] == 5762.71 and rows["2"][heads.index("שיבוץ")] == "בפיגור"
+    assert not [h for h in heads if "כולל מע" in h and h != 'סכום ששולם (כולל מע"מ)']
     assert ws.sheet_view.rightToLeft is True
     assert desk.client.post("/api/desk/export-link", headers=auth(2), json={"tab": "b2b"}).status_code == 403
 
@@ -371,9 +373,10 @@ def test_the_aging_file_ends_with_the_open_balance_after_the_bands_it_sums(desk,
     assert heads[-1] == 'סה"כ יתרה פתוחה (ללא מע"מ)'
     assert heads[:3] == ["חברה", "תנאי תשלום", 'לחיוב החודש (ללא מע"מ)']
     row = rows["לקוח A1"]
-    assert row['לחיוב החודש (ללא מע"מ)'] == 1000 and row['סה"כ יתרה פתוחה (ללא מע"מ)'] == 1000
-    assert row['שולם חלקית: סכום לחיוב (ללא מע"מ), סכום ששולם (כולל מע"מ) לא הוקלד'] == 2000
-    assert row['שולם חלקית: יתרה לגבייה (כולל מע"מ)'] == 590
+    # since 07.12 the open balance holds the partly paid: 1,000 overdue, 2,000 whole (no paid amount typed) and what is
+    # left of 1,000 after 590 with VAT, 500 - in the bands, and in no column of their own beside the total
+    assert row['לחיוב החודש (ללא מע"מ)'] == 1000 and row['סה"כ יתרה פתוחה (ללא מע"מ)'] == 3500
+    assert sum(row[h] or 0 for h in bands) == 3500 and not [h for h in heads if h.startswith("שולם חלקית")]
     assert heads.index("לטיפול") < heads.index(bands[0])
 
 
@@ -558,7 +561,7 @@ def test_the_companies_file_says_its_paid_totals_leave_out_a_partly_paid_charge_
     amount typed ("חסר ב-..."); the file's totals of the two, now numbers in its second sheet too, are without it, and say so."""
     served(monkeypatch, snap([sc(1)], [b2(1, payment="0", amount="10000", paid="5000"), b2(2, payment="0", amount="2000")]))
     said = {r[0].value: r[1].value for r in book(desk, {"tab": "b2b", "state": "partial"})["פרטים"].iter_rows()}
-    assert said['סה"כ יתרה לגבייה (כולל מע"מ)'] == 6800 and said['סה"כ סכום ששולם (כולל מע"מ)'] == 5000
+    assert said['סה"כ יתרה לגבייה (ללא מע"מ)'] == 5762.71 and said['סה"כ סכום ששולם (כולל מע"מ)'] == 5000
     assert said["לתשומת לב"].startswith('חיוב אחד ב"שולם חלקית" בלי סכום ששולם (כולל מע"מ)') and "בלעדיו" in said["לתשומת לב"]
 
     def notes(*charges):

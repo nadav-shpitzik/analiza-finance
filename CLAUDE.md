@@ -386,10 +386,13 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   the year before too, never before January 2026 (`table_months`, `FIRST_MONTH`), its months and its own total
   (`last_year`; `months_total` is the year's), so on 1 January the closed year stays on the tab (QA 03.12: its revenue
   could be read nowhere, and 2025 was added to it); a row before the table, after the current month or of no month is said
-  apart on its own line with its count (`months_outside`), never dropped. Debts: `open_money`, a partly
-  paid `balance` converted, or its whole amount when its paid amount is not typed (`partial_unknown`); an exception by the
-  same rule, a payment label the desk does not know none (`status_unknown`): the companies' "יתרה פתוחה" plus the
-  remainders. The expected date is the row's `due`, "עבר המועד" any debt past it (not the tab's "בפיגור"); six boxes
+  apart on its own line with its count (`months_outside`), never dropped. Debts: each row's `open_money`, the companies'
+  "יתרה פתוחה" itself since 07.12 - a partly paid charge's remainder before VAT (`view.remainder`: its amount less "סכום
+  ששולם (כולל מע"מ)" / 1.18, to the agora, half up: B2B Charge's own formula column "יתרה לתשלום (ללא מע"מ)"
+  `formula_mm9tvw3n`, Chava 07.12), or its whole amount when its paid amount is not typed (`partial_unknown`); an
+  exception by the same rule, a payment label the desk does not know none (`status_unknown`). On the companies' tab the
+  remainder is in "יתרה פתוחה", its aging buckets and both Excel files, and "יתרה לגבייה" says it before VAT; the
+  separate columns of the partly paid in the aging file are gone (they counted it twice once it was in the buckets). The expected date is the row's `due`, "עבר המועד" any debt past it (not the tab's "בפיגור"); six boxes
   (`BUCKETS`) and every contiguous run of them, for all and for each company (`ranges`), summed here: the page picks, never
   adds. Each box carries `no_terms` ({money, count}): its debts dated by the demand day for want of terms - none, "אחר",
   a word the desk does not know, no company - so late the day after their demand while the agreement may give more (QA
@@ -397,17 +400,28 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   חודש" with neither date); a charge's "קוד קורס" is never read - a charge of a voucher cohort's course is the ministry's
   money to Analiza (its share per graduate), not the students' balance, so it is to be demanded, owed and expected like
   any other (QA 03.12 dropped the exclusion of 02.12, which kept all 15 live ones out and said their money was in
-  "שוברים"). "עוד צפוי להיגבות" is the debts, the to be demanded and the vouchers when in. A charge with no amount is in
+  "שוברים"). "עוד צפוי להיגבות" is the debts, the to be demanded and the vouchers' submitted parts when in. A charge with no amount is in
   no sum (`no_amount`, `no_amount_billed`), and one not billed in "חריג, לבדיקה" with an amount neither
-  (`exception_not_billed`, and in the legend's "מה לא נכנס"). The vouchers: the cohorts' "יתרה לגבייה" and
-  its approved part, converted, only when that part is `ok`. Each listed company (a revenue row in the table's months, a
+  (`exception_not_billed`, and in the legend's "מה לא נכנס"). The vouchers (rule 9, Chava 07.12: "מה שלא הוגש לא צריך
+  הכנס ליתרת החוב של הסטודנטים"): `money` is the cohorts' parts whose request was submitted (`VOUCHERS_COUNTED`: "אושר -
+  ממתין לתשלום", "הוגש – ממתין להחלטה", "בטיפול מטה / ממתין לתקציב"), converted, only when the part is `ok`; every other
+  part with money ("טרם הוגש", a settled one with a balance, no status) is `apart`, each with its money, said under the
+  expected ("שוברים שלא נכללו") and in no sum; the small card shows the whole `balance` and its approved part. Each listed company (a revenue row in the table's months, a
   debt, or something to be demanded) carries the same figures (its months, `last_year`, boxes, to be demanded, invoices,
   notes); a charge whose account the reading did not return is "ללא חברה" with the charges of
   none (`account_missing`: one company of the name), its line opening the one account it holds (`opens`, "" for several)
   and each invoice its own (`account`). `books.merge` lays `small.books` (the era's marks of each tab, the documents of the
   two lists with no charge and apart the unclear ones, only from a current part, else said in words true of the card -
   `BOOKS_HELD_SAID` through `books.said(held=)` - never 0) and `small.amount_with_vat` (from the months in two sides laid
-  on this reading) by `summary.with_books`, never changing the cached view. Its own legend and words (`summary_legend`,
+  on this reading) by `summary.with_books`, never changing the cached view. And the invoices issued by month (rule 13,
+  07.12, Chava for Pini: "כל חודש כמה יצאו חשבוניות ללקוחות עסקים וכמה לסטודנטים"): `invoices`, from the books part
+  shown, held too with its time (`INV_HELD_SAID` through `books.said(held=, none=)`): per month of the table and side the
+  invoices' count and their sum before VAT as the books hold it (`total_excl`, never converted), "לקוחות עסקיים" the
+  companies' cards and the vouchers' card, "סטודנטים" the students' cards, from `invoices.by_month`'s `series` (the same
+  pass and the same placement, `_placed`, as the tabs' months, over the table's months, which reach past their twelve);
+  each year's total, None with a month the part does not hold; what no cell holds said under the table (`apart`,
+  `INV_APART`: the credits of each side, the unclear cards, no total, no date, after the month); `none`/`error` say why,
+  `off` is None. Counts and sums only: no document leaves in it. Its own legend and words (`summary_legend`,
   `summary_words`: every label a term, and the legend's own line `legend_about`). Its notes are counted (`notes`) and said
   under the figure each qualifies (`notes_said`, {revenue, debts, expected}, `NOTE_SAID`: a billed charge with no amount
   under the revenue; a partly paid one counted whole and an unknown payment label under the debts; what is not billed yet
@@ -430,8 +444,11 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   only when it holds a debt); "חובות לפי לקוח" / "כל החשבוניות הפתוחות" with the two lists of the run (the second from the
   first box on); the months - the year before's, never before 2026, and its total line, then the year's with its total at
   the foot - what falls outside the table said under it with its count, and "עוד יידרש" by month, a month and its amount
-  apart by a colon; four small cards (the receipts' red line: how many waited a week or more, and the oldest). Each figure
-  says its notes under it (`sumSaid`), the red past due its no-terms share beside it, "(מזה X בלי תנאי תשלום)"
+  apart by a colon; "חשבוניות שהופקו לפי חודש" (`sumIssued`, 07.12: each side's "חשבוניות" and "סכום" under its name, and
+  "סה"כ"; a count is always a number, so "-" in it is a month the part does not hold; the books' time above it, red when
+  held; its sentence in its place when none or failed; off the tab with a company chosen; tests/test_desk_summary_invoices.py);
+  four small cards (the receipts' red line: how many waited a week or more, and the oldest). Under "עוד צפוי להיגבות", the
+  vouchers' parts not submitted, each with its money ("שוברים שלא נכללו"). Each figure says its notes under it (`sumSaid`), the red past due its no-terms share beside it, "(מזה X בלי תנאי תשלום)"
   (`sumLateFig`, as the companies' tab says its "בפיגור"), and each box its count; nothing at the foot. An invoice under
   its company says its terms as "כל החשבוניות הפתוחות" does (`sumInvTerms`) and its own past due in its column (it sums
   down); the debts' total is bold; a company's name is in the row's ink, the link colour when pointed at (`a.fin-name`'s

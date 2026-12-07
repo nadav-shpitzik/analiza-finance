@@ -50,7 +50,7 @@ import logging
 import re
 from collections import Counter, OrderedDict, defaultdict
 from datetime import date, datetime, timedelta, timezone
-from decimal import ROUND_DOWN, Decimal, InvalidOperation
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -139,6 +139,15 @@ PLANNED_LABEL = "מועד העברה מתוכנן"
 
 TERMS_DAYS = {"שוטף": 0, "שוטף+30": 30, "שוטף+45": 45, "שוטף+60": 60}
 VAT_RATE = Decimal("1.18")   # Israel since 01.2025; a partly paid charge's balance assumes it for every customer
+
+
+def remainder(amount: Decimal, paid: Decimal) -> Decimal:
+    """What is left to pay on a partly paid company charge, before VAT (07.12; Chava: "אני רוצה לראות ממש את היתרה הסופית
+    שהלקוח חייב לנו"): its "סכום לחיוב (ללא מע"מ)" less its "סכום ששולם (כולל מע"מ)" divided by VAT_RATE, never below zero,
+    to the agora. It is the value of B2B Charge's formula column "יתרה לתשלום (ללא מע"מ)" (`formula_mm9tvw3n`,
+    ROUND(MAX(amount - paid / 1.18, 0), 2)), so the board, the companies' tab and the summary say one number. Payments are
+    typed in agorot, and one divided by 1.18 ends in a decimal or never ends, so no half agora is ever rounded."""
+    return max(amount - paid / VAT_RATE, ZERO).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 NO_ACCOUNT = "none"   # the customer id of a charge linked to no account
 
 
@@ -185,9 +194,9 @@ B2B_STATES = OrderedDict([
     ("overdue", {"label": "בפיגור", "task": True,
                  "about": "מצב חיוב %s, סטטוס תשלום %s או ריק, ומועד הפירעון עבר." % (_BILLED, _UNPAID)}),
     ("partial", {"label": B2B_PAY[BP_PARTIAL], "task": True,
-                 "about": "מצב חיוב %s וסטטוס תשלום %s. יתרה לגבייה מחושבת רק כשסכום ששולם (כולל מע\"מ) הוקלד. חיוב "
-                          "כזה בלי מועד דרישת תשלום נשאר כאן, וליד מועד דרישת תשלום כתוב שהוא חסר."
-                          % (_BILLED, _q(B2B_PAY[BP_PARTIAL]))}),
+                 "about": "מצב חיוב %s וסטטוס תשלום %s. יתרה לגבייה (ללא מע\"מ) מחושבת רק כשסכום ששולם (כולל מע\"מ) "
+                          "הוקלד, והיא נכללת ביתרה הפתוחה. חיוב כזה בלי מועד דרישת תשלום נשאר כאן, וליד מועד דרישת "
+                          "תשלום כתוב שהוא חסר." % (_BILLED, _q(B2B_PAY[BP_PARTIAL]))}),
     ("open", {"label": "%s, ממתין לפירעון" % BILLING[B_BILLED], "task": False,
               # "עוד לא עבר", not "עוד לא [הגיע]": a charge due today is here too (it is late from tomorrow)
               "about": "מצב חיוב %s, סטטוס תשלום %s או ריק, מועד דרישת התשלום כבר הגיע ומועד הפירעון עוד לא עבר. "
@@ -519,28 +528,28 @@ LEGEND = {
         # charge too (the hostile review of the QA round: one sentence said both of both)
         ("מתוכה בפיגור", "מתוך היתרה הפתוחה: החיובים ב%s, שמועד הפירעון שלהם עבר. ליד הסכום: כמה ממנו בחברות בלי "
                          "תנאי תשלום, שבהן מועד הפירעון הוא מועד דרישת התשלום עצמו." % _q(B2B_STATES["overdue"]["label"])),
-        ("ימים בפיגור", "כמה ימים עברו ממועד הפירעון, גם בחיוב ששולם חלקית ונשארה בו יתרה לגבייה."),
+        ("ימים בפיגור", "כמה ימים עברו ממועד הפירעון, גם בחיוב ששולם חלקית ונשארה בו יתרה."),
         # 30.11 (Chava: "כרגע היתרה הפתוחה היא לא עדכנית"): the balance is monday's payment status, not the books' - said
         ("יתרה פתוחה · סה\"כ יתרה פתוחה · יתרה פתוחה מצטברת",
-         "סכום לחיוב (ללא מע\"מ) של כל חיוב במצב חיוב %s וסטטוס תשלום %s או ריק, עם מועד פירעון או בלי. חיוב ששולם "
-         "חלקית לא נכלל בה. בכרטסת של חברה, יתרה פתוחה מצטברת היא היתרה עד החיוב הזה, לפי סדר מועד דרישת התשלום. "
+         "סכום לחיוב (ללא מע\"מ) של כל חיוב במצב חיוב %s וסטטוס תשלום %s או ריק, עם מועד פירעון או בלי, ושל חיוב ששולם "
+         "חלקית היתרה לגבייה שלו, ללא מע\"מ: הסכום שהלקוח עוד חייב, כמו בעמודה \"יתרה לתשלום (ללא מע\"מ)\" בלוח B2B "
+         "Charge. חיוב ששולם חלקית ולא הוקלד בו סכום ששולם (כולל מע\"מ) נספר בכל סכום לחיוב (ללא מע\"מ) שלו, וליד "
+         "היתרה כתוב כמה כאלה יש. בכרטסת של חברה, יתרה פתוחה מצטברת היא היתרה עד החיוב הזה, לפי סדר מועד דרישת התשלום. "
          "היתרה נקראת מסטטוס התשלום במאנדיי, ולא מחשבשבת: חיוב ששולם ועוד לא סומן %s במאנדיי נשאר בה. לידה, "
          "\"שולמו לפי חשבשבת\": כמה ממנה כבר שולם לפי חשבשבת, בחיובים שמסומנים \"חשבשבת: שולם\"."
          % (_BILLED, _UNPAID, _q(B2B_PAY[BP_PAID]))),
         ("לפי מועד פירעון", "היתרה הפתוחה של כל חברה, לפי הימים שעברו ממועד הפירעון. סכום העמודות שתחת הכותרת הוא "
                             "סה\"כ יתרה פתוחה."),
         ("לא בפיגור", "יתרה פתוחה שמועד הפירעון שלה היום או אחריו. היא כוללת את %s, וגם חיובים ב%s שחויבו ולא שולמו "
-                      "ומועד הפירעון שלהם לא עבר, ולכן היא יכולה להיות גדולה מהשיבוץ %s."
+                      "ומועד הפירעון שלהם לא עבר ויתרות של חיובים ששולמו חלקית, ולכן היא יכולה להיות גדולה מהשיבוץ %s."
                       % (_q(B2B_STATES["open"]["label"]), _q(_EXCEPTION_LABEL), _q(B2B_STATES["open"]["label"]))),
         ("1-30 ימים · 31-60 ימים · 61-90 ימים · 91+ ימים", "יתרה פתוחה לפי כמה ימים עברו ממועד הפירעון."),
-        ("ללא מועד פירעון", "יתרה פתוחה של חיובים שחויבו בלי מועד דרישת תשלום, ולכן אין להם מועד פירעון. הם ב%s."
-                            % _q(_EXCEPTION_LABEL)),
-        ("יתרה לגבייה", "בחיוב ששולם חלקית: סכום לחיוב (ללא מע\"מ) כפול %s, פחות סכום ששולם (כולל מע\"מ). כשסכום "
-                        "ששולם (כולל מע\"מ) לא הוקלד לא ניתן לחשב את היתרה, והמסך אומר כמה חיובים כאלה יש ומה סך סכום לחיוב (ללא "
-                        "מע\"מ) שלהם." % VAT_RATE),
-        ("סכום לחיוב (ללא מע\"מ), סכום ששולם (כולל מע\"מ) לא הוקלד",
-         "ב\"לפי לקוח\", תחת %s: סך סכום לחיוב (ללא מע\"מ) של החיובים ששולמו חלקית ואין בהם סכום ששולם (כולל מע\"מ), "
-         "ולכן אין להם יתרה לגבייה. העמודה מופיעה רק כשיש חיובים כאלה." % _q(B2B_PAY[BP_PARTIAL])),
+        ("ללא מועד פירעון", "יתרה פתוחה של חיובים שחויבו בלי מועד דרישת תשלום, ולכן אין להם מועד פירעון. הם ב%s, "
+                            "וכששולמו חלקית ב%s." % (_q(_EXCEPTION_LABEL), _q(B2B_PAY[BP_PARTIAL]))),
+        ("יתרה לגבייה", "בחיוב ששולם חלקית, ללא מע\"מ: סכום לחיוב (ללא מע\"מ) פחות סכום ששולם (כולל מע\"מ) חלקי %s, "
+                        "ולא פחות מאפס, מעוגל לאגורה. זה המספר שבעמודה \"יתרה לתשלום (ללא מע\"מ)\" בלוח B2B Charge, "
+                        "והוא נכלל ביתרה הפתוחה. כשסכום ששולם (כולל מע\"מ) לא הוקלד לא ניתן לחשב את היתרה: ביתרה "
+                        "הפתוחה נספר כל סכום לחיוב (ללא מע\"מ) שלו, והמסך אומר כמה חיובים כאלה יש." % VAT_RATE),
         ("לפי לקוח · חברות עם חיוב פתוח", "חברות עם חיובים לחודש הנוכחי, יתרה פתוחה, חיובים ששולמו חלקית או חיובים ב%s. לחיצה על "
                                           "חברה פותחת את הכרטסת שלה: כל החיובים שלה, מהישן לחדש."
                                           % _q(_EXCEPTION_LABEL)),
@@ -700,7 +709,8 @@ LEGEND_FLAGS = {
         ("billed_before_demand", "חויב לפני מועד דרישת התשלום", "מצב חיוב %s, ומועד דרישת התשלום אחרי היום: "
                                                                           "התאריך או המצב לא נכונים." % _BILLED),
         ("partial_amount_unknown", "סכום ששולם (כולל מע\"מ) לא הוקלד", "סטטוס תשלום %s, אך הסכום ששולם חסר, ולכן לא "
-                                                                       "ניתן לחשב את היתרה לגבייה."
+                                                                       "ניתן לחשב את היתרה לגבייה, וביתרה הפתוחה נספר "
+                                                                       "כל סכום לחיוב (ללא מע\"מ) שלו."
                                                                        % _q(B2B_PAY[BP_PARTIAL])),
         ("billed_no_invoice", "חסרה אסמכתת חשבונית", "מצב חיוב %s, ואסמכתת חשבונית ריקה. לא משנה את השיבוץ." % _BILLED),
         # FR-D2 (Nadav 02.12, app/desk/b2b_books.py): what the books propose for it, written only by the person
@@ -1489,13 +1499,19 @@ def _b2b_row(r: dict, terms: str, today: date, labels: Counter) -> dict:
         flags.append("amount_missing")  # an invoice to issue, or issued, with no amount: a silent 0 otherwise
     paid_so_far = amount(r.get(B2["paid_so_far"]))
     balance = None
+    # what the company still owes on the charge, before VAT ("יתרה פתוחה"): an unpaid invoiced charge's whole amount, when
+    # the desk knows its payment label, and since 07.12 a partly paid one's too (Chava: "כמו פסאט ליין שנראה יתרה נכונה
+    # גם חשבונית ששולמה חלקית") - its remainder, or its whole amount while its paid amount is not typed, as the board's
+    # "יתרה לתשלום (ללא מע"מ)" counts it
+    owed = amt if bucket == "unpaid" and known else ZERO
     if bucket == "partial":
         if paid_so_far is None:
-            flags.append("partial_amount_unknown")  # the paid share is not typed: no balance, never "overdue money"
+            flags.append("partial_amount_unknown")  # the paid share is not typed: no balance, the whole amount owed
+            owed = amt
         elif amt_typed is not None:   # no amount: no balance, and the row is "חריג" (amount_missing)
-            balance = max(amt * VAT_RATE - paid_so_far, ZERO).quantize(Decimal("0.01"))
-            if balance > 0 and due and due < today:   # nothing left: no arrears, whatever the date
-                days_late = (today - due).days
+            balance = owed = remainder(amt, paid_so_far)
+        if owed > 0 and due and due < today:   # nothing left: no arrears, whatever the date
+            days_late = (today - due).days
     if b_idx == B_BILLED and not (r.get(B2["invoice"]) or "").strip():
         flags.append("billed_no_invoice")
     if p_idx == BP_PAID and b_idx not in (B_BILLED, B_CANCELLED):
@@ -1513,8 +1529,8 @@ def _b2b_row(r: dict, terms: str, today: date, labels: Counter) -> dict:
         # why "סימון חויב" is not offered on a charge it would be (Nadav 02.12): no amount typed - the details say it
         "bill_blocked": "no_amount" if b_idx in BILLABLE and (amt_typed is None or amt_typed <= 0) else "",
         # money still to collect on an invoiced charge (before VAT): every unpaid invoiced charge - with a due date
-        # or without - whose payment label the desk knows; a partly paid one is never "open" money
-        "open_money": amt if bucket == "unpaid" and known else ZERO,
+        # or without - whose payment label the desk knows, and a partly paid one's remainder (07.12)
+        "open_money": owed,
     }
 
 
@@ -1599,7 +1615,7 @@ def build_b2b(b2_rows: list[dict], deals: list[dict], accounts: list[dict], toda
 
 
 def b2b_states(rows: list[dict]) -> dict[str, dict]:
-    """Every state's count and money (before VAT), and for "partial" the balance left including VAT."""
+    """Every state's count and money (before VAT), and for "partial" the balance left, before VAT since 07.12."""
     out = {}
     for key in B2B_STATES:
         rs = [x for x in rows if x["state"] == key]
@@ -1612,9 +1628,10 @@ def b2b_states(rows: list[dict]) -> dict[str, dict]:
 
 def b2b_customers(rows: list[dict]) -> list[dict]:
     """The aging by customer, one level (NetSuite, SAP B1, SUMIT): only customers with something to do or to
-    collect - to bill this month, open, of which overdue, partly paid - and the oldest arrears in days. A partly paid
-    charge whose paid amount is not typed has no balance; what it bills is summed instead (`partial_unknown_amount`,
-    round 3), so the page says how much money such charges hold rather than only how many there are."""
+    collect - to bill this month, open, of which overdue, partly paid - and the oldest arrears in days. Since 07.12 a partly
+    paid charge's remainder is open money like any other, aged by its due date, as a payment applied to an invoice leaves
+    its open amount in an A/R aging; the partial figures (`partial_balance`, and `partial_unknown_amount` for those whose
+    paid amount is not typed, counted whole) are parts of `open`, never beside it."""
     by: dict[str, list[dict]] = defaultdict(list)
     for x in rows:
         by[x["account_id"]].append(x)
@@ -1622,7 +1639,7 @@ def b2b_customers(rows: list[dict]) -> list[dict]:
     for aid, rs in by.items():
         to_bill = _dsum(x["amount"] for x in rs if x["state"] == "to_bill")
         overdue = _dsum(x["amount"] for x in rs if x["state"] == "overdue")
-        open_ = _dsum(x["open_money"] for x in rs)   # overdue, not due yet, and invoiced without a due date
+        open_ = _dsum(x["open_money"] for x in rs)   # overdue, not due yet, invoiced without a due date, partly paid
         partial = [x for x in rs if x["state"] == "partial"]
         exceptions = sum(1 for x in rs if x["state"] == "exception")
         if not (to_bill or open_ or partial or exceptions):
@@ -1645,15 +1662,13 @@ def b2b_customers(rows: list[dict]) -> list[dict]:
 # headers were not the screen's). (key, header, group, kind, shown_when): a grouped column stands under its group's header
 # on the page, and in the file's one header row it is "group: header". A column with `shown_when` (a key of the company's
 # figures) is drawn only when one of the companies shown has something there - on the page and in the file alike.
-AGING_PARTIAL_GROUP = B2B_PAY[BP_PARTIAL]
+# "שולם חלקית" had two columns of its own here until 07.12, beside the total; a partly paid remainder is in the bands and
+# in the total since, so a column of it would be added to the total twice by whoever sums the file's row.
 AGING_BANDS_GROUP = "לפי מועד פירעון"
 AGING_COLUMNS = [
     ("name", "חברה", "", "text", ""),
     ("terms", "תנאי תשלום", "", "text", ""),
     ("to_bill", "%s (ללא מע\"מ)" % TO_BILL_LABEL, "", "money", ""),
-    ("partial_balance", "יתרה לגבייה (כולל מע\"מ)", AGING_PARTIAL_GROUP, "money", ""),
-    ("partial_unknown_amount", "סכום לחיוב (ללא מע\"מ), סכום ששולם (כולל מע\"מ) לא הוקלד", AGING_PARTIAL_GROUP, "money",
-     "partial_unknown_amount"),
     ("tasks", "לטיפול", "", "int", ""),
 ] + [("aging_" + k, band_heading(k, v), AGING_BANDS_GROUP, "money", "aging_no_due" if k == "no_due" else "")
      for k, v in AGE_BANDS.items()] + [
@@ -1665,8 +1680,6 @@ def aging_value(c: dict, key: str) -> Any:
     """A company's figure under an aging column's key (finance.js `agingValue`)."""
     if key.startswith("aging_"):
         return c["aging"][key[len("aging_"):]]
-    if key == "partial_balance":   # only where some partly paid charge has its paid amount typed
-        return c["partial_balance"] if c["partial_count"] - c["partial_unknown"] else None
     return c[key]
 
 

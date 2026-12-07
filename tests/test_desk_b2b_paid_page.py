@@ -84,7 +84,8 @@ def test_beside_the_open_balance_what_of_it_the_books_say_was_paid():
     html = html_of(served())
     head = "<dt>יתרה פתוחה</dt><dd>"
     fig = text_of(html[html.index(head) + len(head):].split("</dd>")[0])
-    assert fig == "22,000 ₪ (לא כולל חיובים ששולמו חלקית) מזה 15,000 ₪ שולמו לפי חשבשבת (2 חיובים)", fig
+    # since 07.12 the open balance holds the partly paid too, and says nothing of them unless one has no paid amount typed
+    assert fig == "22,000 ₪ מזה 15,000 ₪ שולמו לפי חשבשבת (2 חיובים)", fig
 
 
 def test_the_details_say_which_document_paid_it_and_offer_not_a_gap():

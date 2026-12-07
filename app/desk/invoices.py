@@ -30,6 +30,11 @@ WHAT LEAVES: per month its counts and sums, and its companies' documents (number
 copy cleaned it, the Accounts that name the card, the amount before VAT) - what the companies' tab already shows of a
 document - to B2B Charge's members only; the vouchers' and the unclear counts and sums, never their documents here.
 Money is Decimal, as text in the answer (view.json_safe); nothing is stored or logged.
+
+THE SUMMARY'S MONTHS (07.12, Chava for Pini: "כל חודש כמה יצאו חשבוניות ללקוחות עסקים וכמה לסטודנטים בסיכום
+הפיננסי"): `series`, counts and sums only, per part and per month of the summary's table (app/desk/summary.py
+`table_months`, which reaches back to January of the year before, past these twelve). Computed in the same pass as the
+months above, each document placed by the same rules 1-4 (`_placed`), so a month both hold is the same numbers in both.
 """
 
 from __future__ import annotations
@@ -157,9 +162,25 @@ def _order(e: dict) -> tuple:
 
 
 SUMMED = ("count", "credits") + tuple(k + b for b in BASES for k in ("total_", "credits_", "no_total_"))
+# the parts of `series`, each one of `where_of`'s
+SERIES_PARTS = ("companies", "students", "vouchers", "unclear")
 
 
-def by_month(documents: list, sides: dict, keys: dict, today: date, b2b_cited: Optional[set] = None) -> dict:
+def _placed(doc: dict, sides: dict, b2b_cited: set) -> Optional[tuple]:
+    """(kind, part, month) of a document as every view here reads it (rules 1-4) - month None when the copy holds no date -
+    or None when it is neither an invoice nor a credit. A number B2B Charge cites is never a student's (`by_month`)."""
+    kind = kind_of(doc)
+    if kind is None:
+        return None
+    where = where_of(doc, sides)
+    if where == "students" and number_of(doc) in b2b_cited:
+        where = "unclear"
+    day = day_of(doc.get("value_date"))
+    return kind, where, month_of(day) if day else None
+
+
+def by_month(documents: list, sides: dict, keys: dict, today: date, b2b_cited: Optional[set] = None,
+             series_months: Optional[list] = None) -> dict:
     """{"months": [one per month of `months_back(today)`, newest first: its sums (rule 1-5), `net_excl`, its companies'
     documents newest first, and the vouchers' sums], "totals": the same summed over the months - the companies' tab's, as
     before; "students": the same of the students' cards (30.11, Chava: "תוכל לעשות אותו דבר בי טו סי?"); "unclear": {month:
@@ -167,9 +188,12 @@ def by_month(documents: list, sides: dict, keys: dict, today: date, b2b_cited: O
     Every sum on both bases (`total_excl`, `total_incl`, ...): each tab reads its own (BASIS). `b2b_cited`: the numbers
     B2B Charge's rows cite - a document one of them cites is a company's, whatever its card says, so it is never counted
     as a student's: on a card no Account names it is unclear (the review of 30.11: a company's invoice-receipt on a card
-    keyed by a masked ח.פ reached a member of Student Charge alone, its number, name and amount)."""
+    keyed by a masked ח.פ reached a member of Student Charge alone, its number, name and amount). `series_months`: the
+    summary's months, and "series" their sums per part of SERIES_PARTS ({month: sums with `net_*`}, no document), with
+    `outside` (each part's `undated` and `later`, the same counts as the totals')."""
     b2b_cited = b2b_cited or set()
     months = months_back(today)
+    series = {p: {m: _sums() for m in series_months or ()} for p in SERIES_PARTS}
     parts = {p: {m: dict(_sums(), month=m, label=label_of(m), documents=[]) for m in months} for p in BASIS}
     vouchers = {m: _sums() for m in months}
     unclear = {m: _sums() for m in months}
@@ -178,19 +202,17 @@ def by_month(documents: list, sides: dict, keys: dict, today: date, b2b_cited: O
     # in the copy (`undated`), or dated after the desk's month (`later`); one older than the twelfth month is history
     outside = {p: {"undated": 0, "later": 0} for p in ("companies", "students", "vouchers", "unclear")}
     for d in documents:
-        kind = kind_of(d)
-        if kind is None:
+        placed = _placed(d, sides, b2b_cited)
+        if placed is None:
             continue
-        where = where_of(d, sides)
-        if where == "students" and number_of(d) in b2b_cited:
-            where = "unclear"
-        day = day_of(d.get("value_date"))
-        m = month_of(day) if day else None
-        if m not in vouchers:
-            if where in outside and (day is None or m > months[0]):
-                outside[where]["undated" if day is None else "later"] += 1
-            continue
+        kind, where, m = placed
         amounts = _amounts(d)
+        if where in series and m in series[where]:
+            _add(series[where][m], kind, amounts)
+        if m not in vouchers:
+            if where in outside and (m is None or m > months[0]):
+                outside[where]["undated" if m is None else "later"] += 1
+            continue
         if where in parts:
             _add(parts[where][m], kind, amounts)
             parts[where][m]["documents"].append(_entry(d, kind, keys))
@@ -222,4 +244,6 @@ def by_month(documents: list, sides: dict, keys: dict, today: date, b2b_cited: O
             unclear_total[k] += unclear[m][k]
     return {"months": out["companies"]["months"], "totals": out["companies"]["totals"], "students": out["students"],
             "unclear": {"months": {m: _net(unclear[m], "excl") for m in months},
-                        "totals": dict(_net(unclear_total, "excl"), **outside["unclear"])}}
+                        "totals": dict(_net(unclear_total, "excl"), **outside["unclear"])},
+            "series": {"months": list(series_months or ()), "outside": outside,
+                       **{p: {m: _net(sums, "excl") for m, sums in series[p].items()} for p in SERIES_PARTS}}}

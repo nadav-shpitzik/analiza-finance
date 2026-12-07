@@ -286,9 +286,10 @@ def test_the_aging_table_groups_the_bands_and_ends_with_their_total():
     assert head.index("לפי מועד פירעון") < head.index("סה&quot;כ יתרה פתוחה") and "לחיוב החודש" in head
     first_row = head.split("</tr>")[0]
     assert first_row.rstrip().endswith('<th rowspan="2" class="n">סה&quot;כ יתרה פתוחה (ללא מע&quot;מ)</th>')
-    # partly paid without a typed paid amount: what they bill, in a column of its own under "שולם חלקית" (QA 2.12)
-    assert '<th class="n k-partial_unknown_amount fin-band fin-band-last">סכום לחיוב (ללא מע&quot;מ), סכום ששולם (כולל מע&quot;מ) לא הוקלד</th>' in head
-    assert '<td class="n k-partial_unknown_amount fin-band fin-band-last"><bdi>2,000.00 ₪</bdi></td>' in html
+    # partly paid (07.12): no column of its own any more - what is left (500 of 1,000 after 590 with VAT), and the whole
+    # 2,000 of one whose paid amount is not typed, are in the bands and in the total with the overdue 1,000
+    assert "k-partial" not in html and "שולם חלקית" not in head
+    assert '<td class="n k-open"><b><bdi>3,500.00 ₪</bdi></b></td>' in html
     assert "להפקה" not in html and "פתוח לגבייה" not in html
 
 
@@ -756,6 +757,31 @@ def _aging_headers(html: str) -> list[str]:
     return out
 
 
+def test_the_open_balance_holds_what_is_left_of_a_partly_paid_charge_before_vat_and_says_one_with_no_paid_amount():
+    """07.12, Chava: "אני רוצה לראות ממש את היתרה הסופית שהלקוח חייב לנו". The open balance is what the companies owe:
+    1,000 overdue, what is left of 10,000 after 5,000 with VAT (5,762.71, B2B Charge's "יתרה לתשלום (ללא מע"מ)") and the
+    whole 2,000 of one whose paid amount is not typed - said beside the figure, and only then. The partly paid tile and a
+    row's details say the remainder before VAT."""
+    import re
+    rows = [b2(1, payment="2", due="2026-09-01"), b2(2, payment="0", amount="10000", paid="5000"), b2(3, payment="0", amount="2000")]
+    every, partial = render([{"tab": "b2b", "b2": {"state": "", "view": "list", "customer": "", "open": {}}},
+                             {"tab": "b2b", "b2": {"state": "partial", "view": "list", "customer": "", "open": {"2": True}}}],
+                            [sc(1)], rows)
+    fig = re.search(r"<dt>יתרה פתוחה</dt><dd>(.*?)</dd>", every).group(1)
+    assert fig.startswith("<bdi>8,763 ₪</bdi>") and "חלקית" in fig
+    assert "כולל חיוב אחד ששולם חלקית בלי סכום ששולם (כולל מע&quot;מ): נספר בכל הסכום שלו" in fig
+    assert "לא כולל חיובים ששולמו חלקית" not in every
+    tile = re.search(r'data-b2state="partial"[^>]*>(.*?)</button>', every, re.S).group(1)
+    assert "יתרה לגבייה" not in tile or 'ללא מע"מ' in tile.replace("&quot;", '"')
+    partial = partial.replace("&quot;", '"')
+    assert 'יתרה לגבייה <bdi>5,762.71 ₪</bdi></b> <small>ללא מע"מ</small>' in partial
+    assert 'יתרה לגבייה (ללא מע"מ)' in partial and "יתרה לגבייה (כולל" not in partial and "<small>כולל מע" not in partial
+    # with every partly paid charge's paid amount typed, the figure says nothing of them
+    once, = render([{"tab": "b2b", "b2": {"state": "", "view": "list", "customer": "", "open": {}}}], [sc(1)], rows[:2])
+    fig = re.search(r"<dt>יתרה פתוחה</dt><dd>(.*?)</dd>", once).group(1)
+    assert fig == "<bdi>6,763 ₪</bdi>", fig
+
+
 def test_the_aging_files_headers_are_the_pages_for_the_same_companies(desk, monkeypatch):  # noqa: F811
     """QA 2.12: the "לפי לקוח" file called its columns otherwise than the page ('(ללא מע"מ)' on two, three columns the page
     did not have, the bands' group in the file only). Now one list of columns heads both, an optional column in both or
@@ -784,11 +810,12 @@ def test_the_aging_files_headers_are_the_pages_for_the_same_companies(desk, monk
         shown = [cust for cust in body["view"]["b2b"]["customers"] if not q or q in cust["name"]]
         assert [ws.cell(row=i + 2, column=tasks + 1).value for i in range(len(shown))] == [cust["tasks"] for cust in shown]
     assert 0 in [cust["tasks"] for cust in body["view"]["b2b"]["customers"]]
-    # with every company shown, the two optional columns are there; with only "אלפא", neither is
+    # with every company shown, the optional column of "ללא מועד פירעון" is there; with only "אלפא", it is not. The two of
+    # "שולם חלקית" are gone since 07.12: what was in them is in the bands and the total
     every = _aging_headers(node(LOAD + "console.log(JSON.stringify(input.cases.map(c => F._render(input.body, c))));",
                                 {"body": body, "cases": [{"tab": "b2b", "query": "", "b2": {"state": "", "view": "customers", "customer": "", "open": {}}}]})[0])
     assert "לפי מועד פירעון: ללא מועד פירעון" in every
-    assert 'שולם חלקית: סכום לחיוב (ללא מע"מ), סכום ששולם (כולל מע"מ) לא הוקלד' in every
+    assert not [h for h in every if h.startswith("שולם חלקית")]
 
 
 # --- D2, 1.2 (the desk move plan §1b, 24.11): a search looks at every row of its tab ------------------------------------

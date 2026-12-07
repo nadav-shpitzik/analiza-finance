@@ -647,7 +647,9 @@ def invoices_of(documents: list, sides: dict, keys: dict, today: Any, b2b_cited:
     copy and the same sides as the lists - or {"error": its class} when it cannot be computed: the marks and the lists are
     shown all the same (an exception there never takes the part down), and the page says it is missing."""
     try:
-        return inv.by_month(documents, sides, keys, date.fromisoformat(str(today)), b2b_cited)
+        day = date.fromisoformat(str(today))
+        # and the summary's months (07.12, Chava for Pini): the same documents by the same rules, over its table's months
+        return inv.by_month(documents, sides, keys, day, b2b_cited, series_months=sm.table_months(day))
     except Exception as exc:  # noqa: BLE001 - said by class: no document, name or amount reaches the log
         logger.error("desk books: the invoices by month were not computed (%s)", type(exc).__name__)
         return {"error": type(exc).__name__}
@@ -803,17 +805,18 @@ def _iso(t: Any) -> Optional[str]:
     return None if t is None else str(t)
 
 
-def said(state: str, reasons: list, held: str = HELD_SAID) -> str:
+def said(state: str, reasons: list, held: str = HELD_SAID, none: str = NONE_SAID) -> str:
     """What the page and the files say beside "לפי הספרים נכון ל-": nothing when the part is fresh; else its reasons'
     sentences, and what is shown instead (`held`: the tabs' lists show a held part's marks; the summary's card, which
-    counts none of them, says its own, summary.BOOKS_HELD_SAID); and last its notes (NOTES), which a fresh part says too."""
+    counts none of them, says its own, summary.BOOKS_HELD_SAID) or what is not (`none`; the summary's invoices by month
+    say their own, summary.INV_HELD_SAID and INV_NONE_SAID); and last its notes (NOTES), which a fresh part says too."""
     notes = " ".join(REASONS.get(r, r) for r in reasons if r in NOTES)
     main = [r for r in reasons if r not in NOTES]
     text = "" if state == "ok" else " ".join(REASONS.get(r, r) for r in main)
     if state == "held":
         text = (text + " " + held).strip()
     elif state == "none" and not set(main) <= {"pending", "busy"}:
-        text = (text + " " + NONE_SAID).strip()
+        text = (text + " " + none).strip()
     return (text + " " + notes).strip()
 
 
@@ -971,7 +974,10 @@ def merge(view: dict, part: dict) -> dict:
     if isinstance(view.get("summary"), dict) and view["summary"].get("state") == "ok":
         shown = out["books"]
         out["summary"] = sm.with_books(view["summary"], out, shown["state"], shown["as_of"],
-                                       said(shown["state"], shown["reasons"], held=sm.BOOKS_HELD_SAID), laid)
+                                       said(shown["state"], shown["reasons"], held=sm.BOOKS_HELD_SAID), laid,
+                                       # 07.12 (Chava for Pini): the books' invoices by month, from the part shown, held too
+                                       invoices=invoices, invoices_said=said(shown["state"], shown["reasons"],
+                                                                             held=sm.INV_HELD_SAID, none=sm.INV_NONE_SAID))
     return out
 
 

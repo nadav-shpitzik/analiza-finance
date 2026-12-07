@@ -548,7 +548,7 @@ def long_view(copies: int = 3) -> dict:
     b2 = []
     kinds = [("overdue", dict(due="2026-10-31", days_late=24, flags=["overdue"], actions=["b2b_paid"])),
              ("to_bill", dict(billing="מאושר לחיוב", billing_idx="1", due="", flags=["terms_missing"])),
-             ("partial", dict(payment="שולם חלקית", payment_idx="0", paid_so_far="9000", balance="11650")),
+             ("partial", dict(payment="שולם חלקית", payment_idx="0", paid_so_far="9000", balance="117372.88")),
              ("open", dict(due="2026-12-31")), ("exception", dict(flags=["amount_missing"])), ("planned", dict(demand="2027-01-01")),
              ("paid", {}), ("pending", dict(billing="")), ("cancelled", {})]
     for i, (st, kw) in enumerate(kinds * 2):

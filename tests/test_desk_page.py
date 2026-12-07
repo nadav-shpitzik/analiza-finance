@@ -651,10 +651,10 @@ def test_the_totals_say_the_count_of_tasks_by_customer_and_the_sum_of_every_row_
     And the heading of "הכל" had no sum: on the students' tab it is the period's "התקבלו", a figure of the view; on the
     companies' tab, where the view has none, the server's total of that very list once it lands (the table's last row says
     the same) - never a sum made in the page, and none while it has not landed or failed."""
-    customers = {"count": 3, "sums": {"to_bill": "20000", "partial_balance": "11650", "partial_count": 1, "partial_unknown": 0,
-                                      "partial_unknown_amount": "0", "open": "22627.12", "overdue": "15000",
+    customers = {"count": 3, "sums": {"to_bill": "20000", "partial_balance": "9872.88", "partial_count": 1, "partial_unknown": 0,
+                                      "partial_unknown_amount": "0", "open": "24872.88", "overdue": "15000",
                                       **{"aging_" + k: "0" for k in ("current", "d1_30", "d31_60", "d61_90", "d90", "no_due")}}}
-    every = {"count": 3, "sums": {"amount": "52500", "open_money": "22627.12", "paid_so_far": "9000", "balance": "11650",
+    every = {"count": 3, "sums": {"amount": "52500", "open_money": "24872.88", "paid_so_far": "9000", "balance": "9872.88",
                                   "partial_unknown": 0}}
     answers = {"GET /api/desk": [{"body": answer()}],
                totals_call(tab="b2b_customers", q=""): [{"body": customers}],

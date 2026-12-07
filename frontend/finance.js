@@ -449,10 +449,17 @@
   }
   /* the page's parts, the same on both tabs: a tab's money as a few figures (a label over each value, like the details
      panel's facts) with its note and, on the students tab, the period beside them; a panel; a calm empty list */
-  /* Gemini's review of 26.11: the open balance leaves a partly paid charge out (the legend says so); said beside the figure */
-  var OPEN_NOTE = " <small>(לא כולל חיובים ששולמו חלקית)</small>";
-  /* QA 29.11 (6k): the companies' figures are before VAT, but what was paid and the balance of a charge paid in part are
-     with it (each says so where it is): the note says there are exceptions, not that every amount is without */
+  /* Gemini's review of 26.11 had the open balance say it left a partly paid charge out. Since 07.12 (Chava: "אני רוצה
+     לראות ממש את היתרה הסופית שהלקוח חייב לנו") it holds its remainder before VAT (app/desk/view.py `remainder`, the board's
+     "יתרה לתשלום (ללא מע"מ)"), and one whose paid amount is not typed whole: only that is said beside the figure, when
+     there is one, from the tiles' own count (b2b_states `balance_unknown`) */
+  function openNote(N) {
+    var n = num(((N || {}).partial || {}).balance_unknown);
+    return n ? " <small>(" + esc(n === 1 ? "כולל חיוב אחד ששולם חלקית בלי סכום ששולם (כולל מע\"מ): נספר בכל הסכום שלו"
+      : "כולל " + NF.format(n) + " חיובים ששולמו חלקית בלי סכום ששולם (כולל מע\"מ): נספרו בכל הסכום שלהם") + ")</small>" : "";
+  }
+  /* QA 29.11 (6k): the companies' figures are before VAT, but what was paid on a charge paid in part is with it (it says
+     so where it is): the note says there are exceptions, not that every amount is without */
   var B2B_VAT_NOTE = "הסכומים ללא מע\"מ, אלא אם כתוב אחרת";
   function figs(pairs, note, control) {
     return "<div class=\"fin-figs\"><dl>" + pairs.map(function (x) {
@@ -545,7 +552,7 @@
     } },
     b2state: { h: "שיבוץ", c: function (r) { return stateChip(r.state, VIEW.b2b.states, B2_COLOR); } },
     paid_so_far: { h: "סכום ששולם (כולל מע\"מ)", n: 1, t: "paid_so_far", c: function (r) { return r.paid_so_far != null ? money2(r.paid_so_far) : "<span class=\"fin-badtext\">לא הוקלד</span>"; } },
-    balance: { h: "יתרה לגבייה (כולל מע\"מ)", n: 1, t: "balance", c: function (r) { return r.balance != null ? money2(r.balance) : "-"; } },
+    balance: { h: "יתרה לגבייה (ללא מע\"מ)", n: 1, t: "balance", c: function (r) { return r.balance != null ? money2(r.balance) : "-"; } },
     late: { h: "ימים בפיגור", n: 1, opt: function (r) { return r.days_late != null; }, c: function (r) { return r.days_late != null ? NF.format(r.days_late) : NOT_SET; } },
     notes: { h: "מה לבדוק", c: function (r) { return rowChips(r); } },
     /* QA 6 (24.11): a row that opens its details by a click says so - a chevron at its start, turned while they are open
@@ -1999,10 +2006,10 @@
     switch (r.state) {
       case "overdue": return "<b>בפיגור " + plural(r.days_late, "יום אחד", "ימים") + "</b> · מועד פירעון " + d(r.due) + terms;
       case "open": return r.due ? "מועד פירעון " + d(r.due) + when(r.due) + terms : esc(r.billing);
-      case "partial": return r.balance != null
-        ? "סכום ששולם (כולל מע\"מ) " + money2(r.paid_so_far) + " · <b>יתרה לגבייה " + money2(r.balance) + "</b> <small>כולל מע\"מ</small>" +
-          (r.days_late ? " · בפיגור " + plural(r.days_late, "יום אחד", "ימים") : "")
-        : esc(r.payment) + " · <b>סכום ששולם (כולל מע\"מ) לא הוקלד</b>";
+      case "partial": return (r.balance != null
+        ? "סכום ששולם (כולל מע\"מ) " + money2(r.paid_so_far) + " · <b>יתרה לגבייה " + money2(r.balance) + "</b> <small>ללא מע\"מ</small>"
+        : esc(r.payment) + " · <b>סכום ששולם (כולל מע\"מ) לא הוקלד</b>") +
+        (r.days_late ? " · בפיגור " + plural(r.days_late, "יום אחד", "ימים") : "");
       /* one state for both labels (Nadav 11.11): the row's own monday label says which */
       case "to_bill": return "<b>" + esc(label) + "</b> · " + esc(r.billing) + demand;
       case "planned": return esc(label) + " · " + esc(r.billing) + demand;
@@ -2041,7 +2048,7 @@
       if (s.key === "partial" && x.count) {
         m += " <small>סכום לחיוב (ללא מע\"מ)</small>" + (x.balance_unknown ? "<br><span class=\"fin-badtext\">סכום ששולם (כולל מע\"מ) לא הוקלד " +
           (x.balance_unknown === 1 ? "בחיוב אחד" : "ב-" + NF.format(x.balance_unknown) + " חיובים") + "</span>"
-          : "<br>יתרה לגבייה " + money(x.balance) + " <small>כולל מע\"מ</small>");
+          : "<br>יתרה לגבייה " + money(x.balance) + " <small>ללא מע\"מ</small>");
       }
       return tile(s.key, s.label, x.count, m, s.task, "data-b2state", cur, B2_COLOR);
     }
@@ -2056,11 +2063,9 @@
     return b.customers.filter(function (c) { return !q || String(c.name).toLowerCase().indexOf(q) !== -1; });
   }
   function bandHeading(x) { return x.heading || x.label; }
-  /* a company's figure under an aging column (app/finance.py aging_value): a band's open money, the balance left where a
-     partly paid charge has its paid amount typed, or the figure itself */
+  /* a company's figure under an aging column (app/desk/view.py aging_value): a band's open money, or the figure itself */
   function agingValue(c, key) {
     if (key.indexOf("aging_") === 0) { return c.aging[key.slice(6)]; }
-    if (key === "partial_balance") { return c.partial_count - c.partial_unknown ? c.partial_balance : null; }
     return c[key];
   }
   /* the aging's columns are the server's (app/finance.py AGING_COLUMNS), so its Excel file is headed exactly as this table
@@ -2109,7 +2114,6 @@
       if (k === "terms") { return "<td></td>"; }
       /* QA 11 (24.11): "לטיפול" is a count, so its total is the companies' counts, shown, added - no money */
       if (k === "tasks") { return "<td class=\"n\">" + NF.format(shown.reduce(function (a, c) { return a + num(c.tasks); }, 0)) + "</td>"; }
-      if (k === "partial_balance") { return numCell(t.sums.partial_count - t.sums.partial_unknown ? t.sums.partial_balance : 0, false, i); }
       return numCell(t.sums[k], k === "open", i);
     }).join("") + "</tr></tfoot>" : "";
     return "<div class=\"fin-tw\" data-list=\"" + esc(listKey()) + "\"><table class=\"fin-t fin-aging-t\"><thead><tr>" + head1 + "</tr><tr class=\"fin-sub\">" + head2 +
@@ -2577,12 +2581,12 @@
     var company = f.customer ? "<div class=\"fin-co\"><h2 class=\"fin-co-name\">" + esc((mine && mine.name) || who || "") + "</h2>" +
       "<button class=\"fin-linkbtn\" type=\"button\" data-customer=\"\">" + backWord() + "</button></div>" : "";
     /* a chosen customer: its own figures and its aging, as a ledger card (כרטסת) opens with */
-    var figures = mine ? figs([["יתרה פתוחה", money(mine.open) + OPEN_NOTE], ["מתוכה בפיגור", money(mine.overdue)],
+    var figures = mine ? figs([["יתרה פתוחה", money(mine.open) + openNote(mine.numbers)], ["מתוכה בפיגור", money(mine.overdue)],
       [stateLabel(b.states, "to_bill"), money(mine.to_bill)]], B2B_VAT_NOTE) +
       "<div class=\"fin-aging\" aria-label=\"לפי מועד פירעון\">" + b.bands.filter(function (x) { return num(mine.aging[x.key]); }).map(function (x) {
         return "<span><span class=\"fin-subtle\">" + esc(bandHeading(x)) + "</span> " + money(mine.aging[x.key]) + "</span>";
       }).join("") + "</div>"
-      : figs([["יתרה פתוחה", money(b.open) + OPEN_NOTE + openPaidNote(b)], ["מתוכה בפיגור", money(b.overdue) + (num(b.overdue_no_terms)
+      : figs([["יתרה פתוחה", money(b.open) + openNote(b.numbers) + openPaidNote(b)], ["מתוכה בפיגור", money(b.overdue) + (num(b.overdue_no_terms)
         ? " <small>(מזה " + money(b.overdue_no_terms) + " בחברות בלי תנאי תשלום)</small>" : "")],
       ["חברות עם חיוב פתוח", NF.format(b.customers.length)]].concat(invFigure("b2b") ? [invFigure("b2b")] : []), B2B_VAT_NOTE);
     if (mine) { figures += billingPanel(f.customer, mine); }
@@ -2807,12 +2811,16 @@
     /* the spec's 4.7: charges typed with VAT in a column without it, said beside the debts (counted as typed) */
     if (awv) { debts.push([w.amount_with_vat, "<span class=\"fin-badtext\">" + NF.format(awv) + "</span>"]); }
     var expected = [[w.debts, money(d.money)], [w.to_be, money(s.to_be.money)], [w.vouchers, e.vouchers_in ? money(v.money) : NOT_SET]];
+    /* Chava 07.12: "מה שלא הוגש לא צריך הכנס ליתרת החוב של הסטודנטים" - and on 26.11 "תציג את זה בנפרד ואל תמחק": the
+       vouchers' parts not submitted, each with its money, under the figure and in no sum (app/desk/summary.py rule 9) */
+    var apart = e.vouchers_in && (v.apart || []).length ? "<p class=\"fin-sum-said\">" + sumLab(w.vouchers_apart) + ": " +
+      v.apart.map(function (a) { return "<bdi>" + esc(a.label) + "</bdi> " + money(a.money); }).join(" · ") + "</p>" : "";
     return "<div class=\"fin-sum-figs\">" +
       sumFig(w.revenue, money(r.total), [[w.revenue_b2b, money(r.b2b)], [w.revenue_students, money(r.students)],
         [w.revenue_month, money(r.month)]], sumSaid(s.notes_said, "revenue"), true) +
       sumFig(w.debts, money(d.money), debts, "<p class=\"fin-sum-count\">" + esc(plural(d.customers, "חברה אחת", w.companies) + " · " +
         sumInvCount(d.invoices)) + "</p>" + sumSaid(s.notes_said, "debts")) +
-      sumFig(w.expected, money(e.money), expected, (e.vouchers_in ? "" : "<p class=\"fin-sum-said\">" + esc(w.vouchers_not_in) + "</p>") +
+      sumFig(w.expected, money(e.money), expected, (e.vouchers_in ? apart : "<p class=\"fin-sum-said\">" + esc(w.vouchers_not_in) + "</p>") +
         sumSaid(s.notes_said, "expected")) +
       "</div>";
   }
@@ -2996,6 +3004,50 @@
       "</thead><tbody>" + body + "</tbody>" + foot + "</table></div>" +
       (apart.length ? "<div class=\"fin-unpriced fin-sum-apart\">" + apart.join("") + "</div>" : "") + tobe);
   }
+  /* "חשבוניות שהופקו לפי חודש" (07.12, Chava for Pini: "כל חודש כמה יצאו חשבוניות ללקוחות עסקים וכמה לסטודנטים בסיכום
+     הפיננסי"): what the books say was issued in each month of the table, to each side - its invoices' count and their sum
+     before VAT as the books hold it - and the two together (app/desk/summary.py rule 13). Every number is the server's, each
+     year's total too: nothing is added here. A count is always a number, a month with none 0, so "-" in it is a month the
+     part does not hold (one held from another month), as its year's total. A part held is drawn with its time; one not
+     computed, or that failed, says why in the table's place. What no cell holds is said under it. A company chosen: off */
+  function sumIssued(s) {
+    var w = s.words, p = s.invoices;
+    if (!p) { return ""; }
+    var said = sumBooksSaid(p);
+    var head = "<div class=\"fin-listhead\"><div><h2>" + esc(w.inv_title) + "</h2><p class=\"fin-about\">" + esc(w.inv_about) + "</p>" +
+      (said ? "<p class=\"fin-books-asof" + (p.state === "ok" ? "" : " fin-badtext") + "\">" + esc(said) + "</p>" : "") + "</div></div>";
+    if (!p.months) { return panel(head); }
+    function side(c) {
+      if (!c) { return "<td class=\"k-sum-icount n\">" + NOT_SET + "</td><td class=\"k-sum-imoney n\">" + NOT_SET + "</td>"; }
+      return "<td class=\"k-sum-icount n\">" + NF.format(c.count) + "</td><td class=\"k-sum-imoney n\">" +
+        (c.count ? money2(c.money) : NOT_SET) + "</td>";
+    }
+    function cells(label, m, now) {
+      var any = m && m.b2b && m.students && (m.b2b.count || m.students.count);
+      return "<td class=\"k-sum-month\">" + esc(label) + (now ? " <span class=\"fin-chip\">" + esc(w.now) + "</span>" : "") + "</td>" +
+        side(m && m.b2b) + side(m && m.students) + "<td class=\"k-sum-itotal n\">" +
+        (m && m.total != null && any ? "<b>" + money2(m.total) + "</b>" : NOT_SET) + "</td>";
+    }
+    function yearOf(m) { return Number(String(m.key).slice(0, 4)); }
+    function row(m) { return "<tr" + (m.now ? " class=\"fin-sum-now\"" : "") + ">" + cells(m.label, m, m.now) + "</tr>"; }
+    var lastLabel = s.last_year ? s.last_year.label : "";
+    var head2 = "<tr><th class=\"k-sum-month\" rowspan=\"2\">" + esc(w.col_month_table) + "</th><th class=\"fin-sum-side\" colspan=\"2\">" +
+      esc(w.col_b2b) + "</th><th class=\"fin-sum-side\" colspan=\"2\">" + esc(w.col_students) + "</th><th class=\"k-sum-itotal n\" rowspan=\"2\">" +
+      esc(w.total) + "</th></tr><tr>" + ["b2b", "students"].map(function () {
+        return "<th class=\"k-sum-icount n\">" + esc(w.inv_count) + "</th><th class=\"k-sum-imoney n\">" + esc(w.inv_money) + "</th>";
+      }).join("") + "</tr>";
+    var before = p.months.filter(function (m) { return yearOf(m) < s.year; });
+    var body = before.map(row).join("") +
+      (before.length ? "<tr class=\"fin-total fin-sum-year\">" + cells(p.last_year ? p.last_year.label : lastLabel, p.last_year) + "</tr>" : "") +
+      p.months.filter(function (m) { return yearOf(m) === s.year; }).map(row).join("");
+    var foot = "<tfoot><tr class=\"fin-total\">" + cells(w.year_total, p.months_total) + "</tr></tfoot>";
+    var apart = p.apart.map(function (a) {
+      return "<p>" + esc(a.said) + (a.money != null ? ": " + esc(amountText(a.money)) : "") + ".</p>";
+    }).join("");
+    return panel(head + "<div class=\"fin-tw\" data-list=\"" + esc(listKey() + "#sum-issued") + "\"><table class=\"fin-t fin-sum-t fin-sum-issued\"><thead>" +
+      head2 + "</thead><tbody>" + body + "</tbody>" + foot + "</table></div>" +
+      (apart ? "<div class=\"fin-unpriced fin-sum-issued-out\">" + apart + "</div>" : ""));
+  }
   /* four small numbers, each opening its own list: the vouchers' balance ("לפי מחזור"), the refunds to execute, the receipts'
      queue (how many waited a week or more, red, with the oldest wait - the server's count by WAIT_LATE_DAYS, the red marks
      of the list; QA 03.12: the oldest alone, one row of 311 days, read as a queue ten months behind), and the books' marks -
@@ -3012,7 +3064,7 @@
   function sumSmall(s) {
     var w = s.words, sm = s.small, v = s.vouchers, b = sm.books, cards = [];
     var students = "פתיחת הרשימה בלשונית הסטודנטים";
-    cards.push(sumCard(w.small_vouchers, v.state === "ok" ? money(v.money) : NOT_SET, v.state === "ok"
+    cards.push(sumCard(w.small_vouchers, v.state === "ok" ? money(v.balance) : NOT_SET, v.state === "ok"
       ? [sumLab(w.vouchers_approved) + " " + money(v.approved)].concat(v.said ? ["<span class=\"fin-badtext\">" + esc(v.said) + "</span>"] : [])
       : ["<span class=\"fin-badtext\">" + esc(v.said) + "</span>"], "vouchers", "פתיחת \"" + COHORTS_WORD + "\" בלשונית הסטודנטים"));
     cards.push(sumCard(w.refunds, NF.format(sm.refunds.count), [money(sm.refunds.money)], "refunds", students));
@@ -3064,7 +3116,7 @@
     sumFix();
     var c = sumCustomer(state.sum.company);
     return "<div class=\"fin-sum\">" + sumTop(s) + sumFigures(s, c) + sumBoxes(s, c) + sumDebts(s, c) + sumMonths(s, c) +
-      (c ? "" : sumSmall(s)) +
+      (c ? "" : sumIssued(s) + sumSmall(s)) +
       "</div>";
   }
 

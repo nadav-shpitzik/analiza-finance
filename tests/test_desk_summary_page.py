@@ -515,7 +515,7 @@ def test_the_small_numbers_are_the_servers_and_the_books_are_counted_only_when_c
     w, sm_ = s["words"], s["small"]
     html, = render([case()], page_view)
     cards = small_cards(html)
-    assert cards == ["%s %s %s %s" % (w["small_vouchers"], money(s["vouchers"]["money"]), w["vouchers_approved"], money(s["vouchers"]["approved"])),
+    assert cards == ["%s %s %s %s" % (w["small_vouchers"], money(s["vouchers"]["balance"]), w["vouchers_approved"], money(s["vouchers"]["approved"])),
                      "%s %d %s" % (w["refunds"], sm_["refunds"]["count"], money(sm_["refunds"]["money"])),
                      "%s %d %d %s · %s %d %s" % (w["receipts"], sm_["receipts"]["count"], sm_["receipts"]["late"], w["receipts_late"],
                                                  w["receipts_oldest"], sm_["receipts"]["oldest_days"], w["days"])]
@@ -555,7 +555,12 @@ def test_qa_each_note_is_drawn_under_the_figure_it_qualifies_and_none_at_the_foo
     s = part_of(page_view)
     html, = render([case()], page_view)
     said = s["notes_said"]
-    assert figure_said(html) == [said["revenue"], said["debts"], said["expected"]]
+    # under the expected, first the vouchers' parts not submitted (Chava 07.12: each with its money, in no sum), then the notes
+    w, apart = s["words"], s["vouchers"]["apart"]
+    assert apart and [p["key"] for p in apart] == ["not_submitted"]
+    apart_line = '<span class="fin-sum-lab">%s</span>: %s' % (w["vouchers_apart"], " · ".join(
+        "<bdi>%s</bdi> <bdi>%s</bdi>" % (p["label"], money(p["money"])) for p in apart))
+    assert figure_said(html) == [said["revenue"], said["debts"], [apart_line] + said["expected"]]
     assert said["debts"] and said["expected"] and "fin-sum-notes" not in html
     # a company chosen: its own sentences under its own figures (A1 holds 3, partly paid with no amount paid, and 21, a
     # payment label the desk does not know); A2 holds none
@@ -1103,7 +1108,7 @@ def test_review_the_vouchers_card_and_line_are_the_balance_never_its_approved_pa
     assert D(v["money"]) != D(v["approved"])
     html, = render([case()], page_view)
     assert figures(html)[2][3] == (w["vouchers"], money(v["money"]))
-    assert small_cards(html)[0] == "%s %s %s %s" % (w["small_vouchers"], money(v["money"]), w["vouchers_approved"],
+    assert small_cards(html)[0] == "%s %s %s %s" % (w["small_vouchers"], money(v["balance"]), w["vouchers_approved"],
                                                     money(v["approved"]))
 
 
@@ -1128,8 +1133,10 @@ def _poisoned(v: dict) -> tuple[dict, dict]:
         put(s["debts"], key, "debts." + key)
     put(s["expected"], "money", "expected.money")
     put(s["to_be"], "money", "to_be.money")
-    for key in ("money", "approved"):
+    for key in ("money", "balance", "approved"):
         put(s["vouchers"], key, "vouchers." + key)
+    for a in s["vouchers"]["apart"]:
+        put(a, "money", "vouchers.apart." + a["key"])
     put(s["small"]["refunds"], "money", "refunds.money")
     for b in s["buckets"]:
         put(b, "money", "buckets." + b["key"])
@@ -1214,7 +1221,10 @@ def test_review_every_total_on_the_tab_is_picked_from_the_part_never_added_in_th
     for m in s["to_be_months"]:
         assert text_of(money2(g["to_be_months." + m["key"]])) in tobe, m["key"]
     cards = small_cards(every)
-    assert text_of(money(g["vouchers.money"])) in cards[0] and text_of(money(g["vouchers.approved"])) in cards[0]
+    assert text_of(money(g["vouchers.balance"])) in cards[0] and text_of(money(g["vouchers.approved"])) in cards[0]
+    assert text_of(money(g["vouchers.money"])) not in cards[0]
+    apart = text_of(figure_said(every)[2][0])
+    assert s["vouchers"]["apart"] and all(text_of(money(g["vouchers.apart." + a["key"]])) in apart for a in s["vouchers"]["apart"])
     assert text_of(money(g["refunds.money"])) in cards[1]
     # and for each company: its own figures, boxes, months and their total, what is to be demanded
     for c in s["customers"]:

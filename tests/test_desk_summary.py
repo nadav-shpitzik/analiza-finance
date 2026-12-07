@@ -137,8 +137,9 @@ def debt_of(r: dict) -> Decimal:
     if r["bucket"] == "unpaid":
         return r["open_money"]
     if r["bucket"] == "partial":
-        if r["balance"] is not None:
-            return ex(r["balance"])
+        if r["paid_so_far"] is not None and r["amount_known"]:
+            # what is left before VAT, as B2B Charge's "יתרה לתשלום (ללא מע"מ)" (07.12): the amount less the paid / 1.18
+            return max(r["amount"] - r["paid_so_far"] / D("1.18"), D(0)).quantize(D("0.01"), rounding=ROUND_HALF_UP)
         if r["paid_so_far"] is None and r["amount_known"]:
             return r["amount"]
     return D(0)
@@ -255,10 +256,12 @@ def assert_ties(v: dict, today: date) -> None:
     assert (r["total"], r["b2b"], r["students"]) == (s["months_total"]["total"], s["months_total"]["b2b"],
                                                      s["months_total"]["students"])
     assert r["month"] == s["months"][-1]["total"]
-    # the debts: the companies' "יתרה פתוחה" and the partly paid remainders, every one in one box, one month line
-    partial = sum((d for row, d in o["debts"] if row["bucket"] == "partial"), D(0))
+    # the debts: the companies' "יתרה פתוחה", which holds the partly paid remainders since 07.12, every one in one box,
+    # one month line - and the oracle's remainders, computed here from the amount and the paid, are the tab's
     debts = s["debts"]
-    assert debts["money"] == v["b2b"]["open"] + partial == sum((d for _r, d in o["debts"]), D(0))
+    assert debts["money"] == v["b2b"]["open"] == sum((d for _r, d in o["debts"]), D(0))
+    for row, d in o["debts"]:
+        assert row["open_money"] == d, row["id"]
     assert debts["invoices"] == len(o["debts"])
     assert [b["key"] for b in s["buckets"]] == list(sm.BUCKETS)
     for b in s["buckets"]:
@@ -286,10 +289,16 @@ def assert_ties(v: dict, today: date) -> None:
     for k in NOTE_COUNTS:
         assert s["notes"][k] == sum(n[k] for n in o["notes"].values()), k
     assert s["notes_said"] == sm.notes_said(s["notes"]) and set(s["notes_said"]) == set(sm.NOTE_PARTS)
-    # the vouchers are the cohorts' own balance and its approved part, converted once each (the review of 02.12)
+    # the vouchers (Chava 07.12): what was submitted is in the expected, every other part with money apart, its own; the
+    # whole balance and its approved part are the card's - each converted once (the review of 02.12)
     if vin:
-        totals = v["b2c"]["cohorts"]["totals"]
-        assert (s["vouchers"]["money"], s["vouchers"]["approved"]) == (ex(totals["balance"]), ex(totals["part_approved"]))
+        totals, vo = v["b2c"]["cohorts"]["totals"], s["vouchers"]
+        assert (vo["balance"], vo["approved"]) == (ex(totals["balance"]), ex(totals["part_approved"]))
+        assert vo["money"] == ex(sum((totals["part_" + k] for k in ("approved", "submitted", "hq")), D(0)))
+        assert vo["apart"] == [{"key": k, "label": ch.PARTS[k]["label"], "money": ex(totals["part_" + k])}
+                               for k in ("not_submitted", "settled", "no_status") if totals["part_" + k]]
+        # the parts are the balance, to within an agora a converted figure
+        assert abs(vo["money"] + sum((a["money"] for a in vo["apart"]), D(0)) - vo["balance"]) <= D("0.01") * (2 + len(vo["apart"]))
     # the students' money outside the table, each line from its own months (the review of 02.12: the later one was untested)
     for x in s["months_outside"]:
         assert x["students"] == o["apart"][x["key"]] and x["total"] == x["b2b"] + x["students"], x["key"]
@@ -416,11 +425,15 @@ def test_the_sums_tie_through_random_readings():
 
 
 # ---- 2. the rules one by one --------------------------------------------------------------------------------------------
-def test_debts_are_the_open_balance_plus_the_partly_paid_remainders_converted_once():
+def test_debts_are_the_companies_open_balance_itself_with_each_partly_paid_remainder_once():
+    """Until 07.12 the companies' "יתרה פתוחה" left the partly paid out, and the summary added their remainders converted
+    from VAT. Since, that tab holds them before VAT (the board's "יתרה לתשלום (ללא מע"מ)"), and the debts are its figure."""
     s, v = part(), built()
-    assert inv(s, 2)["money"] == ex(D("10000") * D("1.18") - D("5900")) == D("5000.00")
+    assert inv(s, 2)["money"] == D("10000") - D("5900") / D("1.18") == D("5000.00")
     assert (inv(s, 2)["partial"], inv(s, 2)["whole"]) == ("balance", D("10000"))
-    assert s["debts"]["money"] - v["b2b"]["open"] == D("5000.00") + D("2000") + D("250.00")   # 2, 3 and 9 (exception)
+    assert s["debts"]["money"] == v["b2b"]["open"]
+    rows = {r["id"]: r for r in v["b2b"]["rows"]}
+    assert [rows[i]["open_money"] for i in ("2", "3", "9")] == [D("5000.00"), D("2000"), D("250.00")]   # 9: an exception
 
 
 def test_a_partly_paid_charge_without_its_paid_amount_counts_whole_and_is_said():
@@ -523,8 +536,8 @@ def test_qa_a_voucher_cohorts_charge_is_to_be_demanded_like_any_other():
     assert s["to_be"] == {"money": D("4250"), "count": 5}
     assert {"key": "no_month", "money": D("2100"), "count": 2}.items() <= s["to_be_months"][-1].items()
     assert cust(s, "A3")["to_be"] == D("900") + D("1200")
-    # the vouchers are the students' balance, as before, and the expected is the three, nothing taken off
-    assert s["vouchers"]["money"] == ex(D("18000"))
+    # the vouchers submitted (here the whole balance: approved and submitted), and the expected is the three, nothing taken off
+    assert s["vouchers"]["money"] == ex(D("18000")) == s["vouchers"]["balance"] and s["vouchers"]["apart"] == []
     assert s["expected"] == {"money": s["debts"]["money"] + D("4250") + ex(D("18000")), "vouchers_in": True}
     # the code is not read: off the track, or no code at all, the same figures
     off = part(cohorts=[coh("C1", "A700", price="10,000", roster=["E1"], flow_="1")])
@@ -537,11 +550,41 @@ def test_qa_a_voucher_cohorts_charge_is_to_be_demanded_like_any_other():
     assert {"voucher_excluded", "voucher_billed"}.isdisjoint(s["notes"]) and "voucher_billed" not in s["expected"]
 
 
+def test_the_expected_counts_the_vouchers_submitted_and_says_every_other_part_apart_in_no_sum():
+    """Chava 07.12: "לגבי היתרת חוב של הסטודנטים שיהיה רק מה שזה מאושר ממתין לתשלום וגם מה שזה בטיפול מטה. מה שלא הוגש
+    לא צריך הכנס ליתרת החוב של הסטודנטים. שנוכל לדעת בודאות עוד כמה כסף צפוי להכנס לנו מהסטודנטים." And 26.11: "טרם
+    הוגש: צפי לא ודאי. בכל זאת תציג את זה בנפרד ואל תמחק". One student of 10,000 in each voucher status: the expected holds
+    the four submitted (approved, submitted, at HQ, waiting for budget), and the three others are said apart, each its own."""
+    statuses = {"V1": "1", "V2": "0", "V3": "8", "V4": "9", "V5": "17", "V6": "4", "V7": ""}
+    v = built(cohorts=[coh("C9", "A900", price="10,000", roster=list(statuses))],
+              enrollments=[enr(i, "C9", voucher=x) for i, x in statuses.items()])
+    t, s = v["b2c"]["cohorts"]["totals"], v["summary"]
+    # "לפי מחזור" is as it was: every part, the balance the whole
+    assert {k: t["part_" + k] for k in ch.PARTS} == {"approved": D(10000), "submitted": D(10000), "hq": D(20000),
+                                                    "not_submitted": D(10000), "settled": D(10000), "no_status": D(10000)}
+    vo = s["vouchers"]
+    assert vo["money"] == ex(D(40000)) == D("33898.31")
+    assert [(a["key"], a["label"], a["money"]) for a in vo["apart"]] == [
+        (k, ch.PARTS[k]["label"], D("8474.58")) for k in ("not_submitted", "settled", "no_status")]
+    assert (vo["balance"], vo["approved"]) == (ex(D(70000)), ex(D(10000)))     # the small card's, as "לפי מחזור"
+    assert s["expected"] == {"money": s["debts"]["money"] + s["to_be"]["money"] + D("33898.31"), "vouchers_in": True}
+    assert_ties(v, TODAY)
+    # a part with no money is not said; with every voucher submitted, nothing is
+    v = built(cohorts=[coh("C9", "A900", price="10,000", roster=["V1", "V5"])],
+              enrollments=[enr("V1", "C9", voucher="1"), enr("V5", "C9", voucher="17")])
+    assert [a["key"] for a in v["summary"]["vouchers"]["apart"]] == ["not_submitted"]
+    assert part()["vouchers"]["apart"] == []
+    # the legend says which parts are in, and that the rest are said apart
+    text = next(x["text"] for p in part()["legend"] for x in p["items"] if sm.VOUCHERS_APART_WORD in x["term"])
+    assert all('"%s"' % ch.PARTS[k]["label"] in text for k in ch.PARTS)
+
+
 @pytest.mark.parametrize("why", ["track_refused", "students_failed"])
 def test_the_cohorts_unread_leave_the_vouchers_out_said_in_their_own_words_and_exclude_nothing(why):
     v = built(cohorts_read={"ok": False, "reason": why})
     s = v["summary"]
-    assert s["vouchers"] == {"state": "unread", "money": None, "approved": None, "said": v["b2c"]["cohorts"]["said"]}
+    assert s["vouchers"] == {"state": "unread", "money": None, "balance": None, "approved": None, "apart": [],
+                             "said": v["b2c"]["cohorts"]["said"]}
     assert s["expected"] == {"money": s["debts"]["money"] + s["to_be"]["money"], "vouchers_in": False}
     assert s["to_be"]["count"] == 5 == part()["to_be"]["count"]       # the vouchers read or not, the same charges
     assert_ties(v, TODAY)
@@ -553,7 +596,8 @@ def test_the_cohorts_crashed_leave_the_vouchers_out_and_the_summary_stands(monke
     monkeypatch.setattr(ch, "build_cohorts", boom)
     v = built()
     assert v["b2c"]["cohorts"]["state"] == "error" and v["summary"]["state"] == "ok"
-    assert v["summary"]["vouchers"] == {"state": "error", "money": None, "approved": None, "said": ch.CRASHED_SAID}
+    assert v["summary"]["vouchers"] == {"state": "error", "money": None, "balance": None, "approved": None, "apart": [],
+                                        "said": ch.CRASHED_SAID}
     assert v["summary"]["expected"]["vouchers_in"] is False
 
 
@@ -823,8 +867,9 @@ LABELS = ("tab", "vat_note", "company", "all_companies", "no_company", "revenue"
           "col_total", "col_open_month", "col_open_late", "now", "year_total", "to_be_line", "small_vouchers",
           "vouchers_balance", "vouchers_approved", "refunds", "receipts", "receipts_oldest", "books", "books_students",
           "books_companies", "books_documents", "amount_with_vat", "books_unclear", "no_terms_short", "receipts_late_one",
-          "receipts_late")
-SENTENCES = ("boxes_about", "months_about", "vouchers_not_in", "days", "legend_about", "empty", "empty_run", "rows")
+          "receipts_late", "vouchers_apart", "inv_title", "inv_count", "inv_money")
+SENTENCES = ("boxes_about", "months_about", "vouchers_not_in", "days", "legend_about", "empty", "empty_run", "rows",
+             "inv_about")
 
 
 def test_every_word_the_page_draws_is_a_term_of_the_summarys_own_legend():

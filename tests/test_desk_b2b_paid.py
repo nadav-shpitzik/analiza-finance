@@ -145,14 +145,16 @@ def test_on_its_row_a_chip_and_its_words_and_tasks_from_the_era_by_the_day_the_m
 def test_what_of_the_open_balance_the_books_say_was_paid_and_tasks_beyond_its_states():
     rows = [unpaid(1, "50600", amount="10000", due="2026-11-09"),        # due today: "חויב, ממתין לפירעון", no task
             unpaid(2, "50601", amount="5000", due="2026-10-01"),         # overdue: a task already
-            unpaid(3, "50602", amount="7000", payment="0", paid="1000")]  # partly paid: no open money
+            unpaid(3, "50602", amount="7000", payment="0", paid="1000")]  # partly paid: its remainder is open money
     docs = [inv(50600), rcpt(80600, "11800", ["50600"]), inv(50601, total="5900"), rcpt(80601, "5900", ["50601"]),
             inv(50602, total="8260"), rcpt(80602, "8260", ["50602"])]
     merged, _v = laid(docs, rows)
     states = {r["id"]: r["state"] for r in merged["b2b"]["rows"]}
     assert [states[row_id(rows, i)] for i in range(3)] == ["open", "overdue", "partial"]
     b = merged["b2b"]["books"]
-    assert b["open_paid"] == {"count": 2, "money": D("15000")}
+    # since 07.12 a partly paid charge's remainder before VAT is in "יתרה פתוחה" (view.remainder: 7000 - 1000 / 1.18 =
+    # 6152.54), so what of it the books say was paid holds that remainder too, never its whole amount
+    assert b["open_paid"] == {"count": 3, "money": D("21152.54")}
     assert b["tasks_extra"]["all"] == 1                                   # row 1 only: the others are tasks already
     tasks = fd.filter_b2b(merged["b2b"], "tasks", "", "")
     assert {r["id"] for r in tasks} >= {row_id(rows, 0), row_id(rows, 1)}

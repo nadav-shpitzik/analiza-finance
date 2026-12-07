@@ -227,7 +227,7 @@ def test_the_rep_of_a_payment_with_two_leads_is_each_name_once_and_a_lead_monday
 
 # --- companies --------------------------------------------------------------------------------------
 
-def test_every_company_charge_has_one_state_and_partly_paid_is_never_open_money():
+def test_every_company_charge_has_one_state_and_a_partly_paid_one_owes_what_is_left():
     rows = [b2(1), b2(2, payment="2"), b2(3, payment="0", due=""), b2(4, billing="0", payment="2"),
             b2(5, billing="1", payment="2"), b2(6, billing="7", amount="", payment="2"), b2(7, billing="2"),
             b2(8, payment="2", due=""), b2(9, billing="1", payment="2", due="2026-12-15"), b2(10, payment="2", due="2026-11-09"),
@@ -240,19 +240,42 @@ def test_every_company_charge_has_one_state_and_partly_paid_is_never_open_money(
                    "7": "cancelled", "8": "exception", "9": "planned", "10": "open", "11": "exception", "12": "exception"}
     n = v["b2b"]["numbers"]
     assert sum(x["count"] for x in n.values()) == 12 and v["checks"]["b2b_states_partition"] is True
-    # open money: overdue (2), not due yet (10), invoiced without a demand day (8) and before it (12) - partly paid never
-    assert (v["b2b"]["open"], v["b2b"]["overdue"]) == (D(4000), D(1000))
-    # partly paid without a demand day: flagged since QA 1.4, and still "שולם חלקית", never overdue or open money
+    # open money: overdue (2), not due yet (10), invoiced without a demand day (8) and before it (12), and since 07.12 a
+    # partly paid one (3) - here its whole amount, its paid amount not typed, as the board's "יתרה לתשלום (ללא מע"מ)"
+    assert (v["b2b"]["open"], v["b2b"]["overdue"]) == (D(5000), D(1000))
+    assert (b2row(v, 3)["open_money"], b2row(v, 3)["age_band"]) == (D(1000), "no_due")
+    # partly paid without a demand day: flagged since QA 1.4, and still "שולם חלקית", never "בפיגור"
     assert "billed_no_due" in b2row(v, 3)["flags"] and "overdue" not in b2row(v, 3)["flags"]
     assert v["checks"]["ok"] is True
 
 
-def test_a_partly_paid_charge_shows_what_is_left_from_the_paid_column_including_vat():
+def test_a_partly_paid_charge_owes_what_is_left_before_vat_as_the_boards_column_and_it_is_open_money():
+    """07.12, Chava: "אני רוצה לראות ממש את היתרה הסופית שהלקוח חייב לנו". The remainder is the amount less the paid amount
+    divided by 1.18 (B2B Charge's formula_mm9tvw3n): 10,000 less 5,000 / 1.18 is 5,762.71. Until 07.12 it was said with
+    VAT (6,800) and left out of "יתרה פתוחה"."""
     v = view(b2_rows=[b2(1, payment="0", amount="10000", paid="5000", due="2026-10-01"), b2(2, payment="0")])
     r = b2row(v, 1)
-    assert (r["paid_so_far"], r["balance"], r["days_late"]) == (D("5000"), D("6800.00"), 39)
-    assert "partial_amount_unknown" in b2row(v, 2)["flags"] and b2row(v, 2)["balance"] is None
-    assert (v["b2b"]["numbers"]["partial"]["balance"], v["b2b"]["numbers"]["partial"]["balance_unknown"]) == (D("6800.00"), 1)
+    assert (r["paid_so_far"], r["balance"], r["open_money"], r["days_late"]) == (D("5000"), D("5762.71"), D("5762.71"), 39)
+    # its paid amount not typed: no balance, its whole amount owed, and late as any open money past its due date
+    u = b2row(v, 2)
+    assert "partial_amount_unknown" in u["flags"] and u["balance"] is None and (u["open_money"], u["days_late"]) == (D(1000), 39)
+    assert (v["b2b"]["numbers"]["partial"]["balance"], v["b2b"]["numbers"]["partial"]["balance_unknown"]) == (D("5762.71"), 1)
+    assert v["b2b"]["open"] == D("6762.71") and v["b2b"]["overdue"] == 0     # "בפיגור" is the unpaid state alone
+    # paid in full or more: nothing left, and no arrears whatever the date
+    v = view(b2_rows=[b2(1, payment="0", amount="1000", paid="1180"), b2(2, payment="0", amount="1000", paid="2000")])
+    assert [(b2row(v, i)["balance"], b2row(v, i)["open_money"], b2row(v, i)["days_late"]) for i in (1, 2)] == \
+        [(D("0.00"), D("0.00"), None)] * 2
+
+
+def test_the_remainder_is_the_boards_formula_to_the_agora():
+    """ROUND(MAX({numeric_mm3ygk0b} - {numeric_mm8zqhag} / 1.18, 0), 2), the board's formula: on 07.12 a live row of amount
+    140,000 and paid 119,800 with VAT showed 38,474.58. And on any amounts, the exact remainder to within half an agora."""
+    assert fd.remainder(D("140000"), D("119800")) == D("38474.58")
+    assert fd.remainder(D("0.01"), D("0")) == D("0.01") and fd.remainder(D("100"), D("118")) == D("0.00")
+    for amount in ("1", "99.99", "1234.56", "305077.10"):
+        for paid in ("0.01", "0.59", "1.18", "1000", "99999.99"):
+            exact = D(amount) - D(paid) / D("1.18")
+            assert abs(fd.remainder(D(amount), D(paid)) - max(exact, D(0))) <= D("0.005")
 
 
 def test_arrears_follow_the_customers_terms():
@@ -398,10 +421,11 @@ def test_open_money_is_aged_by_days_past_due_and_the_bands_add_up_to_it():
         ["current", "current", "d1_30", "d31_60", "d61_90", "d90", "no_due"]
     rows = [b2(1, payment="2", due="2026-11-20", account="A1"), b2(2, payment="2", due="2026-10-30", account="A1", amount="500"),
             b2(3, payment="2", due="2026-07-01", account="A1", amount="250"), b2(4, payment="2", due="", account="A1", amount="75"),
-            b2(5, payment="0", paid="100", due="2026-07-01", account="A1")]          # partly paid: not open money
+            b2(5, payment="0", paid="100", due="2026-07-01", account="A1")]          # partly paid: what is left of it
     v = view(b2_rows=rows)
     c = v["b2b"]["customers"][0]
-    assert c["aging"] == {"current": D(1000), "d1_30": D(500), "d31_60": 0, "d61_90": 0, "d90": D(250), "no_due": D(75)}
+    assert c["aging"] == {"current": D(1000), "d1_30": D(500), "d31_60": 0, "d61_90": 0, "d90": D("1165.25"),
+                          "no_due": D(75)}
     assert sum(c["aging"].values()) == c["open"] == v["b2b"]["open"]
 
 
@@ -420,7 +444,7 @@ def test_a_total_over_partly_paid_charges_without_a_typed_amount_is_no_total():
     t = fd.list_totals("b2b", fd.filter_b2b(v["b2b"], "partial", "", ""))
     assert (t["paid_so_far"], t["balance"], t["partial_unknown"]) == (None, None, 1)
     t = fd.list_totals("b2b", fd.filter_b2b(v["b2b"], "partial", "", "")[:0] + [b2row(v, 1)])
-    assert (t["paid_so_far"], t["balance"]) == (D("500"), D("680.00"))
+    assert (t["paid_so_far"], t["balance"]) == (D("500"), D("576.27"))
 
 
 def test_the_aging_bands_turn_at_30_60_and_90_days():
@@ -514,16 +538,21 @@ def test_a_charge_billed_before_its_demand_day_is_an_exception_and_still_owed():
     assert (c["aging"]["current"], c["aging"]["no_due"], c["open"]) == (D(2000), D(1000), D(3000))
 
 
-def test_the_aging_says_what_partly_paid_charges_without_a_paid_amount_bill():
+def test_a_customers_open_balance_holds_its_partly_paid_remainders_and_those_without_a_paid_amount_whole():
+    """07.12: the aging's two columns of "שולם חלקית" are gone - what they held is in the bands and the total, and a column
+    beside the total of what is inside it is summed twice by whoever adds up the file's row."""
     rows = [b2(1, payment="0", amount="1000", paid="590", account="A1"), b2(2, payment="0", amount="2000", account="A1"),
             b2(3, payment="0", amount="3000.50", account="A1"), b2(4, payment="0", amount="500", account="A2")]
     v = view(b2_rows=rows, accounts=[acct("A1"), acct("A2")])
     by = {c["id"]: c for c in v["b2b"]["customers"]}
     a1 = by["A1"]
     assert (a1["partial_count"], a1["partial_unknown"], a1["partial_unknown_amount"], a1["partial_balance"]) == \
-        (3, 2, D("5000.50"), D("590.00"))
+        (3, 2, D("5000.50"), D("500.00"))
+    assert a1["open"] == D("5500.50") == sum(a1["aging"].values()) == v["b2b"]["by_customer"]["A1"]["open"]
     t = fd.list_totals("b2b_customers", v["b2b"]["customers"])
-    assert (t["partial_count"], t["partial_unknown"], t["partial_unknown_amount"]) == (4, 3, D("5500.50"))
+    assert (t["partial_count"], t["partial_unknown"], t["partial_unknown_amount"], t["open"]) == (4, 3, D("5500.50"), D("6000.50"))
+    assert not [k for k, *_ in fd.AGING_COLUMNS if k.startswith("partial")]
+    assert not [c for c in v["b2b"]["aging_columns"] if c["key"].startswith("partial")]
 
 
 def test_every_state_on_both_tabs_has_its_sentence_and_the_sentence_names_mondays_labels():
@@ -733,14 +762,14 @@ def test_a_billed_charge_without_a_demand_day_is_flagged_whatever_it_paid_and_co
             b2(5, payment="2", due="2026-09-01")]
     v = view(b2_rows=rows)
     assert all("billed_no_due" in b2row(v, i)["flags"] for i in range(1, 5)) and "billed_no_due" not in b2row(v, 5)["flags"]
-    # where each sits: still owed in full, an exception; partly paid, her work already ("שולם חלקית"), its balance there
-    # and only there; paid, nothing to collect - flagged where it is
+    # where each sits: still owed in full, an exception; partly paid, her work already ("שולם חלקית"), what is left of it
+    # owed (since 07.12) with no due date; paid, nothing to collect - flagged where it is
     assert [b2row(v, i)["state"] for i in range(1, 6)] == ["partial", "paid", "exception", "exception", "overdue"]
     assert v["checks"]["b2b_states_partition"] is True and v["checks"]["b2b_money_ties"] is True
     c = v["b2b"]["customers"][0]
-    assert c["aging"]["no_due"] == D(2000) and c["open"] == D(3000) == sum(c["aging"].values())
-    assert c["partial_balance"] == b2row(v, 1)["balance"] == D("205076.02")
-    assert b2row(v, 1)["open_money"] == 0                                   # a partly paid charge is never open money
+    # 258,539 less 100,000 / 1.18: the 205,076.02 with VAT of before 07.12, before it
+    assert c["partial_balance"] == b2row(v, 1)["balance"] == b2row(v, 1)["open_money"] == D("173793.24")
+    assert c["aging"]["no_due"] == D("175793.24") and c["open"] == D("176793.24") == sum(c["aging"].values())
 
 
 def test_the_done_sentence_holds_for_its_rows_and_says_what_keeps_a_refund_out():
