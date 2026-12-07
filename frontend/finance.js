@@ -452,9 +452,10 @@
   /* Gemini's review of 26.11 had the open balance say it left a partly paid charge out. Since 07.12 (Chava: "אני רוצה
      לראות ממש את היתרה הסופית שהלקוח חייב לנו") it holds its remainder before VAT (app/desk/view.py `remainder`, the board's
      "יתרה לתשלום (ללא מע"מ)"), and one whose paid amount is not typed whole: only that is said beside the figure, when
-     there is one, from the tiles' own count (b2b_states `balance_unknown`) */
+     there is one, from the server's count of the charges it holds whole, in any state (b2b_states `open_whole`,
+     view.counted_whole; the hostile review of 07.12: the tile's `balance_unknown` missed one in "חריג, לבדיקה") */
   function openNote(N) {
-    var n = num(((N || {}).partial || {}).balance_unknown);
+    var n = num(((N || {}).partial || {}).open_whole);
     return n ? " <small>(" + esc(n === 1 ? "כולל חיוב אחד ששולם חלקית בלי סכום ששולם (כולל מע\"מ): נספר בכל הסכום שלו"
       : "כולל " + NF.format(n) + " חיובים ששולמו חלקית בלי סכום ששולם (כולל מע\"מ): נספרו בכל הסכום שלהם") + ")</small>" : "";
   }

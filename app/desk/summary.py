@@ -12,8 +12,9 @@ both charge boards only (view.visible_part, as the unclear documents); a viewer 
 (frontend/finance.js) draws it as sent: every total it shows, a filtered one included, is a number of this part - the page
 picks, it never adds money up.
 
-THE RULES. Every amount before VAT. A VAT-inclusive amount is converted ONCE, here, by view.VAT_RATE, to the agora, half up
-(`ex_vat`): a partly paid charge's balance, a month of the students' money, the vouchers' balance, the refunds to execute.
+THE RULES. Every amount before VAT. A VAT-inclusive amount is converted ONCE, by view.VAT_RATE, to the agora, half up: here
+(`ex_vat`) a month of the students' money, the vouchers' balance, the refunds to execute; a partly paid charge's remainder
+in view.remainder, as the companies' tab counts it, and taken here as it is (rule 4).
 This is the one place the desk adds student money to company money (view.py's truth rule 4, amended 02.12), and only after
 that conversion.
 1. THE YEAR is the desk's day's (`today`, Israel's): its revenue is of its months, January to the current month. THE TABLE
@@ -48,7 +49,8 @@ that conversion.
    the agreement's); no demand day, no date. With terms it is what the agreement says; in no case a forecast of when the
    company pays.
 6. PAST DUE ("עבר המועד"): a debt whose expected date is before today - a partly paid remainder and a charge in "חריג,
-   לבדיקה" too. The summary's own name: the companies' "מתוכה בפיגור" counts the state "בפיגור" alone.
+   לבדיקה" too. The summary's own name for the companies' "מתוכה בפיגור", which since 07.12 is the same money
+   (view.past_due_money: every open amount past its due date); the state "בפיגור" counts the unpaid ones alone.
 7. THE BOXES, in this order (BUCKETS): `late` (before today, this month's too), `m0` (the rest of the current month), `m1`
    and `m2` (the next two calendar months), `later`, `no_date`. Every debt is in exactly one box; the boxes sum to the debts,
    for all companies and for each. Each box carries `no_terms` ({money, count}): its debts whose expected date is the demand
@@ -195,7 +197,8 @@ INV_APART = {
                                         "%%d חשבוניות בכרטיסים שלא ברור של מי הם, %s" % INV_OUT)),
     "credits_unclear": (("unclear",), "credits", ("זיכוי אחד בכרטיס שלא ברור של מי הוא, %s" % INV_OUT,
                                                   "%%d זיכויים בכרטיסים שלא ברור של מי הם, %s" % INV_OUT)),
-    "no_total": (INV_SIDES["b2b"] + INV_SIDES["students"], "no_total_excl",
+    # the unclear cards' too: their line counts an invoice with no amount and sums none for it (the hostile review of 07.12)
+    "no_total": (INV_SIDES["b2b"] + INV_SIDES["students"] + ("unclear",), "no_total_excl",
                  ('מסמך אחד בלי סכום ללא מע"מ בעותק נתוני חשבשבת: נספר, ולא בסכום',
                   '%d מסמכים בלי סכום ללא מע"מ בעותק נתוני חשבשבת: נספרו, ולא בסכום')),
     "undated": (("companies", "vouchers", "students", "unclear"), "undated",
@@ -842,8 +845,9 @@ def summary_legend(today: date) -> list[dict]:
          "דרישת התשלום, וייתכן שההסכם נותן לה יותר זמן. בשני המקרים זו לא תחזית של מתי החברה באמת תשלם."
          % (_quoted(list(TERMS_DAYS)), _q("אחר"))),
         (" · ".join((LATE_SAID, w["debts_late"], w["col_late"], w["passed"], w["col_days"])),
-         "חוב שמועד ההעברה הצפוי שלו לפני היום, גם יתרה של חיוב ששולם חלקית וגם חיוב ב%s. לכן הוא יכול להיות גדול "
-         "מ%s של לשונית הלקוחות העסקיים, שסופר רק את השיבוץ %s. ימים אחרי המועד: כמה ימים עברו ממועד ההעברה הצפוי."
+         "חוב שמועד ההעברה הצפוי שלו לפני היום, גם יתרה של חיוב ששולם חלקית וגם חיוב ב%s. בכל החברות יחד, זה %s "
+         "של לשונית הלקוחות העסקיים, ולכן הוא יכול להיות גדול מהשיבוץ %s שם, שבו רק חיובים שלא שולמו. ימים אחרי "
+         "המועד: כמה ימים עברו ממועד ההעברה הצפוי."
          % (exception, _q("מתוכה בפיגור"), _q(B2B_STATES["overdue"]["label"]))),
         (" · ".join((NO_TERMS, w["no_terms_short"])),
          "חברה בלי תנאי תשלום בלוח החברות, בתנאי תשלום %s או במילה שהשולחן לא מכיר, וחיוב בלי חברה: מועד ההעברה הצפוי "

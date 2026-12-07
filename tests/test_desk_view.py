@@ -260,7 +260,11 @@ def test_a_partly_paid_charge_owes_what_is_left_before_vat_as_the_boards_column_
     u = b2row(v, 2)
     assert "partial_amount_unknown" in u["flags"] and u["balance"] is None and (u["open_money"], u["days_late"]) == (D(1000), 39)
     assert (v["b2b"]["numbers"]["partial"]["balance"], v["b2b"]["numbers"]["partial"]["balance_unknown"]) == (D("5762.71"), 1)
-    assert v["b2b"]["open"] == D("6762.71") and v["b2b"]["overdue"] == 0     # "בפיגור" is the unpaid state alone
+    assert v["b2b"]["open"] == D("6762.71")
+    # "מתוכה בפיגור" is every open amount past its due date, the remainders too (view.past_due_money, the hostile review of
+    # 07.12: it said 0 beside money 39 days late in the aging's 31-60 column); the state "בפיגור" is the unpaid alone
+    assert v["b2b"]["overdue"] == D("6762.71") and v["b2b"]["numbers"]["overdue"] == {"count": 0, "money": 0}
+    assert v["b2b"]["numbers"]["partial"]["open_whole"] == 1
     # paid in full or more: nothing left, and no arrears whatever the date
     v = view(b2_rows=[b2(1, payment="0", amount="1000", paid="1180"), b2(2, payment="0", amount="1000", paid="2000")])
     assert [(b2row(v, i)["balance"], b2row(v, i)["open_money"], b2row(v, i)["days_late"]) for i in (1, 2)] == \
@@ -582,9 +586,11 @@ def test_the_legend_defines_each_word_the_desk_computes_and_no_monday_column():
         assert word in b2c, word
     words = dict(fd.LEGEND["b2c"])
     assert "14" in words[fd.LAST_DAY_LABEL] and fd.PLANNED_LABEL in words[fd.LAST_DAY_LABEL]
-    # "מתוכה בפיגור" is the money of "בפיגור" alone; only the days late are counted on a partly paid charge too
+    # since 07.12 "מתוכה בפיגור" is every open amount past its due date, a partly paid remainder too, as the aging's
+    # columns of "לפי לקוח" (view.past_due_money): it says so, and that it may be more than the state "בפיגור"
     b2b_words = dict(fd.LEGEND["b2b"])
-    assert "חלקית" not in b2b_words["מתוכה בפיגור"] and "חלקית" in b2b_words["ימים בפיגור"]
+    assert all(w in b2b_words["מתוכה בפיגור"] for w in ("חלקית", "לפי לקוח", "השיבוץ \"בפיגור\""))
+    assert "חלקית" in b2b_words["ימים בפיגור"]
     # monday's own columns are named, not defined: the planned transfer date has no entry of its own, nor the amount
     assert fd.PLANNED_LABEL not in b2c and "סכום לחיוב (ללא מע\"מ)" not in b2b and "מצב" not in b2c | b2b
     v = view([sc(1)], [b2(1)])
@@ -1117,3 +1123,47 @@ def test_a_charge_that_would_be_billed_but_has_no_amount_says_why_and_no_other_d
     v = view([sc(1)], [b2(1, billing="7", amount=""), b2(2, billing="0", amount="1000"), b2(3, billing="6", amount="")])
     assert [(b2row(v, i)["actions"], b2row(v, i)["bill_blocked"]) for i in (1, 2, 3)] == [
         ([], "no_amount"), (["billed"], ""), ([], "")]
+
+
+# ---- the hostile review of 07.12 ------------------------------------------------------------------------------------------
+def test_review_0712_overdue_is_the_open_money_past_its_due_date_and_ties_to_the_aging_columns():
+    """With a partly paid remainder in "יתרה פתוחה" and in the aging's columns, "מתוכה בפיגור" still summed the state "בפיגור"
+    alone, so a company showed 0 past due beside money 39 days late in "31-60". It is every open amount past its due date now
+    (view.past_due_money): the aging's past-due columns summed, for the tab, each company of "לפי לקוח" and each ledger, and
+    the summary's "עבר המועד". The state "בפיגור" stays the unpaid ones."""
+    rows = [b2(1, payment="2", amount="3000"),                                   # unpaid, past due: "בפיגור"
+            b2(2, payment="0", amount="10000", paid="5000"),                     # partly paid, past due: 5,762.71 left
+            b2(3, payment="0", amount="2000", due="2026-08-01", account="A2"),   # paid amount not typed: whole, 100 days
+            b2(4, payment="2", amount="700", due="2026-11-05"),                  # due at the month's end: not late yet
+            b2(5, payment="0", amount="900", paid="1062"),                       # paid in full: nothing left, never late
+            b2(6, payment="2", amount="400", account="A2")]                      # unpaid, past due, a company with no terms
+    v = view(b2_rows=rows, accounts=[acct("A1", "שוטף"), acct("A2")])
+    b = v["b2b"]
+    assert b["overdue"] == D("3000") + D("5762.71") + D("2000") + D("400")
+    assert b["overdue"] == sum((c["aging"][k] for c in b["customers"] for k in fd.PAST_DUE_BANDS), D(0))
+    for c in b["customers"]:
+        assert c["overdue"] == sum((c["aging"][k] for k in fd.PAST_DUE_BANDS), D(0))
+    for c in b["by_customer"].values():
+        assert c["overdue"] == sum((c["aging"][k] for k in fd.PAST_DUE_BANDS), D(0))
+    assert b["by_customer"]["A1"]["overdue"] == D("3000") + D("5762.71")
+    # the state "בפיגור" is the unpaid ones alone; "מזה ... בחברות בלי תנאי תשלום" is A2's past-due money
+    assert b["numbers"]["overdue"]["money"] == D("3400") < b["overdue"]
+    assert b["overdue_no_terms"] == D("2400")
+    # the summary's "עבר המועד", over all companies, is the same money
+    assert v["summary"]["debts"]["late"] == b["overdue"]
+
+
+def test_review_0712_the_count_beside_the_open_balance_holds_a_partly_paid_charge_in_any_state():
+    """"יתרה פתוחה" holds the whole amount of a partly paid charge whose paid amount is not typed, in any state, but the count
+    beside it read the state "שולם חלקית" alone: one billed before its demand day ("חריג, לבדיקה") was in the money and not in
+    the count. The count is view.counted_whole's now, as the summary's note."""
+    rows = [b2(1, payment="0", amount="2000", due="2026-12-15"),   # billed before its demand day: "חריג, לבדיקה"
+            b2(2, payment="0", amount="1000"),                     # "שולם חלקית"
+            b2(3, payment="0", amount="")]                         # no amount: nothing in the money, so not in the count
+    v = view(b2_rows=rows, accounts=[acct("A1", "שוטף")])
+    assert b2row(v, 1)["state"] == "exception" and "partial_amount_unknown" in b2row(v, 1)["flags"]
+    n = v["b2b"]["numbers"]["partial"]
+    assert (n["open_whole"], n["balance_unknown"]) == (2, 1)
+    assert v["b2b"]["open"] == D("3000")
+    assert v["summary"]["notes"]["partial_unknown"] == n["open_whole"]
+    assert v["b2b"]["by_customer"]["A1"]["numbers"]["partial"]["open_whole"] == 2

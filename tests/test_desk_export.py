@@ -593,3 +593,15 @@ def test_the_file_name_goes_as_ascii_for_old_clients_and_as_hebrew_in_utf8_for_t
     m = DISPOSITION.fullmatch(f.headers["content-disposition"])
     assert m and m.group(1).startswith("finance-students-tasks-all-")
     assert unquote(m.group(2), encoding="utf-8", errors="strict").startswith("תקבולים-סטודנטים_לטיפול_כל-התקופה_")
+
+
+def test_review_0712_the_files_note_counts_every_partly_paid_charge_with_no_paid_amount_in_any_state():
+    """The hostile review of 07.12: the file shows every row's "סכום ששולם (כולל מע"מ)" and "יתרה לגבייה", and its note on
+    their totals counted the state "שולם חלקית" alone: a charge billed before its demand day ("חריג, לבדיקה") with no paid
+    amount was left out of both totals and not said."""
+    v = fd.build_view(snap([sc(1)], [b2(1, payment="0", amount="2000", due="2026-12-15"), b2(2, payment="0", amount="1000"),
+                                     b2(3, payment="0", amount="10000", paid="5000")]), TODAY)
+    assert {r["state"] for r in v["b2b"]["rows"]} == {"exception", "partial"}
+    book = openpyxl.load_workbook(io.BytesIO(fx.b2b_workbook(v["b2b"]["rows"], {})))
+    said = [r[1].value for r in book["פרטים"].iter_rows() if r[0].value == "לתשומת לב"]
+    assert said and said[0].startswith('2 חיובים ב"שולם חלקית" בלי סכום ששולם (כולל מע"מ)')

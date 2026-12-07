@@ -222,6 +222,27 @@ AGE_BANDS = OrderedDict([("current", "לא בפיגור"), ("d1_30", "1-30"), ("
                          ("d90", "91+"), ("no_due", "ללא מועד פירעון")])
 
 
+# the bands past the due date: "מתוכה בפיגור" is the open money in them (07.12), so it ties to the aging's columns
+PAST_DUE_BANDS = ("d1_30", "d31_60", "d61_90", "d90")
+
+
+def past_due_money(rows: list[dict], flag: str = "") -> Decimal:
+    """"מתוכה בפיגור": the open money whose due date has passed - every charge in "בפיגור", and since 07.12 a partly paid
+    charge's remainder past its due date too (an A/R aging's past due is every open amount past its date; the hostile review
+    of 07.12: with the remainder in "יתרה פתוחה" and in the aging's columns, a company showed 0 past due beside money 39
+    days late). Equal to the sum of the past-due bands, for a tab and for each company; `flag` narrows it to the rows that
+    carry it ("terms_missing": the share counted from a demand day for want of terms)."""
+    return _dsum(x["open_money"] for x in rows if x.get("age_band") in PAST_DUE_BANDS and (not flag or flag in x["flags"]))
+
+
+def counted_whole(row: dict) -> bool:
+    """A partly paid charge whose paid amount is not typed, so "יתרה פתוחה" holds its whole amount - in any state, "חריג,
+    לבדיקה" too (the hostile review of 07.12: the count beside the figure read the state "שולם חלקית" alone). What the
+    count beside "יתרה פתוחה" counts, as summary.debt_of's "unknown" does."""
+    return (row["bucket"] == "partial" and row["paid_so_far"] is None and row["amount_known"]
+            and row["open_money"] != 0)
+
+
 def band_heading(key: str, label: str) -> str:
     """An aging band as the page and the file head it: the counts of days say "ימים", the two named bands do not."""
     return label if key in ("current", "no_due") else label + " ימים"
@@ -524,10 +545,12 @@ LEGEND = {
         ("מועד פירעון", "לפי תנאי התשלום של החברה: שוטף הוא סוף החודש של מועד דרישת התשלום, ושוטף+30, שוטף+45 "
                         "ושוטף+60 הם סוף החודש ועוד 30, 45 או 60 יום. בלי תנאי תשלום, או \"אחר\": מועד דרישת "
                         "התשלום עצמו. ליד מועד הפירעון כתובים תנאי התשלום, או %s." % _q(NO_TERMS)),
-        # two entries, not one: "מתוכה בפיגור" is the money of "בפיגור" only, while days late are counted on a partly paid
-        # charge too (the hostile review of the QA round: one sentence said both of both)
-        ("מתוכה בפיגור", "מתוך היתרה הפתוחה: החיובים ב%s, שמועד הפירעון שלהם עבר. ליד הסכום: כמה ממנו בחברות בלי "
-                         "תנאי תשלום, שבהן מועד הפירעון הוא מועד דרישת התשלום עצמו." % _q(B2B_STATES["overdue"]["label"])),
+        # since 07.12 "מתוכה בפיגור" is every open amount past its due date, a partly paid remainder too (past_due_money),
+        # so it is the aging's past-due columns summed and may be more than the state "בפיגור" (the hostile review of 07.12)
+        ("מתוכה בפיגור", "מתוך היתרה הפתוחה: כל מה שמועד הפירעון שלו עבר, כמו העמודות של הפיגור ב\"לפי לקוח\". אלה "
+                         "החיובים ב%s, וגם היתרה של חיוב ששולם חלקית שמועד הפירעון שלו עבר, ולכן הסכום יכול להיות "
+                         "גדול מזה של השיבוץ %s. ליד הסכום: כמה ממנו בחברות בלי תנאי תשלום, שבהן מועד הפירעון הוא מועד "
+                         "דרישת התשלום עצמו." % (_q(B2B_STATES["overdue"]["label"]), _q(B2B_STATES["overdue"]["label"]))),
         ("ימים בפיגור", "כמה ימים עברו ממועד הפירעון, גם בחיוב ששולם חלקית ונשארה בו יתרה."),
         # 30.11 (Chava: "כרגע היתרה הפתוחה היא לא עדכנית"): the balance is monday's payment status, not the books' - said
         ("יתרה פתוחה · סה\"כ יתרה פתוחה · יתרה פתוחה מצטברת",
@@ -1622,7 +1645,9 @@ def b2b_states(rows: list[dict]) -> dict[str, dict]:
         out[key] = {"count": len(rs), "money": _dsum(x["amount"] for x in rs)}
     part = [x for x in rows if x["state"] == "partial"]
     out["partial"].update(balance=_dsum(x["balance"] for x in part if x["balance"] is not None),
-                          balance_unknown=sum(1 for x in part if x["balance"] is None))
+                          balance_unknown=sum(1 for x in part if x["balance"] is None),
+                          # beside "יתרה פתוחה": how many it holds whole, in any state (counted_whole)
+                          open_whole=sum(1 for x in rows if counted_whole(x)))
     return out
 
 
@@ -1638,7 +1663,7 @@ def b2b_customers(rows: list[dict]) -> list[dict]:
     out = []
     for aid, rs in by.items():
         to_bill = _dsum(x["amount"] for x in rs if x["state"] == "to_bill")
-        overdue = _dsum(x["amount"] for x in rs if x["state"] == "overdue")
+        overdue = past_due_money(rs)
         open_ = _dsum(x["open_money"] for x in rs)   # overdue, not due yet, invoiced without a due date, partly paid
         partial = [x for x in rs if x["state"] == "partial"]
         exceptions = sum(1 for x in rs if x["state"] == "exception")
@@ -1705,7 +1730,7 @@ def b2b_by_customer(rows: list[dict], billing: dict[str, dict] | None = None) ->
                   "billing": (billing or {}).get(aid),
                   "count": len(rs), "numbers": b2b_states(rs),
                   "open": _dsum(x["open_money"] for x in rs),
-                  "overdue": _dsum(x["amount"] for x in rs if x["state"] == "overdue"),
+                  "overdue": past_due_money(rs),
                   "to_bill": _dsum(x["amount"] for x in rs if x["state"] == "to_bill"),
                   "aging": {k: _dsum(x["open_money"] for x in rs if x["age_band"] == k) for k in AGE_BANDS}}
             for aid, rs in by.items()}
@@ -1941,9 +1966,9 @@ def build_view(snapshot: dict, today: date) -> dict:
                 "aging_columns": [{"key": k, "header": h, "group": g, "kind": kind, "shown_when": when}
                                   for k, h, g, kind, when in AGING_COLUMNS],
                 "count": len(brows),
-                "open": _dsum(x["open_money"] for x in brows), "overdue": bstates["overdue"]["money"],
-                # how much of "בפיגור" is counted from a demand day for lack of terms (QA 1.3): said beside it
-                "overdue_no_terms": _dsum(x["amount"] for x in brows if x["state"] == "overdue" and "terms_missing" in x["flags"]),
+                "open": _dsum(x["open_money"] for x in brows), "overdue": past_due_money(brows),
+                # how much of "מתוכה בפיגור" is counted from a demand day for lack of terms (QA 1.3): said beside it
+                "overdue_no_terms": past_due_money(brows, "terms_missing"),
                 "deals": b2b_counts["deals_distinct"], "accounts_count": len({x["account_id"] for x in brows if x["account_id"]}),
                 "vat_rate": VAT_RATE},
         # the summary tab (02.12, backlog 0328): what the two tabs show, in one year's numbers, before VAT

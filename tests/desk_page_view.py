@@ -126,7 +126,7 @@ def view() -> dict:
     ]
     b2_counts = {"overdue": (1, "15000"), "to_bill": (1, "20000"), "partial": (1, "17500")}
     numbers = _states(b2_counts, [s[0] for s in B2B_STATES])
-    numbers["partial"].update(balance="9872.88", balance_unknown=0)
+    numbers["partial"].update(balance="9872.88", balance_unknown=0, open_whole=0)
     aging0 = {"current": "0", "d1_30": "0", "d31_60": "0", "d61_90": "0", "d90": "0", "no_due": "0"}
 
     def customer(aid, name, terms, aging, open_, overdue, to_bill, tasks, partial=("0", 0)):
@@ -148,7 +148,7 @@ def view() -> dict:
                             "count": len(mine), "numbers": _states({r["state"]: (1, r["amount"]) for r in mine},
                                                                    [s[0] for s in B2B_STATES]),
                             "open": c["open"], "overdue": c["overdue"], "to_bill": c["to_bill"], "aging": c["aging"]}
-        by_customer[aid]["numbers"]["partial"].update(balance=c["partial_balance"], balance_unknown=0)
+        by_customer[aid]["numbers"]["partial"].update(balance=c["partial_balance"], balance_unknown=0, open_whole=0)
 
     band_heads = [("current", "לא בפיגור", "לא בפיגור"), ("d1_30", "1-30", "1-30 ימים"), ("d31_60", "31-60", "31-60 ימים"),
                   ("d61_90", "61-90", "61-90 ימים"), ("d90", "91+", "91+ ימים"),

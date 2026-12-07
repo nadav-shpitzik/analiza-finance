@@ -353,3 +353,13 @@ def test_in_january_the_year_before_is_its_months_then_its_total_line_then_the_y
     assert rows[0] == line_cells("ינואר 2026", p["months"][0]) and rows[0][1:3] == ["1", money2("10000")]
     assert rows[13][0] == "ינואר 2027 " + w["now"] and rows[13][1:3] == ["1", money2("300")]
     assert foot(table(html, "issued")) == line_cells(w["year_total"], p["months_total"]) and foot(table(html, "issued"))[0] == 'סה"כ 2027'
+
+
+def test_review_0712_an_unclear_cards_invoice_with_no_amount_is_said_never_read_as_summed():
+    """The hostile review of 07.12: the line of the unclear cards counts every invoice of theirs and sums only those with an
+    amount, and "no_total" said the two sides' alone, so "2 חשבוניות ... ₪4,000" read as if both were summed."""
+    docs = DOCS + [doc(50607, doc_type=1, day="2026-11-06", card="20009", total=None)]
+    part, view, _r = run([], docs, keys=KEYS)
+    apart = {a["key"]: a for a in issued(laid(part, view))["apart"]}
+    assert (apart["unclear"]["count"], apart["unclear"]["money"]) == (2, D("4000"))
+    assert (apart["no_total"]["count"], apart["no_total"]["money"]) == (1, None)

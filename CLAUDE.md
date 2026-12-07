@@ -392,7 +392,12 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `formula_mm9tvw3n`, Chava 07.12), or its whole amount when its paid amount is not typed (`partial_unknown`); an
   exception by the same rule, a payment label the desk does not know none (`status_unknown`). On the companies' tab the
   remainder is in "יתרה פתוחה", its aging buckets and both Excel files, and "יתרה לגבייה" says it before VAT; the
-  separate columns of the partly paid in the aging file are gone (they counted it twice once it was in the buckets). The expected date is the row's `due`, "עבר המועד" any debt past it (not the tab's "בפיגור"); six boxes
+  separate columns of the partly paid in the aging file are gone (they counted it twice once it was in the buckets).
+  "מתוכה בפיגור" is every open amount past its due date (`view.past_due_money`, the aging's past-due columns summed, for
+  the tab, each company and each ledger), a remainder too, so it may be more than the state "בפיגור" (the unpaid alone),
+  and the count beside "יתרה פתוחה" is of every charge it holds whole, in any state (`view.counted_whole`, b2b_states
+  `open_whole`; the hostile review of 07.12, `test_review_0712_*`). The expected date is the row's `due`, "עבר המועד"
+  any debt past it, the companies' "מתוכה בפיגור" over all of them; six boxes
   (`BUCKETS`) and every contiguous run of them, for all and for each company (`ranges`), summed here: the page picks, never
   adds. Each box carries `no_terms` ({money, count}): its debts dated by the demand day for want of terms - none, "אחר",
   a word the desk does not know, no company - so late the day after their demand while the agreement may give more (QA

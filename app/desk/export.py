@@ -342,7 +342,8 @@ def b2b_workbook(rows: list[dict], about: dict[str, Any], sheets: list | None = 
     balance, and the page gives "סכום ששולם (כולל מע\"מ)" and "יתרה לגבייה" no total while one is in its list ("חסר ב-N",
     view.list_totals): the file's totals of the two are without them, and its second sheet says so beside them. sheets:
     the books' lists of "לטיפול" (D3, `books_sheet`)."""
-    unknown = sum(1 for r in rows if r["state"] == "partial" and r["balance"] is None)
+    # every row the file shows: a partly paid charge with no paid amount, in "חריג, לבדיקה" too (the hostile review of 07.12)
+    unknown = sum(1 for r in rows if r["bucket"] == "partial" and r["paid_so_far"] is None)
     which = ("חיוב אחד", "בלעדיו") if unknown == 1 else ("%d חיובים" % unknown, "בלעדיהם")
     return _workbook("חיובים", B2B_COLUMNS, rows, about, "חיובי לקוחות עסקיים מתוך \"פיננסים\"",
                      ([("לתשומת לב", "%s ב\"%s\" בלי סכום ששולם (כולל מע\"מ), ולכן בלי יתרה לגבייה: בקובץ, הסה\"כ של סכום "

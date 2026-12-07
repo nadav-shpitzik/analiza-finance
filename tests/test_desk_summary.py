@@ -479,11 +479,14 @@ def test_terms_not_counted_by_put_the_date_on_the_demand_day_and_are_said_beyond
     assert flagged == 3 < s["notes"]["terms_missing"]
 
 
-def test_past_due_holds_partial_remainders_and_exceptions_unlike_the_companies_overdue():
+def test_past_due_holds_partial_remainders_and_is_the_companies_overdue_since_07_12():
+    """"עבר המועד" holds a partly paid remainder past its date. Since 07.12 so does the companies' "מתוכה בפיגור"
+    (view.past_due_money, the hostile review of 07.12), so the two are one sum, and more than the state "בפיגור"."""
     s, v = part(), built()
     late = [i for c in s["customers"] for i in c["invoices"] if i["bucket"] == "late"]
     assert {i["state"] for i in late} >= {"overdue", "partial"}
-    assert s["debts"]["late"] == sum((i["money"] for i in late), D(0)) > v["b2b"]["overdue"]
+    assert s["debts"]["late"] == sum((i["money"] for i in late), D(0)) == v["b2b"]["overdue"]
+    assert s["debts"]["late"] > v["b2b"]["numbers"]["overdue"]["money"]
     assert all(i["days_late"] == (TODAY - date.fromisoformat(i["due"])).days for i in late)
     assert all(i["days_late"] is None for c in s["customers"] for i in c["invoices"] if i["bucket"] != "late")
 
