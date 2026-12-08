@@ -488,6 +488,26 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   the way back, the search, the labels against `sm.legend_terms`, escaping, usage through `clean_batch`; Playwright at 1280
   and 1400: everything fits, click and Enter, the way back to the height left, a name typed into "חברה"; the review of
   02.12, `test_review_*`; the QA of 03.12, `test_qa_*`, the computed styles in Chromium too).
+- **The month's revenue report (08.12; Chava's email "סיווג הכנסות במנדיי 11.26"; the docs repo's summary-tab spec §12.4,
+  slice 1), read only, on the branch `claude/nice-mendel-ib2yla` until Pini sets its priority (Nadav 08.12: not on `main`,
+  not deployed):** `app/desk/revenue.py`, its docstring the rules. From the books copy the desk already holds
+  (`books.compute`: the documents `invoices._placed` places, so its months are the summary's "חשבוניות שהופקו לפי חודש",
+  a test holds them equal), never from monday's money; no schema change. Per month of the summary's table: the split by
+  customer type before VAT with each share ("לא ברור" a side of its own, never swallowed), the students' lines with VAT
+  (invoice-receipts, tax invoices, credits and the net, a count and a sum each, and the credits' share), the business
+  customers before VAT, one line each with its share, and the month's documents, each credit marked by evidence only
+  (`credit_marks`: "החזר כספי", "החזר כספי, טרם הועבר", "ביטול חשבונית", or "לא זוהה" with why; no row citing a credit is
+  never evidence of a cancellation). The profit and loss by account is slice 2, from the ledger (a new ADR and a schema
+  change). `merge` lays it through `sm.with_books` as `summary.month_report` - **never `revenue`, the year's figure** (a
+  test holds it) - held and said as the invoices are (`REV_HELD_SAID`, `REV_NONE_SAID`), to a member of both charge
+  boards only. The page (finance.js `sumRevenue`): under "חשבוניות שהופקו לפי חודש", its month chosen (by default the one
+  before the desk's, `default_month`), its tables as the part writes them (it picks, never adds), the documents opening
+  under them (`state.sum.revDocs`), none of it with a company chosen; usage kind `sum_revenue` (`period`, `open`). Its
+  Excel file in Chava's layout (`app/desk/revenue_export.py`): her summary sheet, "חשבוניות מס קבלה", "חשבוניות מס" and
+  "זיכויים" with her six columns first, then "פרטים"; the export link's tab `summary_revenue` (`BOTH_BOARDS`: both boards
+  asked again at the file; a month of the report and nothing else, `_bad_filter`; never in the totals or export.json). Its
+  acceptance (the spec §12.4: her November reproduced) waits for the deploy. Tests: `tests/test_desk_revenue.py`,
+  `tests/test_desk_revenue_page.py` (node, Playwright), `tests/test_desk_revenue_export.py`.
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

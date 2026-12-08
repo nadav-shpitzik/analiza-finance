@@ -870,9 +870,17 @@ LABELS = ("tab", "vat_note", "company", "all_companies", "no_company", "revenue"
           "col_total", "col_open_month", "col_open_late", "now", "year_total", "to_be_line", "small_vouchers",
           "vouchers_balance", "vouchers_approved", "refunds", "receipts", "receipts_oldest", "books", "books_students",
           "books_companies", "books_documents", "amount_with_vat", "books_unclear", "no_terms_short", "receipts_late_one",
-          "receipts_late", "vouchers_apart", "inv_title", "inv_count", "inv_money")
+          "receipts_late", "vouchers_apart", "inv_title", "inv_count", "inv_money",
+          # the month's revenue report (rule 14; 08.12, Chava)
+          "rev_title", "rev_month", "rev_split", "rev_excl", "rev_share", "rev_students", "rev_docs", "rev_sum", "rev_b2b",
+          "rev_share_b2b", "rev_total", "rev_total_b2b", "rev_credits", "rev_credits_share", "rev_documents",
+          "rev_side_b2b", "rev_side_students", "rev_side_unclear", "rev_line_invoice_receipts", "rev_line_invoices",
+          "rev_line_credits", "rev_line_net", "rev_mark_refund", "rev_mark_refund_pending", "rev_mark_cancelled",
+          "rev_mark_unknown", "rev_type_b2b", "rev_type_students", "rev_type_unclear", "rev_col_number", "rev_col_date",
+          "rev_col_key", "rev_col_card", "rev_col_type_of", "rev_col_incl", "rev_col_excl", "rev_col_doc_type",
+          "rev_col_customer", "rev_col_mark", "rev_col_why")
 SENTENCES = ("boxes_about", "months_about", "vouchers_not_in", "days", "legend_about", "empty", "empty_run", "rows",
-             "inv_about")
+             "inv_about", "rev_about", "rev_missing", "rev_no_total")
 
 
 def test_every_word_the_page_draws_is_a_term_of_the_summarys_own_legend():

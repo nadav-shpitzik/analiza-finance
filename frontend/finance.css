@@ -610,6 +610,24 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 /* the invoices issued (07.12): each side's two columns under its name */
 #screen-finance table.fin-sum-issued th.fin-sum-side { text-align: center; border-bottom: 1px solid var(--fin-line); }
 #screen-finance table.fin-sum-issued td.k-sum-icount, #screen-finance table.fin-sum-issued th.k-sum-icount { border-inline-start: 1px solid var(--fin-line); }
+/* 08.12, the month's revenue report under the summary (slice 1 of the spec's §12, finance.js `sumRevenue`): its four tables two
+   in a row, each its own width, the credits' share under the students'; the month's documents under a press of their own,
+   a credit's mark a chip with why under it, as the books' chips elsewhere */
+#screen-finance .fin-sum-revgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; padding: 0 16px 12px;
+  align-items: start; }
+#screen-finance .fin-sum-revpart { min-width: 0; }
+#screen-finance table.fin-sum-rev { width: 100%; }
+#screen-finance table.fin-sum-rev td:first-child { overflow-wrap: anywhere; }
+#screen-finance .fin-sum-rev-said { margin: 6px 0 0; font-size: 13px; color: var(--fin-muted); }
+#screen-finance .fin-sum-rev-said .fin-sum-lab { color: var(--fin-ink); }
+#screen-finance .fin-sum-rev-docs { margin: 0; padding: 8px 16px 12px; border-top: 1px solid var(--fin-line); }
+#screen-finance table.fin-sum-revdocs td.k-sum-revnote { min-width: 220px; }
+#screen-finance table.fin-sum-revdocs td.k-sum-revnote .fin-chip { margin-inline-end: 6px; }
+#screen-finance table.fin-sum-revdocs td.k-sum-ref, #screen-finance table.fin-sum-revdocs td.k-sum-revtype,
+#screen-finance table.fin-sum-revdocs td.k-sum-revside { white-space: nowrap; }
+@media (max-width: 900px) {
+  #screen-finance .fin-sum-revgrid { grid-template-columns: minmax(0, 1fr); }
+}
 #screen-finance .fin-sum-tobe { margin: 0; padding: 10px 16px 12px; border-top: 1px solid var(--fin-line); font-size: 13px; color: var(--fin-muted);
   line-height: 1.7; }
 #screen-finance .fin-sum-tobe .fin-sum-lab { color: var(--fin-ink); font-weight: 600; }

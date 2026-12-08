@@ -96,6 +96,10 @@ KINDS: dict[str, tuple[str, ...]] = {
     # selects; all, "כל המועדים")
     "sum_company": ("pick",),
     "sum_due": ("first", "last", "by"),
+    # The revenue report under the summary (slice 1 of spec §12, 08.12; app/desk/revenue.py): its month chosen (`period`,
+    # a month key as PERIOD reads one), and "המסמכים של החודש" opened or closed (`open`). Never a document, a customer
+    # or an amount
+    "sum_revenue": ("period", "open"),
 }
 # The page's own words for why a reading did not reach the screen (`code` of `load_failed` and `reread_failed`, 03.12),
 # beside the server's own error words (http_<status>, rate_limited, not_a_board_member...), so the code stays a word, not

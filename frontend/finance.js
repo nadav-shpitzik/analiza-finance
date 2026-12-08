@@ -381,7 +381,7 @@
     b2: { state: "tasks", customer: "", view: "list", open: {}, back: null, months: {} },
     /* the summary (02.12): a company (its key, "" for every company), the boxes chosen of "מועד העברה צפוי" (the first and
        the last, "" for every date), the view of the debts, the companies opened */
-    sum: { company: "", from: "", to: "", view: "by_customer", open: {} } };
+    sum: { company: "", from: "", to: "", view: "by_customer", open: {}, rev: "", revDocs: false } };
 
   /* ---------- helpers ---------- */
   function num(x) { var n = Number(x); return isNaN(n) ? 0 : n; }
@@ -1405,9 +1405,13 @@
   /* QA 2 (24.11): the file said nothing on the page - no word that it was on its way, nor how many rows it holds. The
      count is the list the reader sees when the file is asked (the server's filter picks the same rows: the parity tests) */
   var EXPORT_WHAT = { b2c: ["תקבול אחד", "תקבולים"], b2b: ["חיוב אחד", "חיובים"], b2b_customers: ["חברה אחת", "חברות"],
-    b2c_cohorts: ["מחזור אחד", "מחזורים"] };
+    b2c_cohorts: ["מחזור אחד", "מחזורים"], summary_revenue: ["מסמך אחד", "מסמכים"] };
   function exportedCount(tab) {
     if (tab === "b2c_cohorts") { return cohortsShown().length; }   /* D4 */
+    if (tab === "summary_revenue") {   /* 08.12: the month's documents */
+      var rp = sumRevPart(), rm = rp && rp.by_month ? rp.by_month[sumRevMonth()] : null;
+      return rm ? rm.count : 0;
+    }
     return tab === "b2b_customers" ? customersShown(VIEW.b2b).length : tab === "b2b" ? b2Rows().length : scRows().length;
   }
   /* QA 29.11 (1): a file asked after a wait (a reading on its way, the server's link) may lose the click that asked it - a
@@ -1436,6 +1440,12 @@
   /* the filter a list's file is asked by: the list as the screen shows it, whose rows the server's filters pick again (the
      Excel file's link, and D4's students' file with the ID number) */
   function exportBody(tab) {
+    /* 08.12: the month's revenue report - its month alone, of the reading and the books' part on the screen */
+    if (tab === "summary_revenue") {
+      var rb = { tab: tab, state: "", period: sumRevMonth(), customer: "", q: "", taken: (BODY && BODY.taken_at) || "" };
+      if (VIEW.books && VIEW.books.key) { rb.books = VIEW.books.key; }
+      return rb;
+    }
     var b2 = tab === "b2b" || tab === "b2b_customers", f = b2 ? state.b2 : state.sc;
     /* a search's file holds every row it found, as the screen shows them: no tile, period or company (1.2) */
     var all = searching() && tab !== "b2b_customers";
@@ -3049,6 +3059,95 @@
       head2 + "</thead><tbody>" + body + "</tbody>" + foot + "</table></div>" +
       (apart ? "<div class=\"fin-unpriced fin-sum-issued-out\">" + apart + "</div>" : ""));
   }
+  /* ---------- the month's revenue report (08.12, Chava's "סיווג הכנסות במנדיי 11.26"; app/desk/revenue.py) ----------
+     Her report of a month, from the books: the split by customer type before VAT, the students with VAT by kind of document,
+     the business customers before VAT, the credits by what they are, and the month's documents. Every number is the part's
+     own (the page picks, never adds). The month is chosen in its list (`state.sum.rev`; until then the server's `default`, the
+     month before the desk's), a closed list as the tab's others (sumListOf: typed, it waits for the typing to stop), and the
+     documents open under a press of their own (`state.sum.revDocs`). Its file is her layout ("ייצוא לאקסל", the list
+     `summary_revenue`: the server writes it, app/desk/revenue_export.py). Shown with every company, as the invoices issued. */
+  function sumRevPart() { var p = (sumPart() || {}).month_report; return p && p.months ? p : null; }
+  /* the month chosen, held to the part on the screen: a month a newer part does not hold is its default again */
+  function sumRevMonth() {
+    var p = sumRevPart();
+    if (!p) { return ""; }
+    var keys = p.months.map(function (m) { return m.key; });
+    if (keys.indexOf(state.sum.rev) === -1) { state.sum.rev = keys.indexOf(p.default) !== -1 ? p.default : keys[0] || ""; }
+    return state.sum.rev;
+  }
+  function sumPct(x) { return x == null ? NOT_SET : "<bdi>" + esc(String(x)) + "%</bdi>"; }
+  function sumRevLine(label, line, basis, strong) {
+    var v = money2(line[basis]);
+    return "<tr" + (strong ? " class=\"fin-total\"" : "") + "><td>" + esc(label) + "</td><td class=\"n\">" + NF.format(line.count) +
+      "</td><td class=\"n\">" + (strong ? "<b>" + v + "</b>" : v) + "</td></tr>";
+  }
+  function sumRevenue(s) {
+    var w = s.words, p = s.month_report;
+    if (!p) { return ""; }
+    var said = sumBooksSaid(p);
+    var month = sumRevMonth(), m = p.by_month ? p.by_month[month] : null;
+    var tools = p.months && p.months.length ? "<div class=\"fin-sum-filter\"><label class=\"fin-field\"><span>" + esc(w.rev_month) + "</span><select " +
+      "class=\"fin-select fin-sum-sel\" data-sum-rev-month=\"1\">" + p.months.map(function (x) {
+        return "<option value=\"" + esc(x.key) + "\"" + (x.key === month ? " selected" : "") + ">" + esc(x.label) + "</option>";
+      }).join("") + "</select></label>" + exportButton("summary_revenue", !!m && m.count > 0) + "</div>" : "";
+    var head = "<div class=\"fin-listhead\"><div><h2>" + esc(w.rev_title) + "</h2><p class=\"fin-about\">" + esc(w.rev_about) + "</p>" +
+      (said ? "<p class=\"fin-books-asof" + (p.state === "ok" ? "" : " fin-badtext") + "\">" + esc(said) + "</p>" : "") + "</div>" +
+      tools + "</div>";
+    if (!m) { return panel(head); }
+    function part(html) { return "<div class=\"fin-sum-revpart\">" + html + "</div>"; }
+    var split = "<table class=\"fin-t fin-sum-t fin-sum-rev\"><thead><tr><th>" + esc(w.rev_split) + "</th><th class=\"n\">" +
+      esc(w.rev_excl) + "</th><th class=\"n\">" + esc(w.rev_share) + "</th></tr></thead><tbody>" + m.split.map(function (x) {
+        return "<tr><td>" + esc(x.label) + "</td><td class=\"n\">" + money2(x.excl) + "</td><td class=\"n\">" + sumPct(x.share) + "</td></tr>";
+      }).join("") + "</tbody><tfoot><tr class=\"fin-total\"><td>" + esc(w.rev_total) + "</td><td class=\"n\"><b>" + money2(m.total_excl) +
+      "</b></td><td class=\"n\">" + sumPct(m.total_share) + "</td></tr></tfoot></table>";
+    var st = m.students;
+    var students = "<table class=\"fin-t fin-sum-t fin-sum-rev\"><thead><tr><th>" + esc(w.rev_students) + "</th><th class=\"n\">" +
+      esc(w.rev_docs) + "</th><th class=\"n\">" + esc(w.rev_sum) + "</th></tr></thead><tbody>" +
+      sumRevLine(w.rev_line_invoice_receipts, st.invoice_receipts, "incl") + sumRevLine(w.rev_line_invoices, st.invoices, "incl") +
+      sumRevLine(w.rev_line_credits, st.credits, "incl") + "</tbody><tfoot>" + sumRevLine(w.rev_line_net, st.net, "incl", true) +
+      "</tfoot></table><p class=\"fin-sum-rev-said\">" + sumLab(w.rev_credits_share) + " " + sumPct(st.credits_share) + "</p>";
+    var b = m.b2b;
+    var b2b = "<table class=\"fin-t fin-sum-t fin-sum-rev\"><thead><tr><th>" + esc(w.rev_b2b) + "</th><th class=\"n\">" + esc(w.rev_docs) +
+      "</th><th class=\"n\">" + esc(w.rev_sum) + "</th><th class=\"n\">" + esc(w.rev_share_b2b) + "</th></tr></thead><tbody>" +
+      (b.customers.length ? b.customers.map(function (c) {
+        return "<tr><td><bdi>" + esc(c.name) + "</bdi></td><td class=\"n\">" + NF.format(c.count) + "</td><td class=\"n\">" + money2(c.excl) +
+          "</td><td class=\"n\">" + sumPct(c.share) + "</td></tr>";
+      }).join("") : "<tr><td colspan=\"4\" class=\"fin-subtle\">-</td></tr>") + "</tbody><tfoot><tr class=\"fin-total\"><td>" +
+      esc(w.rev_total_b2b) + "</td><td class=\"n\">" + NF.format(b.net.count) + "</td><td class=\"n\"><b>" + money2(b.net.excl) +
+      "</b></td><td class=\"n\"></td></tr></tfoot></table>";
+    var marks = ["refund", "refund_pending", "cancelled", "unknown"];
+    var credits = "<table class=\"fin-t fin-sum-t fin-sum-rev\"><thead><tr><th>" + esc(w.rev_credits) + "</th><th class=\"n\">" +
+      esc(w.rev_docs) + "</th><th class=\"n\">" + esc(w.rev_col_incl) + "</th></tr></thead><tbody>" + marks.map(function (k) {
+        var x = m.credits[k];
+        return "<tr><td>" + esc(w["rev_mark_" + k]) + "</td><td class=\"n\">" + NF.format(x.count) + "</td><td class=\"n\">" +
+          (x.count ? money2(x.incl) : NOT_SET) + "</td></tr>";
+      }).join("") + "</tbody></table>";
+    /* what the month says under it, in the server's words (agreement in number is the server's: revenue.NOTES_SAID) */
+    var notes = (m.notes_said || []).map(function (x) { return x + "."; });
+    var open = !!state.sum.revDocs;
+    var docs = "<p class=\"fin-sum-rev-docs\"><button type=\"button\" class=\"fin-linkbtn\" data-sum-rev-docs=\"1\" aria-expanded=\"" + open +
+      "\">" + esc(w.rev_documents) + " (" + NF.format(m.documents.length) + ")</button></p>" + (open && m.documents.length
+      ? "<div class=\"fin-tw\" data-list=\"" + esc(listKey() + "#sum-rev") + "\"><table class=\"fin-t fin-sum-t fin-sum-revdocs\"><thead><tr>" +
+        ["rev_col_number", "rev_col_date", "rev_col_doc_type", "rev_col_customer", "rev_col_type_of", "rev_col_incl", "rev_col_excl",
+          "rev_col_mark"].map(function (k) {
+          return "<th" + (k === "rev_col_incl" || k === "rev_col_excl" ? " class=\"n\"" : "") + ">" + esc(w[k]) + "</th>";
+        }).join("") + "</tr></thead><tbody>" + m.documents.map(function (e) {
+          var note = e.kind === "credit"
+            ? "<span class=\"fin-chip" + (e.mark === "unknown" ? " bad" : "") + "\" title=\"" + esc(e.said) + "\">" +
+              esc(w["rev_mark_" + e.mark]) + "</span><span class=\"fin-sub-said\">" + esc(e.said) + "</span>"
+            : e.side === "unclear" ? "<span class=\"fin-sub-said\">" + esc(e.unclear_why || "") + "</span>" : "";
+          if (e.missing) { note += "<span class=\"fin-sub-said fin-badtext\">" + esc(w.rev_missing) + "</span>"; }
+          if (e.incl == null || e.excl == null) { note += "<span class=\"fin-sub-said\">" + esc(w.rev_no_total) + "</span>"; }
+          return "<tr><td class=\"k-sum-ref\"><bdi>" + esc(e.number) + "</bdi></td><td class=\"k-sum-month\">" + d(e.date) + "</td><td class=\"k-sum-revtype\">" +
+            esc(e.type_name) + "</td><td><bdi>" + esc(e.customer) + "</bdi></td><td class=\"k-sum-revside\">" + esc(w["rev_type_" + e.side]) + "</td><td class=\"n\">" +
+            (e.incl == null ? NOT_SET : money2(e.incl)) + "</td><td class=\"n\">" + (e.excl == null ? NOT_SET : money2(e.excl)) +
+            "</td><td class=\"k-sum-revnote\">" + note + "</td></tr>";
+        }).join("") + "</tbody></table></div>" : "");
+    var out = (p.outside_said || []).map(function (x) { return x + "."; }).concat(notes);
+    return panel(head + "<div class=\"fin-sum-revgrid\">" + part(split) + part(students) + part(b2b) + part(credits) + "</div>" +
+      (out.length ? "<div class=\"fin-unpriced fin-sum-issued-out\">" + out.map(function (x) { return "<p>" + esc(x) + "</p>"; }).join("") +
+        "</div>" : "") + docs);
+  }
   /* four small numbers, each opening its own list: the vouchers' balance ("לפי מחזור"), the refunds to execute, the receipts'
      queue (how many waited a week or more, red, with the oldest wait - the server's count by WAIT_LATE_DAYS, the red marks
      of the list; QA 03.12: the oldest alone, one row of 311 days, read as a queue ten months behind), and the books' marks -
@@ -3117,7 +3216,7 @@
     sumFix();
     var c = sumCustomer(state.sum.company);
     return "<div class=\"fin-sum\">" + sumTop(s) + sumFigures(s, c) + sumBoxes(s, c) + sumDebts(s, c) + sumMonths(s, c) +
-      (c ? "" : sumIssued(s) + sumSmall(s)) +
+      (c ? "" : sumIssued(s) + sumRevenue(s) + sumSmall(s)) +
       "</div>";
   }
 
@@ -5047,7 +5146,7 @@
     "actInput", "act", "terms", "idCopy", "pick", "pickAll", "pickClear", "rowAct", "batch", "batchGo", "batchClose",
     "nag", "nagGo", "nagClose", "nagList", "nagUndo",
     "bill", "billEdit", "billGo", "billSave", "billBack", "billClose",
-    "sumCompany", "sumFrom", "sumTo", "sumBox", "sumView", "sumRow", "sumCo", "sumInv", "sumGo"];
+    "sumCompany", "sumFrom", "sumTo", "sumBox", "sumView", "sumRow", "sumCo", "sumInv", "sumGo", "sumRevMonth", "sumRevDocs"];
   function focusKey() {
     var a = document.activeElement;
     if (!a || a === root || !root.contains(a) || !a.dataset) { return ""; }
@@ -5577,7 +5676,7 @@
       "[data-books-fill],[data-books-all],[data-books-month],[data-nag],[data-nag-go],[data-nag-close],[data-nag-list],[data-nag-undo]," +
       "[data-bill-edit],[data-bill-go],[data-bill-save],[data-bill-back],[data-bill-close]," +
       "[data-id-copy],[data-id-retry],[data-bank-retry],[data-vat-retry],[data-ask],[data-whats-new]," +
-      "[data-sum-box],[data-sum-view],[data-sum-row],[data-sum-co],[data-sum-inv],[data-sum-go]");
+      "[data-sum-box],[data-sum-view],[data-sum-row],[data-sum-co],[data-sum-inv],[data-sum-go],[data-sum-rev-docs]");
     if (!el || !root.contains(el)) { return; }
     /* 1.1: a row picked for a batch, every row, none; the row's own button; the batch's button, its "שמירה", its close */
     if (el.dataset.pick || el.dataset.pickAll || el.dataset.pickClear) {
@@ -5740,6 +5839,12 @@
       if (sf.from === el.dataset.sumBox && sf.to === el.dataset.sumBox) { sf.from = ""; sf.to = ""; }
       else { sf.from = el.dataset.sumBox; sf.to = el.dataset.sumBox; }
       sumFix(); sumDueUsed("box"); redraw(); return;
+    }
+    if (el.dataset.sumRevDocs) {
+      /* the month's documents, opened and closed under the revenue report (slice 1 of spec §12) */
+      state.sum.revDocs = !state.sum.revDocs;
+      use("sum_revenue", { open: !!state.sum.revDocs });
+      redraw(); return;
     }
     if (el.dataset.sumView) {
       state.sum.view = el.dataset.sumView === "all_invoices" ? "all_invoices" : "by_customer";
@@ -5930,7 +6035,8 @@
   var SUM_TYPE_MS = 1000, SUM_TYPED = 0, SUM_WAIT = null, SUM_TIMER = null;
   function sumListOf(el) {
     var ds = el && el.dataset;
-    return !ds ? "" : ds.sumCompany !== undefined ? "company" : ds.sumFrom !== undefined ? "from" : ds.sumTo !== undefined ? "to" : "";
+    return !ds ? "" : ds.sumCompany !== undefined ? "company" : ds.sumFrom !== undefined ? "from" : ds.sumTo !== undefined ? "to"
+      : ds.sumRevMonth !== undefined ? "rev" : "";
   }
   function sumLater() {
     clearTimeout(SUM_TIMER);
@@ -5950,6 +6056,10 @@
       f.company = c.value; f.open = {};
       sumFix();
       use("sum_company", { pick: f.company ? "one" : "all" });
+    } else if (c.list === "rev") {
+      /* the revenue report's month (08.12): its usage event carries the month's key, a period of the vocabulary */
+      f.rev = c.value; f.revDocs = false;
+      use("sum_revenue", { period: sumRevMonth() });
     } else if (c.list === "from") {
       f.from = c.value;
       if (!f.to || sk.indexOf(f.to) < sk.indexOf(f.from)) { f.to = f.from; }

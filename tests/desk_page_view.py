@@ -294,28 +294,42 @@ def issued_docs() -> list:
             student(70600, doc_type=3, total="1000"), doc(50603, doc_type=1, day="2026-11-06", card="20009", excl="4000")]
 
 
-def issued_part(view: dict, reading: dict, state: str = "ok", reasons=(), docs: list | None = None) -> dict:
-    """The summary's invoices issued as app/desk/books.py merge lays them: the books computed over the reading on a
-    synthetic copy (issued_docs), from a part of `state`."""
+def books_summary(view: dict, reading: dict, state: str = "ok", reasons=(), docs: list | None = None) -> dict:
+    """The summary as app/desk/books.py merge lays the books on it: the books computed over the reading on a synthetic
+    copy (issued_docs), from a part of `state`."""
     from app.desk import books as db
     from tests.test_desk_books import copy
     from tests.test_desk_invoices import KEYS
 
     part = db.compute(reading, view, copy(issued_docs() if docs is None else docs), KEYS)
     merged = db.merge(view, dict(part, state=state, reasons=list(reasons), as_of=SUMMARY_AS_OF, key="k"))
-    return merged["summary"]["invoices"]
+    return merged["summary"]
 
 
-def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True, issued: bool = True) -> dict:
+def issued_part(view: dict, reading: dict, state: str = "ok", reasons=(), docs: list | None = None) -> dict:
+    """The summary's invoices issued as merge lays them (rule 13)."""
+    return books_summary(view, reading, state, reasons, docs)["invoices"]
+
+
+def revenue_part(view: dict, reading: dict, state: str = "ok", reasons=(), docs: list | None = None) -> dict:
+    """The summary's revenue report as merge lays it (rule 14, 08.12)."""
+    return books_summary(view, reading, state, reasons, docs)["month_report"]
+
+
+def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True, issued: bool = True,
+                 revenue: bool = True) -> dict:
     """GET /api/desk's view of `reading` (summary_reading by default) as the server sends it to a reader of these boards,
-    with the invoices issued the books lay on the summary (rule 13) unless `issued` is False. Only those: the books' card
-    and the other parts merge lays stay as a reading without the books has them."""
+    with the invoices issued (rule 13) and the month's revenue report (rule 14) the books lay on the summary, unless
+    `issued` or `revenue` is False. Only those: the books' card and the other parts merge lays stay as a reading without
+    the books has them."""
     from datetime import date
 
     from app.desk import view as fd
 
     reading = reading or summary_reading()
     v = fd.build_view(reading, date.fromisoformat(SUMMARY_TODAY))
-    if issued and isinstance(v.get("summary"), dict) and v["summary"].get("state") == "ok":
-        v["summary"] = dict(v["summary"], invoices=issued_part(v, reading))
+    if (issued or revenue) and isinstance(v.get("summary"), dict) and v["summary"].get("state") == "ok":
+        laid = books_summary(v, reading)
+        v["summary"] = dict(v["summary"], **({"invoices": laid["invoices"]} if issued else {}),
+                            **({"month_report": laid["month_report"]} if revenue else {}))
     return fd.json_safe(fd.visible_part(v, b2c, b2b))

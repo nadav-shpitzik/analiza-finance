@@ -109,6 +109,7 @@ from . import b2b_books
 from . import b2b_paid
 from . import dismissals as dz
 from . import invoices as inv
+from . import revenue as rv
 from . import summary as sm
 from .dismissals_store import DismissalRefused
 from .reading import AC, ACCOUNTS_BOARD, B2, SC, masked
@@ -655,6 +656,21 @@ def invoices_of(documents: list, sides: dict, keys: dict, today: Any, b2b_cited:
         return {"error": type(exc).__name__}
 
 
+def revenue_of(documents: list, sides: dict, keys: dict, today: Any, b2b_cited: set, sc_raw: list, b2_view: list) -> dict:
+    """The month's revenue report (app/desk/revenue.py; Chava 08.12, slice 1 of the spec's §12.4) over the summary's months,
+    on the same copy, sides and keys as the invoices by month, each credit marked by evidence, and the month it opens on
+    (`default`) - or {"error": its class}: the rest of the part is shown all the same, and the summary says it is missing."""
+    try:
+        day = date.fromisoformat(str(today))
+        months = sm.table_months(day)
+        out = rv.month_reports(documents, sides, keys, months, b2b_cited, rv.credit_marks(documents, sc_raw, b2_view),
+                               UNCLEAR_WHY)
+        return dict(out, default=rv.default_month(day, months))
+    except Exception as exc:  # noqa: BLE001 - said by class: no document, name or amount reaches the log
+        logger.error("desk books: the month's revenue report was not computed (%s)", type(exc).__name__)
+        return {"error": type(exc).__name__}
+
+
 def b2b_part(rows: list, documents: list, ev: dict, sides: dict, cited: set, today: Any,
              keys: Optional[dict] = None, d4_numbers: Any = ()) -> tuple:
     """(FR-D2's proposals with their marks and FR-D4's days, the months in two sides, the numbers D4 proposes that a
@@ -753,6 +769,8 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
 
     documents = shown_docs
     invoices = invoices_of(documents, sides, keys, view.get("today"), cited_numbers(b2_raw, B2["invoice"]))
+    # 08.12 (Chava): the month's revenue report, on the same documents and sides, its credits marked by evidence
+    report = revenue_of(documents, sides, keys, view.get("today"), cited_numbers(b2_raw, B2["invoice"]), sc_raw, b2_view)
     by_words: dict = defaultdict(list)
     for r in view_rows:
         words = name_words(person_name(r.get("name")))  # "X | השלמת תשלום" is X's row; its full name is shown
@@ -794,7 +812,8 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
     return {"marks": marks, "notes": notes, "fills": fills, "receipts": receipts, "reading_at": reading.get("read_at"),
             "b2b_fills": b2_fills, "b2b_months": b2_months,
             "students": _newest(lists["students"]), "companies": _newest(lists["companies"]),
-            "unclear": _newest(lists["unclear"]), "vouchers": vouchers, "invoices": invoices, "places": places,
+            "unclear": _newest(lists["unclear"]), "vouchers": vouchers, "invoices": invoices, "month_report": report,
+            "places": places,
             "counts": dict(Counter(places.values())), "buckets": {i: e["bucket"] for i, e in analysis["rows"].items()}}
 
 
@@ -977,7 +996,11 @@ def merge(view: dict, part: dict) -> dict:
                                        said(shown["state"], shown["reasons"], held=sm.BOOKS_HELD_SAID), laid,
                                        # 07.12 (Chava for Pini): the books' invoices by month, from the part shown, held too
                                        invoices=invoices, invoices_said=said(shown["state"], shown["reasons"],
-                                                                             held=sm.INV_HELD_SAID, none=sm.INV_NONE_SAID))
+                                                                             held=sm.INV_HELD_SAID, none=sm.INV_NONE_SAID),
+                                       # 08.12 (Chava): the month's revenue report, from the same part, held too
+                                       report=part.get("month_report"),
+                                       report_said=said(shown["state"], shown["reasons"], held=sm.REV_HELD_SAID,
+                                                         none=sm.REV_NONE_SAID))
     return out
 
 

@@ -51,6 +51,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import threading
 import time
 from datetime import datetime
@@ -114,7 +115,12 @@ EXPORT_LINK_S = 120
 EXPORT_KEY_CONTEXT = b"analiza-finance-desk-export|"
 # the lists a total or a file is of: the students', the companies', the aging by customer, and since D4 the students by
 # cohort - a list of the students' tab (`b2c_` opens it for Student Charge's members, `_opens`)
-TABS = ("b2c", "b2b", "b2b_customers", "b2c_cohorts")
+# the lists a total is asked of, and the files: the lists, and (08.12) the month's revenue report under the summary,
+# `summary_revenue` (app/desk/revenue_export.py), for a member of both charge boards only, as the summary itself
+LIST_TABS = ("b2c", "b2b", "b2b_customers", "b2c_cohorts")
+TABS = LIST_TABS + ("summary_revenue",)
+BOTH_BOARDS = frozenset({"summary_revenue"})
+MONTH_KEY = re.compile(r"20\d{2}-(?:0[1-9]|1[0-2])")
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # How the desk is used (analiza-metrics' limits, app/finance_api.py at da671b2): the page sends its events in batches -
 # when 20 wait, 30 seconds after the first, and when it goes out of sight - so an hour of steady work is some 120 batches
@@ -404,7 +410,10 @@ def _gated(request: Request, endpoint: str) -> Any:
 
 def _opens(got: Visitor, tab: str) -> bool:
     """Whether this reader may see a list of this tab: the students' for Student Charge's members, the companies' and
-    their aging for B2B Charge's. Only True opens one: None (the members could not be read) is no."""
+    their aging for B2B Charge's, the summary's revenue report for a member of both (08.12, as the summary). Only True
+    opens one: None (the members could not be read) is no."""
+    if tab in BOTH_BOARDS:
+        return got.b2c is True and got.b2b is True
     return (got.b2c if tab.startswith("b2c") else got.b2b) is True
 
 
@@ -565,7 +574,23 @@ def _filtered(whole: dict, tab: str, state: str, period: str, customer: str, q: 
         return filter_cohorts(whole["b2c"].get("cohorts"), q)
     if tab == "b2b":
         return filter_b2b(whole["b2b"], state, customer, q)
+    if tab == "summary_revenue":   # 08.12: the documents of the report's month, as the summary holds it (held too)
+        if state or customer or q:
+            raise ValueError("the revenue report takes its month only")
+        return list(revenue_month(whole, period)["documents"])
     return filter_customers(whole["b2b"]["customers"], q)
+
+
+def revenue_month(whole: dict, period: str) -> dict:
+    """The month `period` of the summary's revenue report (summary.books_revenue), current or held; ValueError when the
+    summary, its report or that month is not there (`none`, `error`, a month outside its table)."""
+    rev = (whole.get("summary") or {}).get("month_report") if isinstance(whole.get("summary"), dict) else None
+    if not isinstance(rev, dict) or rev.get("state") not in ("ok", "held") or not isinstance(rev.get("by_month"), dict):
+        raise ValueError("no revenue report")
+    month = rev["by_month"].get(period)
+    if not isinstance(month, dict):
+        raise ValueError("no such month in the report")
+    return month
 
 
 @router.get("/api/desk/totals")
@@ -582,7 +607,7 @@ def desk_totals(request: Request, tab: str = "b2c", state: str = "", period: str
     if isinstance(got, JSONResponse):
         return got
     _cfg, st, visitor = got
-    if tab not in TABS:
+    if tab not in LIST_TABS:   # the revenue report has no total of its own to ask: the part says every one
         return err(400, "unknown_tab")
     if not _opens(visitor, tab):
         audit(visitor.identity, "desk-totals", "not_a_member")
@@ -642,6 +667,9 @@ def _bad_filter(body: ExportBody) -> bool:
     id, a search outside the exportable alphabet, or the cohorts with anything but the search. The link's and (D4) the
     students' table's alike."""
     states = B2C_STATES if body.tab == "b2c" else B2B_STATES
+    if body.tab == "summary_revenue":   # 08.12: a month of the report, and nothing else
+        return bool(body.state or body.customer or body.q or MONTH_KEY.fullmatch(body.period) is None
+                    or len(body.taken) > 40 or len(body.books) > BOOKS_KEY_MAX)
     return bool((body.tab == "b2c_cohorts" and (body.state or body.period or body.customer))
                 or (body.state and body.state != "tasks" and body.state not in states) or len(body.period) > 32
                 or len(body.q) > 100 or len(body.taken) > 40 or len(body.books) > BOOKS_KEY_MAX
@@ -721,13 +749,16 @@ def desk_export_file(request: Request, tab: str = "b2c", state: str = "", period
         _audit_link(u, "link_expired")
         return err(403, "link_expired")
     st = desk_state(request.app.state, cfg)
-    member = st.members.member(u, STUDENT_CHARGE if tab.startswith("b2c") else B2B_CHARGE)
-    if member is None:
-        _audit_link(u, "members_unknown")
-        return err(503, "members_unavailable")
-    if not member:
-        _audit_link(u, "not_a_member")
-        return err(403, "not_a_board_member")
+    boards = ((STUDENT_CHARGE, B2B_CHARGE) if tab in BOTH_BOARDS
+              else (STUDENT_CHARGE if tab.startswith("b2c") else B2B_CHARGE,))
+    for board in boards:   # each board asked again, as the gate does: one that cannot be read, or is no, closes it
+        member = st.members.member(u, board)
+        if member is None:
+            _audit_link(u, "members_unknown")
+            return err(503, "members_unavailable")
+        if not member:
+            _audit_link(u, "not_a_member")
+            return err(403, "not_a_board_member")
     got = _export_parts(cfg, st, u, tab, state, period, q, taken, customer, books)
     if isinstance(got, JSONResponse):
         return got
@@ -751,6 +782,13 @@ def desk_export_file(request: Request, tab: str = "b2c", state: str = "", period
                                                                      state_label=COHORTS_WORD,
                                                                      period_label="כל המחזורים עם מחיר"))
         name, ascii_name = cohorts_file_names(q, today)
+    elif tab == "summary_revenue":
+        # 08.12: the month's revenue report in Chava's layout, from the summary's part as the page shows it
+        from .revenue_export import revenue_file_names, revenue_workbook
+
+        rev = whole["summary"]["month_report"]
+        data = revenue_workbook(rev, period, about)
+        name, ascii_name = revenue_file_names(rev["by_month"][period]["label"], period, today)
     elif tab == "b2b_customers":
         # a company is monday's "חברה" (round 3); only the view keeps its name "לפי לקוח"
         data = customers_workbook(rows, dict(about, state_label="לפי לקוח", period_label="כל החברות עם חיוב פתוח"))
