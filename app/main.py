@@ -440,6 +440,13 @@ def tick_email(company: str, summary: dict, message: str, base_url: str) -> dict
     items = []
     if summary.get("run_id") is not None:
         items.append(f"סבב {summary['run_id']}: {summary.get('probed', 0)} קריאות ב-{summary.get('elapsed_s', 0)} שניות")
+    abandoned = summary.get("abandoned") or []
+    if abandoned:  # a run killed mid-way (08.12): Make got an error page, and this tick closed its row as a crash
+        ids = ", ".join(str(i) for i in abandoned)
+        one = len(abandoned) == 1
+        said = f"סבב {ids} לא הסתיים" if one else f"הסבבים {ids} לא הסתיימו"
+        items.append(f"{said}: השירות נעצר באמצע, ומייק קיבל שגיאה במקום תשובה. הסבב הזה רשם "
+                     + ("אותו" if one else "אותם") + " כנפילה")
     if summary.get("catching_up"):
         items.append("העותק עוד משלים את ההעתקה: חור במספור לא נבדק עד שהחזית מגיעה לסוף")
     health = base_url.rstrip("/") + "/health"

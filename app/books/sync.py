@@ -52,7 +52,10 @@ every id. books-check prints the largest gap in the real books: 7 empty ids in A
 window of 50 has a wide margin.
 
 Every document is saved as it is read, every read is bounded by what is left of the box, and the run's row
-is finished whatever happens.
+is finished whatever happens - in the process. A process that is stopped from outside (08.12: the platform cut the
+07:00 tick after 40 s, Make got Google's 502) finishes nothing, so the next run, under the same lock and before its own
+row, closes every row of the company left open as `crashed` (`abandoned` names them): the way back is then said, as
+after a crash the code saw.
 """
 
 from __future__ import annotations
@@ -104,6 +107,8 @@ class _Run:
         self.client, self.store, self.company = client, store, company
         self.box_s, self.clock = box_s, clock
         self.started = clock()
+        # before this run's own row: the session's lock says a row left open is a run whose process stopped (08.12)
+        self.abandoned = store.close_abandoned(company)
         self.run_id = store.start_run(company, trigger, None)
         self.summary = {
             "run_id": self.run_id, "company": company, "trigger": trigger, "from_id": None, "to_id": None,
@@ -112,8 +117,11 @@ class _Run:
             "canary": None, "drafts": 0, "rechecked": 0, "recent": 0, "swept": 0, "sweep": None, "missing": 0, "gone": 0,
             "complete": False, "failing": False, "catching_up": False, "holes": None, "missing_valid": 0, "stuck_day": 0,
             "ok": True, "reasons": [], "alert": False, "note": None, "masked_fields": {}, "clean": {},
+            "abandoned": self.abandoned,
         }
         self.notes: list = []
+        if self.abandoned:
+            self.notes.append(f"{len(self.abandoned)} runs that never finished were closed as crashed")
         self.seen: dict = {}  # id -> the outcome of its read in this run: no id is read twice
         self.waiting: set = set()  # ids in books_retry, as this run knows them
         self.sweep_late = False  # the weekly sweep's open pass began more than a week ago

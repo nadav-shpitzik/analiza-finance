@@ -18,6 +18,8 @@ from .doctypes import DRAFT_STATUS, INFERRED, VALID_STATUS, role
 from .parse import DOCUMENT_COLUMNS, LINE_COLUMNS, line_key
 
 CONNECT_TIMEOUT_S = 10
+# the note on a run row closed by the next run (close_abandoned): its process stopped before the row was finished
+ABANDONED_NOTE = "abandoned: the run's process stopped before it finished; closed as crashed by the next run"
 # the desk (D3) asks inside a person's request: a database that does not answer is said within seconds, not ten
 DESK_CONNECT_TIMEOUT_S = 3
 STATEMENT_TIMEOUT = "15s"
@@ -121,6 +123,23 @@ class BooksStore:
                 "INSERT INTO books_sync_runs (company, trigger, from_id) VALUES (%s, %s, %s) RETURNING run_id",
                 (company, trigger, from_id),
             ).fetchone()[0]
+
+    def close_abandoned(self, company: str) -> list:
+        """The run rows of this company that never finished, closed as `crashed`; their run ids, oldest first.
+
+        Only inside `session`, whose lock says no run of the company is going on, and before the run's own row is
+        written: an open row is a run whose process stopped in the middle - killed by the platform, with no `finally`
+        and no `record_crash` (08.12: the 07:00 tick got Google's 502 after 40 s, and the 08:00 tick said nothing, since
+        it compared with the last run that finished). Closed as a crash, the next tick says the way back ('חזר לתקין')
+        as it does after a crash the code saw. A row older than the last finished run changes no alert: `last_reasons`
+        reads the newest finished run by id, so the rows left open before this was built are closed quietly."""
+        with _guard():
+            rows = self._conn.execute(
+                "UPDATE books_sync_runs SET finished_at = now(), complete = false, ok = false, reasons = %s, note = %s "
+                "WHERE company = %s AND finished_at IS NULL RETURNING run_id",
+                (["crashed"], ABANDONED_NOTE, company),
+            ).fetchall()
+        return sorted(r[0] for r in rows)
 
     def finish_run(self, run_id: int, summary: dict) -> None:
         import json

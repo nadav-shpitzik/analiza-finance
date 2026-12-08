@@ -1108,6 +1108,74 @@ def test_the_way_back_from_a_crash_before_the_run_is_said(books_app, monkeypatch
     assert down["alert"] is True and back["alert"] is True and back["message"].endswith("חזר לתקין.")
 
 
+def open_run(url, company=DEMO):
+    """What a tick killed from outside leaves: its row as start_run wrote it, never finished (08.12: Google's 502)."""
+    with psycopg.connect(url) as conn:
+        return conn.execute("INSERT INTO books_sync_runs (company, trigger) VALUES (%s, 'http') RETURNING run_id",
+                            (company,)).fetchone()[0]
+
+
+def run_row(url, run_id):
+    with psycopg.connect(url) as conn:
+        return conn.execute("SELECT finished_at IS NOT NULL, ok, complete, reasons, note FROM books_sync_runs "
+                            "WHERE run_id = %s", (run_id,)).fetchone()
+
+
+@needs_pg
+def test_a_tick_killed_from_outside_is_closed_as_a_crash_and_the_way_back_is_said(books_app, pg):
+    """08.12: the 07:00 tick's process was stopped after 40 s (Make got Google's 502 page) and left its row open; the
+    08:00 tick compared with the last run that finished and said nothing, so the 502 email was the last word."""
+    client, _ = books_app
+    auth = {"Authorization": f"Bearer {SYNC_KEY}"}
+    assert client.post("/api/books/tick", headers=auth).json()["alert"] is False
+    killed = open_run(pg)
+    back = client.post("/api/books/tick", headers=auth).json()
+    assert back["ok"] is True and back["abandoned"] == [killed] and back["run_id"] > killed
+    assert back["alert"] is True and back["message"] == "ספרי חשבשבת (demo): חזר לתקין."
+    assert back["email"]["subject"] == "ספרי חשבשבת (demo): חזר לתקין"
+    assert f"סבב {killed} לא הסתיים" in back["email"]["html"] and "רשם אותו כנפילה" in back["email"]["html"]
+    finished, ok, complete, reasons, note = run_row(pg, killed)
+    assert finished and ok is False and complete is False and reasons == ["crashed"] and note.startswith("abandoned")
+    again = client.post("/api/books/tick", headers=auth).json()
+    assert again["abandoned"] == [] and again["alert"] is False  # said once
+
+
+@needs_pg
+def test_a_row_left_open_before_a_run_that_finished_is_closed_quietly(pg, clock, monkeypatch):
+    """The rows left open before this was built (the 07:00 tick of 08.12, then the 08:00 tick finished): closed on the
+    first tick after the deploy, with no alert - the way back was already behind them."""
+    monkeypatch.setitem(sync.FIRST_ID, DEMO, 100)
+    vendor = Vendor(books(*[(sid, 1) for sid in range(100, 106)]))
+    tick(vendor, pg, clock)
+    killed = open_run(pg)
+    with psycopg.connect(pg) as conn:  # the next tick, which finished before this code existed
+        conn.execute("INSERT INTO books_sync_runs (company, trigger, finished_at, complete, ok, reasons) "
+                     "VALUES (%s, 'http', now(), true, true, '{}')", (DEMO,))
+    after = tick(vendor, pg, clock)
+    assert after["abandoned"] == [killed] and after["ok"] is True and after["alert"] is False
+    assert run_row(pg, killed)[3] == ["crashed"]
+
+
+@needs_pg
+def test_only_this_companys_open_rows_are_closed(pg, clock, monkeypatch):
+    """The lock is per company: an open row of another company may be a run that is going on now."""
+    monkeypatch.setitem(sync.FIRST_ID, DEMO, 100)
+    vendor = Vendor(books(*[(sid, 1) for sid in range(100, 103)]))
+    other = open_run(pg, "wizdb2245n5")
+    mine = open_run(pg)
+    assert tick(vendor, pg, clock)["abandoned"] == [mine]
+    assert run_row(pg, other)[0] is False and run_row(pg, mine)[0] is True
+
+
+def test_the_email_names_the_runs_that_never_finished():
+    one = main.tick_email("demo", {"reasons": [], "alert": True, "abandoned": [7]}, "m", "https://x")
+    two = main.tick_email("demo", {"reasons": [], "alert": True, "abandoned": [7, 8]}, "m", "https://x")
+    none = main.tick_email("demo", {"reasons": [], "alert": True, "abandoned": []}, "m", "https://x")
+    assert "סבב 7 לא הסתיים" in one["html"] and "רשם אותו כנפילה" in one["html"]
+    assert "הסבבים 7, 8 לא הסתיימו" in two["html"] and "רשם אותם כנפילה" in two["html"]
+    assert "לא הסתיים" not in none["html"]
+
+
 @needs_pg
 def test_an_id_queued_as_jumped_is_stuck_from_its_first_failure_not_from_its_queueing(pg, clock, monkeypatch):
     """The review's minor note: first_failed_at of a jumped id was the time it was queued."""
