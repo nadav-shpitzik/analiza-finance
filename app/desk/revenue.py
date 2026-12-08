@@ -36,26 +36,36 @@ THE RULES.
 6. THE SPLIT (her ב): each side's net before VAT and its share of the three together. The students' net here is before
    VAT, the books' own `total_excl`, never their with-VAT net divided: that is how her sum of the students closes (the
    spec's §12.2).
-7. A SHARE is a percent to one decimal, half up, of a total that is not zero; else None.
-8. A CREDIT'S MARK (`credit_marks`; the spec's §12.4), by evidence only, the first that fits:
-   a. "החזר כספי" (`refund`): a Student Charge row cites it in "אסמכתת זיכוי" (`text_mm8fjzfj`, readable) and
-      says the refund was made - "תשלום הוחזר" or "הוחזר חלקי" by index, a "סכום החזר" above zero, or a "תאריך החזר".
-   b. "החזר כספי, טרם הועבר" (`refund_pending`): such a row with a "סכום לזיכוי" above zero and no refund made yet (the
-      desk's "החזר לביצוע").
+7. A SHARE is a percent to one decimal, half up, of a total above zero; else None (a month of credits alone has no
+   shares). Each is rounded alone, so the shares of a whole may sum to 99.9 or 100.1.
+8. A CREDIT'S MARK (`credit_marks`; the spec's §12.4), by evidence only - never by what is missing (the norm "היעדר
+   תנועה אינו ראיה"; the hostile review of 08.12) - the first that fits:
+   a. "החזר כספי" (`refund`): a Student Charge row cites it in "אסמכתת זיכוי" (`text_mm8fjzfj`, readable) and its
+      status says the money went back - "תשלום הוחזר" or "הוחזר חלקי" by index.
+   b. "החזר כספי, טרם הועבר" (`refund_pending`): such a row in "שולם" with a "סכום לזיכוי" above zero and no refund
+      typed (the desk's "החזר לביצוע").
+      A row the desk flags as contradicting itself - a refund amount or day on a status that says none went out, an
+      approved amount on a status other than "שולם" - decides nothing (`row_contradicts`, view.py's exceptions).
    c. "ביטול חשבונית" (`cancelled`), by any of three:
       - a live B2B Charge row below zero cites it (`b2b_credit_row`: monday recorded the cancellation);
       - it names, in its own text (`refs_in_text`), tax invoices of its card (type 1, each the one valid document of its
-        number) that no receipt names, and it is their sum within the tolerance (`cancels_invoice`, b2b_books'
-        `cancelled_pairs` rule) or less (`reduces_invoice`): money never came in on them, so none went back;
-      - on its card, a new invoice of the same amount with VAT (within the tolerance) was issued after it, within
-        REISSUE_DAYS (`reissued`): the invoice was cancelled and issued again. Each new invoice answers one credit, the
-        earliest first.
-   d. "לא זוהה" (`unknown`), with why: a row cites it with no refund (`cited_without_refund`); it names a document money
-      came in on - an invoice-receipt, or a tax invoice a receipt names (`credit_of_paid_document`: a refund or a
-      cancellation, not known); it names a number the copy does not hold as one valid document (`named_not_in_copy`); or
-      nothing (`no_evidence`).
-   No row citing a credit is never by itself evidence of a cancellation (the norm "היעדר תנועה אינו ראיה"). The lines in
-   the books (`base_move_id`) are not read: what that field holds is not verified.
+        number) and is their sum within the tolerance (`cancels_invoice`) or less (`reduces_invoice`) - and for each of
+        them there is evidence money did not come in: at least one charge row cites it in "אסמכתת חשבונית" and every
+        one says "לא שולם" (`_invoice_rows`), no receipt names it, a range whole (`_paid_numbers`), and no other credit
+        names it (`named_twice`: b2b_books' `cancelled_pairs` guard). With no row saying so it is not known
+        (`invoice_payment_unknown`): a receipt that names no invoice is not seen here;
+      - on its card, by the card's key, a new invoice of the same amount with VAT (within the tolerance) was issued after
+        it, within REISSUE_DAYS (`reissued`): the invoice was cancelled and issued again. Each new invoice answers one
+        credit, the earliest first. A masked key names no card (`card_of`), so a student's card - keyed by an ID number,
+        masked in the copy - is never tried: two people of one name are two cards.
+   d. "לא זוהה" (`unknown`), with why: a row cites it with no refund (`cited_without_refund`) or contradicts itself
+      (`row_contradicts`); its number is carried by another document too, so a row citing it decides nothing (FR-3,
+      `number_shared`); it names a document money came in on - an invoice-receipt, or one a receipt or a charge row says
+      was paid (`credit_of_paid_document`: a refund or a cancellation, not known); a tax invoice whose payment is not
+      known (`invoice_payment_unknown`) or that another credit names (`named_twice`); a range too long to read
+      (`named_range_long`); a number the copy does not hold as one valid document (`named_not_in_copy`); or nothing
+      (`no_evidence`).
+   The lines in the books (`base_move_id`) are not read: what that field holds is not verified.
 
 WHAT LEAVES: per month of the summary's table, its lines, its customers and its documents (number, date, type, side, the
 customer's name, the card's key when the copy keeps it, the amounts, a credit's mark and why) - to a member of both charge
@@ -70,15 +80,16 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Optional
 
+from ..books.clean import MAX_RANGE
 from ..books.doctypes import VALID_STATUS, role
 from ..recon import receipt_dates as a1
 from ..recon.cards import (INVOICE, INVOICE_RECEIPT, card_of, day_of, money_of, norm_key, norm_name, number_of,
                            side_card, side_of, type_name)
 from .b2b_books import TOL, _live, _one, refs_of
-from .b2b_paid import Books, numbers_named
+from .b2b_paid import RANGE_MAX, Books, numbers_named
 from .invoices import _placed, kind_of, label_of
 from .reading import SC
-from .view import REFUNDED, _q, amount, day
+from .view import BP_PAID, BP_PARTIAL, BP_UNPAID, MONEY_IN, P_PAID, P_UNPAID, REFUNDED, _q, amount, day
 
 ZERO = Decimal("0")
 TENTH = Decimal("0.1")
@@ -129,19 +140,29 @@ MARKS = ("refund", "refund_pending", "cancelled", "unknown")
 MARK_WORDS = {"refund": "החזר כספי", "refund_pending": "החזר כספי, טרם הועבר", "cancelled": "ביטול חשבונית",
               "unknown": "לא זוהה"}
 WHY = ("refund_row", "refund_approved", "b2b_credit_row", "cancels_invoice", "reduces_invoice", "reissued",
-       "cited_without_refund", "credit_of_paid_document", "named_not_in_copy", "named_does_not_fit", "no_evidence")
+       "cited_without_refund", "row_contradicts", "number_shared", "credit_of_paid_document", "invoice_payment_unknown",
+       "named_twice", "named_range_long", "named_not_in_copy", "named_does_not_fit", "no_evidence")
 WHY_SAID = {
-    "refund_row": "שורה בלוח Student Charge מפנה לזיכוי הזה ב\"אסמכתת זיכוי\", ולפיה ההחזר בוצע (בסטטוס "
-                  "התשלום, בסכום החזר או בתאריך החזר).",
-    "refund_approved": "שורה בלוח Student Charge מפנה לזיכוי הזה ב\"אסמכתת זיכוי\", ויש בה סכום לזיכוי שאושר, "
-                       "אבל עוד לא סומן בה שהכסף הוחזר.",
+    "refund_row": "שורה בלוח Student Charge מפנה לזיכוי הזה ב\"אסמכתת זיכוי\", והסטטוס שלה אומר שהכסף הוחזר.",
+    "refund_approved": "שורה בלוח Student Charge מפנה לזיכוי הזה ב\"אסמכתת זיכוי\". היא בסטטוס \"שולם\" ויש בה סכום "
+                       "לזיכוי שאושר, אבל עוד לא סומן בה שהכסף הוחזר.",
     "b2b_credit_row": "שורת זיכוי (סכום שלילי) בלוח B2B Charge מפנה לזיכוי הזה.",
-    "cancels_invoice": "הזיכוי מבטל במלואו את חשבונית מס %s באותו כרטיס, ואין קבלה שמפנה אליה: לא נכנס עליה כסף.",
-    "reduces_invoice": "הזיכוי מקטין את חשבונית מס %s באותו כרטיס, ואין קבלה שמפנה אליה: לא נכנס עליה כסף.",
-    "reissued": "אחרי הזיכוי הופק באותו כרטיס מסמך חדש באותו סכום: %s מ-%s.",
+    "cancels_invoice": "הזיכוי מבטל במלואה את חשבונית המס %s באותו כרטיס. בלוחות החיובים היא מסומנת \"לא שולם\", ואף "
+                       "קבלה לא מפנה אליה.",
+    "reduces_invoice": "הזיכוי מקטין את חשבונית המס %s באותו כרטיס. בלוחות החיובים היא מסומנת \"לא שולם\", ואף קבלה "
+                       "לא מפנה אליה.",
+    "reissued": "אחרי הזיכוי הופק באותו כרטיס, לפי מפתח החשבון, מסמך חדש באותו סכום: %s מ-%s.",
     "cited_without_refund": "שורה בלוח Student Charge מפנה לזיכוי הזה, אבל אין בה החזר שבוצע ולא סכום לזיכוי.",
-    "credit_of_paid_document": "הזיכוי מפנה למסמך %s, שנכנס עליו כסף (חשבונית מס/קבלה, או קבלה שמפנה אליו). אין שורה "
-                               "בלוחות החיובים שמפנה לזיכוי, ולכן לא ידוע אם הכסף הוחזר או שהחשבונית בוטלה.",
+    "row_contradicts": "שורה בלוח Student Charge מפנה לזיכוי הזה, אבל הסטטוס שלה וההחזר שבה סותרים, והיא מסומנת "
+                       "בשולחן כחריגה. אחד מהם לא נכון.",
+    "number_shared": "מספר הזיכוי מופיע בעוד מסמך בעותק נתוני חשבשבת, ולכן שורה בלוחות החיובים שמפנה אליו לא מכריעה.",
+    "credit_of_paid_document": "הזיכוי מפנה למסמך %s, שנכנס עליו כסף: חשבונית מס/קבלה, או מסמך שקבלה או שורה בלוחות "
+                               "החיובים אומרות שהוא שולם. אין שורה שמפנה לזיכוי, ולכן לא ידוע אם הכסף הוחזר או שהחשבונית "
+                               "בוטלה.",
+    "invoice_payment_unknown": "הזיכוי מפנה לחשבונית המס %s באותו כרטיס, ולא ידוע אם נכנס עליה כסף: אין שורה בלוחות "
+                               "החיובים שמסמנת אותה \"לא שולם\".",
+    "named_twice": "הזיכוי מפנה לחשבונית המס %s, וגם זיכוי אחר מפנה אליה, ולכן לא ברור מה מבטל אותה.",
+    "named_range_long": "הזיכוי מפנה בטקסט שלו לטווח של יותר מ-%d מספרים, והטווח לא נקרא." % RANGE_MAX,
     "named_not_in_copy": "הזיכוי מפנה למסמך %s, שאינו בעותק נתוני חשבשבת כמסמך תקף אחד, ואין שורה בלוחות החיובים "
                          "שמפנה לזיכוי.",
     "named_does_not_fit": "הזיכוי מפנה למסמך %s, אבל לא מבטל אותו לפי הכללים: המסמך בכרטיס אחר או מסוג אחר, או שהזיכוי "
@@ -156,17 +177,20 @@ ABOUT = ("מחשבשבת, לפי תאריך המסמך: חשבוניות מס, �
 SPLIT_ABOUT = ("הסכום ללא מע\"מ של כל סוג לקוח בחודש, אחרי הזיכויים שלו, והחלק שלו מהסה\"כ. לקוחות עסקיים: כרטיס של חברה "
                "מלוח החברות, לפי מפתח חשבשבת שלה או לפי החיובים שלה, וגם כרטיס השוברים של משרד הביטחון. לקוחות פרטיים: "
                "כרטיס של סטודנט/ית, כמו בלשונית הסטודנטים. לא ברור של מי: כרטיס שאי אפשר לדעת אם הוא של חברה או של "
-               "סטודנט/ית. הוא לא נספר באף אחד מהשניים, וליד כל מסמך שלו כתוב למה.")
+               "סטודנט/ית. הוא לא נספר באף אחד מהשניים, וליד כל מסמך שלו כתוב למה. כל אחוז מעוגל לבד, ולכן הסכום שלהם "
+               "יכול לצאת 99.9 או 100.1, ובחודש שהסה\"כ שלו לא מעל אפס אין אחוזים.")
 STUDENTS_ABOUT = ("הלקוחות הפרטיים כולל מע\"מ: כמה מסמכים מכל סוג, והסכום שלהם. זיכויים בסכום שלילי, וגם חשבונית מס או "
                   "חשבונית מס/קבלה בסכום שלילי נספרת כזיכוי. נטו: שלוש השורות יחד, גם הכמות. %s: הזיכויים, כחלק "
                   "מחשבוניות המס/קבלה וחשבוניות המס יחד." % _q(CREDITS_SHARE_WORD))
 B2B_ABOUT = ("שורה לכל לקוח עסקי, ללא מע\"מ, אחרי הזיכויים שלו, והחלק שלו מסה\"כ הלקוחות העסקיים. הלקוח הוא החברה בלוח "
-             "החברות שהכרטיס שלה; לכרטיס שאף חברה לא מחזיקה בו, השם של הכרטיס בחשבשבת. מהגדול לקטן.")
-MARKS_ABOUT = ("כל זיכוי של החודש מסומן לפי מה שיש עליו בנתונים, ולא לפי ניחוש. %s: שורה בלוח Student Charge מפנה אליו "
-               "ב\"אסמכתת זיכוי\", ולפיה ההחזר בוצע. %s: שורה כזו, עם סכום לזיכוי שאושר, ובלי סימון שהכסף הוחזר. "
-               "%s: שורת זיכוי בלוח B2B Charge מפנה אליו; או שהוא מפנה בטקסט שלו לחשבונית מס באותו כרטיס, שאין קבלה "
-               "שמפנה אליה, ומבטל אותה או חלק ממנה; או שאחריו, עד %d ימים, הופק באותו כרטיס מסמך חדש באותו סכום. %s: אף "
-               "אחד מאלה, וליד הזיכוי כתוב למה. זיכוי שאין שורה במאנדיי שמפנה אליו לא נחשב בגלל זה לביטול."
+             "החברות שהכרטיס שלה; לכרטיס שאף חברה לא מחזיקה בו, השם של הכרטיס בחשבשבת. מהגדול לקטן. כל אחוז מעוגל לבד.")
+MARKS_ABOUT = ("כל זיכוי של החודש מסומן לפי מה שיש עליו בנתונים, ולא לפי ניחוש או לפי מה שחסר. %s: שורה בלוח "
+               "Student Charge מפנה אליו ב\"אסמכתת זיכוי\", והסטטוס שלה אומר שהכסף הוחזר. %s: שורה כזו בסטטוס \"שולם\", "
+               "עם סכום לזיכוי שאושר. %s: שורת זיכוי בלוח B2B Charge מפנה אליו; או שהוא מפנה בטקסט שלו לחשבונית מס "
+               "באותו כרטיס ומבטל אותה או חלק ממנה, ובלוחות החיובים היא מסומנת \"לא שולם\", אף קבלה לא מפנה אליה, "
+               "וזיכוי אחר לא מפנה אליה; או שאחריו, עד %d ימים, הופק מסמך חדש באותו סכום באותו כרטיס, לפי מפתח "
+               "החשבון. כרטיס שהמפתח שלו לא נשמר בעותק, כמו של סטודנט/ית, לא נבדק כך, כי שני אנשים באותו שם הם שני "
+               "כרטיסים. %s: אף אחד מאלה, וליד הזיכוי כתוב למה. שורה בלוח שסותרת את עצמה לא מכריעה."
                % (_q(MARK_WORDS["refund"]), _q(MARK_WORDS["refund_pending"]), _q(MARK_WORDS["cancelled"]), REISSUE_DAYS,
                   _q(MARK_WORDS["unknown"])))
 # a document on a student's card whose number a B2B Charge row cites (`invoices._placed`): unclear, and why
@@ -192,8 +216,9 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 def share(part: Decimal, whole: Decimal) -> Optional[Decimal]:
-    """Rule 7: `part` as a percent of `whole`, to one decimal, half up; None when `whole` is zero."""
-    if not whole:
+    """Rule 7: `part` as a percent of `whole`, to one decimal, half up; None when `whole` is not above zero (the review
+    of 08.12: a month of credits alone flipped every share's sign). Each is rounded alone, so shares may sum to 99.9."""
+    if whole is None or whole <= 0:
         return None
     return (Decimal(part) * 100 / Decimal(whole)).quantize(TENTH, rounding=ROUND_HALF_UP)
 
@@ -210,19 +235,23 @@ def signed(doc: dict, kind: str) -> dict:
 
 # ---- rule 8: what a credit is -------------------------------------------------------------------------------------------
 def _sc_citations(sc_raw: list) -> dict:
-    """{credit number: the strongest a Student Charge row citing it says}: "done" (a refund made), "approved" (an approved
-    amount not yet refunded), or "cited". Only a readable "אסמכתת זיכוי" cites (A1's `parse_refs`): an unreadable
-    cell is no evidence of what a credit is."""
-    rank = {"cited": 0, "approved": 1, "done": 2}
+    """{credit number: the strongest a Student Charge row citing it says}, read as the desk reads the row (view.py's flags,
+    the review of 08.12): "done" - its status says the money went back ("תשלום הוחזר" or "הוחזר חלקי" by index);
+    "approved" - "שולם" with an approved "סכום לזיכוי" and no refund typed (the desk's "החזר לביצוע"); "contradicts" -
+    a refund amount or day on a status that says none went out, or an approved amount on a status other than "שולם" (the
+    desk's exceptions `refund_amount_on_status`, `refund_date_on_status`, `credit_on_status`: one of them is wrong, so the
+    row decides nothing); else "cited". Only a readable "אסמכתת זיכוי" cites (A1's `parse_refs`): an unreadable cell is
+    no evidence of what a credit is."""
+    rank = {"cited": 0, "contradicts": 1, "approved": 2, "done": 3}
     out: dict = {}
     for r in sc_raw:
         refs = a1.parse_refs(r.get(SC["credit_ref"]))
         if not refs:
             continue
         s_idx = str(r.get(SC["status"] + "#") or "")
-        refund, refund_day = amount(r.get(SC["refund"])), day(r.get(SC["refund_date"]))
+        typed = bool(amount(r.get(SC["refund"]))) or day(r.get(SC["refund_date"])) is not None   # a 0 is no amount
         approved = amount(r.get(SC["credit_approved"])) or ZERO
-        said = ("done" if s_idx in REFUNDED or (refund is not None and refund > 0) or refund_day is not None
+        said = ("done" if s_idx in REFUNDED else "contradicts" if typed or (approved > 0 and s_idx != P_PAID)
                 else "approved" if approved > 0 else "cited")
         for n in refs:
             if rank[said] > rank.get(out.get(n), -1):
@@ -242,28 +271,85 @@ def _b2b_credit_rows(b2_rows: list) -> set:
     return out
 
 
+def _invoice_rows(sc_raw: list, b2_rows: list) -> dict:
+    """{invoice number: what the charge rows citing it in "אסמכתת חשבונית" say of its money} (rule 8c, the review of
+    08.12: "no receipt names it" alone is absence, never evidence): "unpaid" - "לא שולם" on either board; "paid" - money
+    came in on the row (a Student Charge status of MONEY_IN; a B2B Charge payment "שולם" or "שולם חלקית"); "unknown" -
+    any other status, and every number an unreadable cell may name (it may be this one). Only a live B2B charge, not
+    below zero."""
+    out: dict = defaultdict(set)
+
+    def add(nums: Any, said: str) -> None:
+        for n in nums or ():
+            out[str(n)].add(said)
+
+    for r in sc_raw:
+        s_idx = str(r.get(SC["status"] + "#") or "")
+        said = "paid" if s_idx in MONEY_IN else "unpaid" if s_idx == P_UNPAID else "unknown"
+        refs = a1.parse_refs(r.get(SC["invoice"]))
+        if refs is not None:
+            add(refs, said)
+        else:
+            add(a1.loose_numbers(r.get(SC["invoice"])), "unknown")
+    for r in b2_rows:
+        if not _live(r) or (money_of(r.get("amount")) or ZERO) < 0:
+            continue
+        p_idx = str(r.get("payment_idx") or "")
+        said = "paid" if p_idx in (BP_PAID, BP_PARTIAL) else "unpaid" if p_idx == BP_UNPAID else "unknown"
+        nums, readable = refs_of(r)
+        add(nums, said if readable else "unknown")
+    return out
+
+
+def _named_wide(refs: Any) -> set:
+    """Every number a text names, a range's whole up to the copy's own bound (its cleaning keeps no longer range,
+    clean.MAX_RANGE): what a receipt pays, where reading less would say less came in (the review of 08.12)."""
+    out: set = set()
+    for ref in refs or ():
+        a, sep, b = str(ref).strip().partition("-")
+        if sep and a.isdigit() and b.isdigit() and 0 <= int(b) - int(a) <= MAX_RANGE:
+            out |= {str(n) for n in range(int(a), int(b) + 1)}
+        elif not sep and a.isdigit():
+            out.add(str(int(a)))
+    return out
+
+
 def _paid_numbers(documents: list) -> set:
-    """The numbers a valid receipt (type 31) above zero names in its text: money came in on those documents."""
+    """The numbers a valid receipt (type 31) above zero names in its text, ranges whole: money came in on those."""
     out: set = set()
     for d in documents:
         if d.get("status") == VALID_STATUS and role(d.get("doc_type")) == RECEIPT \
                 and (money_of(d.get("total_incl")) or ZERO) > 0:
-            out |= set(numbers_named(d.get("refs_in_text")) or [])
+            out |= _named_wide(d.get("refs_in_text"))
     return out
 
 
-def _named(c: dict, books: Books, paid: set) -> tuple:
-    """What a credit's own text names (rule 8c and 8d): ("cancels_invoice" or "reduces_invoice", None, the numbers) when it
-    names unpaid tax invoices of its card it is the sum of or less; else (None, why it is not known, the numbers), or (None,
-    None, []) when it names none."""
-    named = numbers_named(c.get("refs_in_text")) or []
+def _claims(credits: list) -> dict:
+    """{number: the credits whose own text names it} - an invoice two credits name is cancelled by neither (the rule of
+    b2b_books' `cancelled_pairs`, the review of 02.12, 7c; here a part counts too)."""
+    out: dict = defaultdict(set)
+    for c in credits:
+        for n in numbers_named(c.get("refs_in_text")) or ():
+            out[n].add(c.get("stock_id"))
+    return out
+
+
+def _named(c: dict, books: Books, paid: set, rows: dict, claims: dict) -> tuple:
+    """What a credit's own text names (rule 8c and 8d): ("cancels_invoice" or "reduces_invoice", None, the numbers) when
+    it names tax invoices of its card it is the sum of or less, each named by no other credit and marked "לא שולם" by
+    every charge row citing it (at least one) with no receipt naming it; else (None, why it is not known, the numbers),
+    or (None, None, []) when it names none."""
+    named = numbers_named(c.get("refs_in_text"))
+    if named is None:
+        return None, "named_range_long", []
     if not named:
         return None, None, []
     docs = [(n, _one(books, n)) for n in named]
     absent = [n for n, d in docs if d is None]
     if absent:
         return None, "named_not_in_copy", absent
-    paid_docs = [n for n, d in docs if role(d.get("doc_type")) == INVOICE_RECEIPT or n in paid]
+    paid_docs = [n for n, d in docs
+                 if role(d.get("doc_type")) == INVOICE_RECEIPT or n in paid or "paid" in rows.get(n, ())]
     if paid_docs:
         return None, "credit_of_paid_document", paid_docs
     if any(kind_of(d) != "invoice" or role(d.get("doc_type")) != INVOICE or side_card(d) != side_card(c) for _n, d in docs):
@@ -272,11 +358,17 @@ def _named(c: dict, books: Books, paid: set) -> tuple:
     if size is None or any(t is None for t in totals):
         return None, "named_does_not_fit", named
     whole = sum((abs(t) for t in totals), ZERO)
-    if abs(abs(size) - whole) <= TOL * len(totals):
-        return "cancels_invoice", None, named
-    if abs(size) < whole:
-        return "reduces_invoice", None, named
-    return None, "named_does_not_fit", named
+    how = ("cancels_invoice" if abs(abs(size) - whole) <= TOL * len(totals)
+           else "reduces_invoice" if abs(size) < whole else None)
+    if how is None:
+        return None, "named_does_not_fit", named
+    twice = [n for n in named if len(claims.get(n, ())) > 1]
+    if twice:
+        return None, "named_twice", twice
+    unknown = [n for n in named if rows.get(n) != {"unpaid"}]
+    if unknown:
+        return None, "invoice_payment_unknown", unknown
+    return how, None, named
 
 
 def _order(d: dict) -> tuple:
@@ -287,38 +379,46 @@ def credit_marks(documents: list, sc_raw: list, b2_rows: list) -> dict:
     """Rule 8: {stock id: {"mark", "why", "said"}} for every valid credit of the copy (FR-4's kind)."""
     books = Books(documents)
     cites, b2b_rows, paid = _sc_citations(sc_raw), _b2b_credit_rows(b2_rows), _paid_numbers(documents)
+    rows = _invoice_rows(sc_raw, b2_rows)
     credits = sorted((d for d in documents if kind_of(d) == "credit"), key=_order)
+    claims = _claims(credits)
     out: dict = {}
     later: list = []      # (credit, why it is not known) - rule 8c's reissue is tried on these, the earliest first
     for c in credits:
         n = number_of(c)
-        said = cites.get(n) if n is not None else None
+        # FR-3: a row cites a number, and a number two documents carry names neither (the review of 08.12)
+        own = n is not None and (_one(books, n) or {}).get("stock_id") == c.get("stock_id")
+        said = cites.get(n) if own else None
+        shared = n is not None and not own and (n in cites or n in b2b_rows)
         if said == "done":
             out[c["stock_id"]] = _mark("refund", "refund_row")
             continue
         if said == "approved":
             out[c["stock_id"]] = _mark("refund_pending", "refund_approved")
             continue
-        if n is not None and n in b2b_rows:
+        if own and n in b2b_rows:
             out[c["stock_id"]] = _mark("cancelled", "b2b_credit_row")
             continue
-        how, why, numbers = _named(c, books, paid)
+        how, why, numbers = _named(c, books, paid, rows, claims)
         if how:
             out[c["stock_id"]] = _mark("cancelled", how, ", ".join(numbers))
             continue
-        if said == "cited":
-            why, numbers = "cited_without_refund", []
+        row_why = {"cited": "cited_without_refund", "contradicts": "row_contradicts"}.get(said) or \
+            ("number_shared" if shared else None)
+        if row_why:
+            why, numbers = row_why, []
         later.append((c, why or "no_evidence", numbers))
     used: set = set()
     by_card: dict = defaultdict(list)
     for d in documents:
-        card = side_card(d)
-        if card is not None and kind_of(d) == "invoice" and not d.get("missing"):
-            by_card[card].append(d)
+        key = card_of(d)   # rule 8c by the card's key only: a masked key names no card, and a name is never a match
+        if key is not None and kind_of(d) == "invoice" and not d.get("missing"):
+            by_card[key].append(d)
     for card_docs in by_card.values():
         card_docs.sort(key=_order)
     for c, why, numbers in later:
-        new = _reissue(c, by_card.get(side_card(c)) or [], used)
+        key = card_of(c)
+        new = _reissue(c, by_card.get(key) or [], used) if key is not None else None
         if new is not None:
             used.add(new["stock_id"])
             out[c["stock_id"]] = _mark("cancelled", "reissued", str(new.get("doc_number") or ""),
@@ -329,10 +429,11 @@ def credit_marks(documents: list, sc_raw: list, b2_rows: list) -> dict:
 
 
 def _reissue(c: dict, candidates: list, used: set) -> Optional[dict]:
-    """Rule 8c: the first invoice on the credit's card issued after it (a later id), within REISSUE_DAYS of its date, of
-    its amount with VAT within the tolerance, that answers no other credit."""
+    """Rule 8c: the first invoice on the credit's card, by its key (the review of 08.12: never by a name, as a masked
+    key's side is judged), issued after it (a later id), within REISSUE_DAYS of its date, of its amount with VAT within
+    the tolerance, that answers no other credit."""
     when, size = day_of(c.get("value_date")), money_of(c.get("total_incl"))
-    if when is None or size is None or side_card(c) is None:
+    if when is None or size is None or card_of(c) is None:
         return None
     for d in candidates:
         d_day, d_size = day_of(d.get("value_date")), money_of(d.get("total_incl"))

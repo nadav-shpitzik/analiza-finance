@@ -3132,10 +3132,11 @@
           "rev_col_mark"].map(function (k) {
           return "<th" + (k === "rev_col_incl" || k === "rev_col_excl" ? " class=\"n\"" : "") + ">" + esc(w[k]) + "</th>";
         }).join("") + "</tr></thead><tbody>" + m.documents.map(function (e) {
-          var note = e.kind === "credit"
+          /* a credit's mark and why; and on a card whose side is not clear, why - a credit's too (the review of 08.12) */
+          var note = (e.kind === "credit"
             ? "<span class=\"fin-chip" + (e.mark === "unknown" ? " bad" : "") + "\" title=\"" + esc(e.said) + "\">" +
-              esc(w["rev_mark_" + e.mark]) + "</span><span class=\"fin-sub-said\">" + esc(e.said) + "</span>"
-            : e.side === "unclear" ? "<span class=\"fin-sub-said\">" + esc(e.unclear_why || "") + "</span>" : "";
+              esc(w["rev_mark_" + e.mark]) + "</span><span class=\"fin-sub-said\">" + esc(e.said) + "</span>" : "") +
+            (e.side === "unclear" && e.unclear_why ? "<span class=\"fin-sub-said\">" + esc(e.unclear_why) + "</span>" : "");
           if (e.missing) { note += "<span class=\"fin-sub-said fin-badtext\">" + esc(w.rev_missing) + "</span>"; }
           if (e.incl == null || e.excl == null) { note += "<span class=\"fin-sub-said\">" + esc(w.rev_no_total) + "</span>"; }
           return "<tr><td class=\"k-sum-ref\"><bdi>" + esc(e.number) + "</bdi></td><td class=\"k-sum-month\">" + d(e.date) + "</td><td class=\"k-sum-revtype\">" +

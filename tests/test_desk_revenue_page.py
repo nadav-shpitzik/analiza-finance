@@ -143,6 +143,19 @@ def test_the_months_documents_open_under_their_press_each_with_its_mark_and_why(
     assert '<span class="fin-chip bad" title="%s">%s</span>' % (unknown["said"].replace('"', "&quot;"), rv.MARK_WORDS["unknown"]) in opened
 
 
+def test_review_an_unclear_credit_says_its_mark_and_why_its_side_is_not_clear(page_view):
+    """The hostile review of 08.12, 9: a credit on a card whose side is not clear drew its mark alone, while the file's note
+    says why its side is not clear too."""
+    v = copy.deepcopy(page_view)
+    nov = report_of(v)["by_month"]["2026-11"]
+    at = next(i for i, e in enumerate(nov["documents"]) if e["kind"] == "credit")
+    nov["documents"][at].update(side="unclear", unclear_why="סיבה <בדויה>")
+    cells = doc_rows(panel(render([rcase("2026-11", docs=True)], v)[0]))[at]
+    e = nov["documents"][at]
+    assert cells[4] == rv.CUSTOMER_TYPE["unclear"]
+    assert cells[7] == "%s %s %s" % (rv.MARK_WORDS[e["mark"]], e["said"], "סיבה <בדויה>")
+
+
 def test_a_document_the_books_did_not_find_or_with_no_total_says_so_on_its_line_and_the_month_under_it(page_view):
     v = copy.deepcopy(page_view)
     nov = report_of(v)["by_month"]["2026-11"]

@@ -50,6 +50,11 @@ FILE_SAID = "דוח ההכנסות של %s מתוך \"פיננסים\": מחשב
 SOURCE_LINE = "מחשבשבת, לפי תאריך המסמך. מה כל חלק אומר, וממה הוא בנוי: בגיליון \"%s\"." % INFO_TITLE
 NOT_HERE_SAID = ("הרווח והפסד לפי חשבון ועלות השכר, שבדוח של חווה: הם לא במסמכים, ולכן לא בקובץ הזה. סכום המסמכים יכול "
                  "להיות שונה מרווח והפסד בחשבשבת, למשל בגלל פקודות יומן.")
+# her sheets of documents hold every customer type; the key and the name are the books' (the review of 08.12)
+SHEETS_SAID = ("בכל גיליון מסמכים יש את כל סוגי הלקוחות, והסינון לפי \"%s\" נותן את השורה של כל אחד בגיליון הסיכום. "
+               "\"%s\" הוא השם בחשבשבת, וכרטיס שנמצא לפי החיובים של חברה מוצג בשם החברה. \"%s\" של שש ספרות ומעלה, כמו מספר "
+               "זהות, לא נשמר בעותק נתוני חשבשבת, ולכן התא שלו ריק." % (rv.COLUMNS["type_of"], rv.COLUMNS["card"],
+                                                                     rv.COLUMNS["key"]))
 OTHER_READING_SAID = ("הקובץ נבנה מקריאה של %s, והמסך הציג קריאה של %s: ייתכן שסימוני הזיכויים בקובץ שונים מהמסך.")
 
 
@@ -150,6 +155,7 @@ def _pairs(rev: dict, m: dict, about: dict) -> list:
         ("הופק", datetime.now(LOCAL_TZ).strftime("%d/%m/%Y %H:%M")),
         (rv.DOCS_WORD, m["count"]),
         *[(title, counts[k]) for k, title in DOC_SHEETS],
+        ("גיליונות המסמכים", SHEETS_SAID),
         ("מה בדוח", rv.ABOUT),
         (rv.SPLIT_TITLE, rv.SPLIT_ABOUT),
         (rv.STUDENTS_TITLE, rv.STUDENTS_ABOUT),
@@ -163,8 +169,9 @@ def _pairs(rev: dict, m: dict, about: dict) -> list:
 
 def revenue_book(rev: dict, month: str, about: dict) -> dict:
     """The file as data: {"sheets": [the summary ({title, report, widths}), her three lists ({title, columns, rows,
-    total}), "פרטים" ({title, pairs, widths})]}. `rev`: the summary's `revenue` part (summary.books_revenue) holding `month`
-    in its `by_month`; `about`: the reading and the books' part, as app/desk/routes.py `_export_parts` says them."""
+    total}), "פרטים" ({title, pairs, widths})]}. `rev`: the summary's `month_report` part (summary.books_revenue)
+    holding `month` in its `by_month`; `about`: the reading and the books' part, as app/desk/routes.py `_export_parts`
+    says them."""
     m = rev["by_month"][month]
     sheets: list = [{"title": SUMMARY_SHEET % m["label"], "report": report_rows(m), "widths": list(REPORT_WIDTHS)}]
     for line, title in DOC_SHEETS:

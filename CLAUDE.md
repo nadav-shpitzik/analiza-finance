@@ -496,9 +496,13 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   customer type before VAT with each share ("לא ברור" a side of its own, never swallowed), the students' lines with VAT
   (invoice-receipts, tax invoices, credits and the net, a count and a sum each, and the credits' share), the business
   customers before VAT, one line each with its share, and the month's documents, each credit marked by evidence only
-  (`credit_marks`: "החזר כספי", "החזר כספי, טרם הועבר", "ביטול חשבונית", or "לא זוהה" with why; no row citing a credit is
-  never evidence of a cancellation). The profit and loss by account is slice 2, from the ledger (a new ADR and a schema
-  change). `merge` lays it through `sm.with_books` as `summary.month_report` - **never `revenue`, the year's figure** (a
+  (`credit_marks`: "החזר כספי", "החזר כספי, טרם הועבר", "ביטול חשבונית", or "לא זוהה" with why), never by what is missing
+  (the hostile review of 08.12, six findings, each a `test_review_*`): a cancellation by the invoice a credit names needs
+  a charge row marking that invoice "לא שולם" and none saying otherwise, and no other credit naming it; a reissue is found
+  by the card's key, never a name (a student's masked card is never tried); a row the desk flags as contradicting itself
+  decides nothing; a number two documents carry, nothing (FR-3). A year of documents adds about 0.7 MB to the answer
+  before gzip (measured 08.12, about 30 KB after). The profit and loss by account is slice 2, from the ledger (a new ADR
+  and a schema change). `merge` lays it through `sm.with_books` as `summary.month_report` - **never `revenue`, the year's figure** (a
   test holds it) - held and said as the invoices are (`REV_HELD_SAID`, `REV_NONE_SAID`), to a member of both charge
   boards only. The page (finance.js `sumRevenue`): under "חשבוניות שהופקו לפי חודש", its month chosen (by default the one
   before the desk's, `default_month`), its tables as the part writes them (it picks, never adds), the documents opening

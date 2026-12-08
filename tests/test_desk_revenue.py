@@ -15,7 +15,7 @@ from app.desk import books as db
 from app.desk import revenue as rv
 from app.desk import summary as sm
 from app.desk import view as fd
-from tests.desk_fixtures import b2, sc
+from tests.desk_fixtures import b2, sc, snap
 from tests.test_desk_books import AS_OF, copy, doc, run
 from tests.test_desk_invoices import KEYS
 
@@ -182,6 +182,19 @@ def test_the_split_is_each_sides_net_before_vat_and_its_share_of_the_three():
     assert empty["students"]["credits_share"] is None and empty["b2b"]["customers"] == []
 
 
+def test_review_a_month_whose_total_is_not_above_zero_has_no_shares():
+    """The hostile review of 08.12, 8: a month of credits alone divided by a total below zero, and every share flipped its
+    sign (a side of -150 of -100 was "150%"). Each share is still rounded alone, as the legend says."""
+    docs = [doc(70500, doc_type=3, total="1180", excl="1000"), company(70600, doc_type=3, total="590", excl="500")]
+    part, _v, _r = run([], docs, keys=KEYS)
+    nov = report(part)
+    assert nov["total_excl"] == D("-1500") and [s["share"] for s in nov["split"]] == [None, None, None]
+    assert nov["total_share"] is None and [c["share"] for c in nov["b2b"]["customers"]] == [None]
+    assert nov["students"]["credits_share"] is None
+    assert rv.share(D("-5"), D("-10")) is None and rv.share(D("5"), D("-10")) is None
+    assert [rv.share(D("1"), D("3"))] * 3 == [D("33.3")] * 3 and "99.9" in rv.SPLIT_ABOUT
+
+
 # ---- rule 8: what a credit is ------------------------------------------------------------------------------------------------
 def marks_of(sc_rows=(), docs=(), b2_rows=(), keys=None) -> dict:
     part, _v, _r = run(list(sc_rows), list(docs), list(b2_rows), keys=keys or KEYS)
@@ -193,12 +206,25 @@ def marks_of(sc_rows=(), docs=(), b2_rows=(), keys=None) -> dict:
     return out
 
 
-@pytest.mark.parametrize("row", [dict(st="4"), dict(st="5", refund="1000"), dict(st="1", refund="4000"),
-                                 dict(st="1", refund_date="2026-11-12")])
-def test_a_refund_is_a_student_charge_row_citing_the_credit_that_says_the_money_went_back(row):
-    """8a: "תשלום הוחזר" or "הוחזר חלקי" by index, a "סכום החזר" above zero, or a "תאריך החזר"."""
+@pytest.mark.parametrize("row", [dict(st="4"), dict(st="5", refund="1000"), dict(st="4", refund_date="2026-11-12")])
+def test_a_refund_is_a_student_charge_row_citing_the_credit_whose_status_says_the_money_went_back(row):
+    """8a: "תשלום הוחזר" or "הוחזר חלקי" by index."""
     got = marks_of([sc(1, credit_ref="70500", **row)], [doc(62600), doc(70500, doc_type=3)])
     assert got == {"70500": ("refund", "refund_row")}
+
+
+@pytest.mark.parametrize("row", [dict(st="1", refund="4000"), dict(st="1", refund_date="2026-11-12"),
+                                 dict(st="0", refund="4000"), dict(st="2", credit_approved="4000"),
+                                 dict(st="0", credit_approved="4000"), dict(st="1", credit_approved="4000", refund="100")])
+def test_review_a_row_the_desk_flags_as_contradicting_itself_decides_nothing(row):
+    """The hostile review of 08.12, 4: a refund amount or day on a status that says none went out, or an approved amount on
+    a status other than "שולם", is an exception of the desk ("אחד מהם לא נכון": view.py's `refund_amount_on_status`,
+    `refund_date_on_status`, `credit_on_status`) - never a refund made or approved here."""
+    rows = [sc(1, credit_ref="70500", **row)]
+    got = marks_of(rows, [doc(62600), doc(70500, doc_type=3)])
+    assert got == {"70500": ("unknown", "row_contradicts")}
+    flags = fd.build_view(snap(sc_rows=rows), date(2026, 11, 25))["b2c"]["rows"][0]["flags"]
+    assert {"refund_amount_on_status", "refund_date_on_status", "credit_on_status"} & set(flags), flags
 
 
 def test_an_approved_refund_not_made_yet_is_a_refund_not_transferred_and_a_row_with_neither_is_not_known():
@@ -224,18 +250,65 @@ def test_a_live_b2b_credit_row_citing_it_is_a_cancellation_and_a_cancelled_row_i
     assert marks_of([], docs, rows) == {"70600": ("cancelled", "b2b_credit_row"), "70601": ("unknown", "no_evidence")}
 
 
+UNPAID_DOCS = [doc(50600, doc_type=1, total="1180", excl="1000"), doc(50601, doc_type=1, total="2360", excl="2000"),
+               doc(62600),
+               named(doc(70500, doc_type=3, total="3540", excl="3000.50"), 50600, 50601),   # whole, within 1 ₪ a document
+               doc(50602, doc_type=1, total="1180", excl="1000"),
+               named(doc(70501, doc_type=3, total="590", excl="500"), 50602)]               # half of it
+UNPAID_ROWS = [sc(1, st="0", invoice="50600"), sc(2, st="0", invoice="50601"), sc(3, st="0", invoice="50602")]
+
+
 def test_a_credit_naming_unpaid_tax_invoices_of_its_card_cancels_or_reduces_them():
-    """8c: it names tax invoices of its card, none named by a receipt, and is their sum within the tolerance (whole) or
-    less (part)."""
-    docs = [doc(50600, doc_type=1, total="1180", excl="1000"), doc(50601, doc_type=1, total="2360", excl="2000"),
-            doc(62600),
-            named(doc(70500, doc_type=3, total="3540", excl="3000.50"), 50600, 50601),   # whole, within 1 ₪ a document
-            doc(50602, doc_type=1, total="1180", excl="1000"),
-            named(doc(70501, doc_type=3, total="590", excl="500"), 50602)]               # half of it
-    got = marks_of([], docs)
+    """8c: it names tax invoices of its card that every charge row citing them marks "לא שולם", none named by a receipt,
+    and is their sum within the tolerance (whole) or less (part)."""
+    got = marks_of(UNPAID_ROWS, UNPAID_DOCS)
     assert got == {"70500": ("cancelled", "cancels_invoice"), "70501": ("cancelled", "reduces_invoice")}
-    part, _v, _r = run([], docs, keys=KEYS)
+    part, _v, _r = run(UNPAID_ROWS, UNPAID_DOCS, keys=KEYS)
     assert doc_of(report(part), 70500)["said"] == rv.WHY_SAID["cancels_invoice"] % "50600, 50601"
+    # a company's: B2B Charge's "לא שולם" (payment index 2) is the same evidence; a cancelled row is none
+    docs = [company(50700, excl="1000", total="1180"), named(company(70600, doc_type=3, excl="1000", total="1180"), 50700)]
+    assert marks_of([], docs, [b2(1, payment=fd.BP_UNPAID, invoice="50700")]) == {"70600": ("cancelled", "cancels_invoice")}
+    assert marks_of([], docs, [b2(1, payment=fd.BP_UNPAID, invoice="50700", billing=str(fd.B_CANCELLED))]) == \
+        {"70600": ("unknown", "invoice_payment_unknown")}
+
+
+@pytest.mark.parametrize("rows, why", [
+    ([], "invoice_payment_unknown"),                                                    # no row: nothing is known
+    ([sc(1, st="0", invoice="50600"), sc(2, st="0", invoice="50601")], "invoice_payment_unknown"),   # 50602 has none
+    (UNPAID_ROWS + [sc(4, st="2", invoice="50602")], "invoice_payment_unknown"),        # "יש בעיה" says nothing
+    (UNPAID_ROWS + [sc(4, st="0", invoice="50602 ו-50603")], "invoice_payment_unknown"),  # an unreadable cell may name it
+    (UNPAID_ROWS + [sc(4, st="1", invoice="50602")], "credit_of_paid_document"),        # "שולם": money came in
+])
+def test_review_no_receipt_naming_an_invoice_is_never_by_itself_evidence_money_did_not_come_in(rows, why):
+    """The hostile review of 08.12, 1: "ואין קבלה שמפנה אליה: לא נכנס עליה כסף" was said of an invoice no receipt's text
+    names - absence. A cancellation needs a charge row saying "לא שולם", and no row saying otherwise."""
+    got = marks_of(rows, UNPAID_DOCS)
+    assert got["70501"] == ("unknown", why), got
+    part, _v, _r = run(rows, UNPAID_DOCS, keys=KEYS)
+    said = doc_of(report(part), 70501)["said"]
+    assert "50602" in said and "לא נכנס עליה כסף" not in said
+
+
+def test_review_a_receipt_naming_a_long_range_paid_every_number_in_it_and_a_credit_naming_one_is_not_read():
+    """The hostile review of 08.12, 5: a range longer than RANGE_MAX was dropped whole - a receipt naming 50600-50660
+    paid nothing, and a credit naming such a range said it names nothing."""
+    docs = [doc(50630, doc_type=1, total="1180", excl="1000"), named(doc(80500, doc_type=31, total="1180"), "50600-50660"),
+            named(doc(70500, doc_type=3, total="1180", excl="1000"), 50630),
+            named(doc(70501, doc_type=3, total="1180", excl="1000"), "50000-50200")]
+    rows = [sc(1, st="0", invoice="50630")]
+    got = marks_of(rows, docs)
+    assert got == {"70500": ("unknown", "credit_of_paid_document"), "70501": ("unknown", "named_range_long")}
+    assert str(rv.RANGE_MAX) in rv.WHY_SAID["named_range_long"]
+
+
+def test_review_an_invoice_two_credits_name_is_cancelled_by_neither():
+    """The hostile review of 08.12, 3: two credits naming one unpaid invoice were two cancellations of it (b2b_books'
+    `cancelled_pairs` credits neither; here a part counts too)."""
+    docs = [doc(50600, doc_type=1, total="1180", excl="1000"), doc(62600),
+            named(doc(70500, doc_type=3, total="1180", excl="1000"), 50600),
+            named(doc(70501, doc_type=3, total="590", excl="500"), 50600)]
+    got = marks_of([sc(1, st="0", invoice="50600")], docs)
+    assert got == {"70500": ("unknown", "named_twice"), "70501": ("unknown", "named_twice")}
 
 
 def test_a_credit_naming_a_document_money_came_in_on_is_not_known():
@@ -270,6 +343,31 @@ def test_a_credit_followed_by_a_new_invoice_of_its_amount_on_its_card_is_a_cance
                                   "70502": ("unknown", "no_evidence")}
     part, _v, _r = run([], docs, keys=KEYS)
     assert doc_of(report(part), 70500)["said"] == rv.WHY_SAID["reissued"] % ("62601", "10.11.2026")
+
+
+def test_review_a_reissue_is_found_by_the_cards_key_never_by_a_name():
+    """The hostile review of 08.12, 2: grouped by `side_card`, two students' masked cards of one name were one card, and one
+    student's refund was "cancelled" by another's invoice. A masked key names no card: never tried."""
+    from app.books.clean import clean
+
+    masked = clean("123456789")[0]
+    docs = [issued(doc(62600, day="2026-11-01", card=masked, name="נועה כהן"), 1),
+            issued(doc(70500, doc_type=3, day="2026-11-02", card=masked, name="נועה כהן"), 2),
+            issued(doc(62601, day="2026-11-05", card=masked, name="נועה כהן"), 3)]
+    assert marks_of([], docs) == {"70500": ("unknown", "no_evidence")}
+    keyed = [dict(d, account_key="20003") for d in docs]
+    assert marks_of([], keyed) == {"70500": ("cancelled", "reissued")}
+
+
+def test_review_a_row_citing_a_number_two_documents_carry_decides_neither():
+    """The hostile review of 08.12, 6 (FR-3): one row citing 5000 marked both a credit note 5000 and an invoice-receipt
+    5000 below zero on another card a refund."""
+    docs = [doc(62600), doc(5000, doc_type=3, total="1000"),
+            doc(5000, total="-1000", card="20002", name="נועה כהן") | {"stock_id": 9002}]
+    got = marks_of([sc(1, credit_ref="5000", st="4")], docs)
+    assert got == {"5000": ("unknown", "number_shared")}
+    part, _v, _r = run([sc(1, credit_ref="5000", st="4")], docs, keys=KEYS)
+    assert [e["why"] for e in report(part)["documents"] if e["kind"] == "credit"] == ["number_shared"] * 2
 
 
 def test_a_new_invoice_made_before_the_credit_is_no_reissue_even_on_its_day():
