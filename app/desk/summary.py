@@ -126,7 +126,7 @@ that conversion.
     תקבול" - they have no invoice date in monday - and that is said under the revenue. The vouchers have no month at all:
     out of a cut (`state` "cut"), said where they stand. The books' invoices issued (rule 13) are laid over the cut's
     months, by `with_books`. Nothing outside the table's months, and no line outside the table, in a cut.
-16. THE MONTH'S REVENUE REPORT (08.12, Chava's "סיווג הכנסות במנדיי 11.26"; on the branch until Pini sets its priority):
+16. THE MONTH'S REVENUE REPORT (08.12, Chava's "סיווג הכנסות במנדיי 11.26"; on main since 09.12, Pini's priority):
     app/desk/revenue.py, its docstring the rules, laid by `with_books` as `month_report` from the books part shown (never
     `revenue`, the year's figure); of the whole desk, its month its own, so never in a month cut (rule 15).
 

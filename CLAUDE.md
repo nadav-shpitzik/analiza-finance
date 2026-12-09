@@ -490,8 +490,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   and 1400: everything fits, click and Enter, the way back to the height left, a name typed into "חברה"; the review of
   02.12, `test_review_*`; the QA of 03.12, `test_qa_*`, the computed styles in Chromium too).
 - **The month's revenue report (08.12; Chava's email "סיווג הכנסות במנדיי 11.26"; the docs repo's summary-tab spec §12.4,
-  slice 1), read only, on the branch `claude/nice-mendel-ib2yla` until Pini sets its priority (Nadav 08.12: not on `main`,
-  not deployed):** `app/desk/revenue.py`, its docstring the rules. From the books copy the desk already holds
+  slice 1), read only, on `main` since 09.12, when Pini set its priority (Nadav 08.12 held it on a branch until
+  then):** `app/desk/revenue.py`, its docstring the rules. From the books copy the desk already holds
   (`books.compute`: the documents `invoices._placed` places, so its months are the summary's "חשבוניות שהופקו לפי חודש",
   a test holds them equal), never from monday's money; no schema change. Per month of the summary's table: the split by
   customer type before VAT with each share ("לא ברור" a side of its own, never swallowed), the students' lines with VAT
@@ -513,7 +513,7 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   Excel file in Chava's layout (`app/desk/revenue_export.py`): her summary sheet, "חשבוניות מס קבלה", "חשבוניות מס" and
   "זיכויים" with her six columns first, then "פרטים"; the export link's tab `summary_revenue` (`BOTH_BOARDS`: both boards
   asked again at the file; a month of the report and nothing else, `_bad_filter`; never in the totals or export.json). Its
-  acceptance (the spec §12.4: her November reproduced) waits for the deploy. Tests: `tests/test_desk_revenue.py`,
+  acceptance (the spec §12.6: her November reproduced, 113, 22 and 46 documents) is read in the desk. Tests: `tests/test_desk_revenue.py`,
   `tests/test_desk_revenue_page.py` (node, Playwright), `tests/test_desk_revenue_export.py`.
 - **The forecast and the month cut (09.12; Nadav: "את כל הטבלה של הפיגורים לפי לקוח אפשר לשים את זה בטאב של הסיכום יחד
   עם שורה של B2C גם ואז יהיה אפשר לראות צפי הכנסות שלם של החברה" and "צריך להוסיף אפשרות לחתוך לפי חודשים (לפי תאריך שיצאה
