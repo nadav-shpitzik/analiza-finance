@@ -811,7 +811,10 @@ def test_the_wide_matching_snapshot_is_the_desks_and_the_narrow_one_a1s_key_for_
     with store.session(ANALIZA + ":t") as s:
         narrow, wide = s.matching_snapshot(ANALIZA), s.matching_snapshot(ANALIZA, wide=True)
     desk = store.desk_snapshot(ANALIZA)
-    assert wide == desk
+    # the desk's is the wide one key for key, and one key more: the revenue accounts the month report lays (ADR-0206 §7,
+    # read in the same transaction), which FR-C2 never reads; here the tables are there and hold nothing
+    assert {k: v for k, v in desk.items() if k != "revenue"} == wide and "revenue" not in wide
+    assert desk["revenue"] == {"accounts": [], "months": {}}
     assert set(narrow) == {"documents", "retry_waiting", "last_run_complete", "last_run_ok", "last_run_reasons",
                            "ever_completed"}
     assert set(narrow["documents"][0]) == {"stock_id", "doc_type", "doc_number", "status", "value_date", "total_incl",
