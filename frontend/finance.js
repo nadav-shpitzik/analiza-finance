@@ -2813,7 +2813,8 @@
     if (awv) { debts.push([w.amount_with_vat, "<span class=\"fin-badtext\">" + NF.format(awv) + "</span>"]); }
     var expected = [[w.debts, money(d.money)], [w.to_be, money(s.to_be.money)], [w.vouchers, e.vouchers_in ? money(v.money) : NOT_SET]];
     /* Chava 07.12: "מה שלא הוגש לא צריך הכנס ליתרת החוב של הסטודנטים" - and on 26.11 "תציג את זה בנפרד ואל תמחק": the
-       vouchers' parts not submitted, each with its money, under the figure and in no sum (app/desk/summary.py rule 9) */
+       vouchers' parts not counted (Nadav 09.12: only an advanced stage is), each with its money, under the figure and in
+       no sum (app/desk/summary.py rule 9) */
     var apart = e.vouchers_in && (v.apart || []).length ? "<p class=\"fin-sum-said\">" + sumLab(w.vouchers_apart) + ": " +
       v.apart.map(function (a) { return "<bdi>" + esc(a.label) + "</bdi> " + money(a.money); }).join(" · ") + "</p>" : "";
     return "<div class=\"fin-sum-figs\">" +

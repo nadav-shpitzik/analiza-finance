@@ -289,14 +289,15 @@ def assert_ties(v: dict, today: date) -> None:
     for k in NOTE_COUNTS:
         assert s["notes"][k] == sum(n[k] for n in o["notes"].values()), k
     assert s["notes_said"] == sm.notes_said(s["notes"]) and set(s["notes_said"]) == set(sm.NOTE_PARTS)
-    # the vouchers (Chava 07.12): what was submitted is in the expected, every other part with money apart, its own; the
+    # the vouchers (Chava 07.12, Nadav 09.12): approved or at the head office is in the expected, every other part with
+    # money apart, its own; the
     # whole balance and its approved part are the card's - each converted once (the review of 02.12)
     if vin:
         totals, vo = v["b2c"]["cohorts"]["totals"], s["vouchers"]
         assert (vo["balance"], vo["approved"]) == (ex(totals["balance"]), ex(totals["part_approved"]))
-        assert vo["money"] == ex(sum((totals["part_" + k] for k in ("approved", "submitted", "hq")), D(0)))
+        assert vo["money"] == ex(sum((totals["part_" + k] for k in ("approved", "hq")), D(0)))
         assert vo["apart"] == [{"key": k, "label": ch.PARTS[k]["label"], "money": ex(totals["part_" + k])}
-                               for k in ("not_submitted", "settled", "no_status") if totals["part_" + k]]
+                               for k in ("submitted", "not_submitted", "settled", "no_status") if totals["part_" + k]]
         # the parts are the balance, to within an agora a converted figure
         assert abs(vo["money"] + sum((a["money"] for a in vo["apart"]), D(0)) - vo["balance"]) <= D("0.01") * (2 + len(vo["apart"]))
     # the students' money outside the table, each line from its own months (the review of 02.12: the later one was untested)
@@ -539,9 +540,11 @@ def test_qa_a_voucher_cohorts_charge_is_to_be_demanded_like_any_other():
     assert s["to_be"] == {"money": D("4250"), "count": 5}
     assert {"key": "no_month", "money": D("2100"), "count": 2}.items() <= s["to_be_months"][-1].items()
     assert cust(s, "A3")["to_be"] == D("900") + D("1200")
-    # the vouchers submitted (here the whole balance: approved and submitted), and the expected is the three, nothing taken off
-    assert s["vouchers"]["money"] == ex(D("18000")) == s["vouchers"]["balance"] and s["vouchers"]["apart"] == []
-    assert s["expected"] == {"money": s["debts"]["money"] + D("4250") + ex(D("18000")), "vouchers_in": True}
+    # the vouchers counted (here the approved part: E2's request waits for a decision and is apart, Nadav 09.12), and the
+    # expected is the three, nothing taken off
+    assert s["vouchers"]["money"] == ex(D("8000")) == s["vouchers"]["approved"]
+    assert [(a["key"], a["money"]) for a in s["vouchers"]["apart"]] == [("submitted", ex(D("10000")))]
+    assert s["expected"] == {"money": s["debts"]["money"] + D("4250") + ex(D("8000")), "vouchers_in": True}
     # the code is not read: off the track, or no code at all, the same figures
     off = part(cohorts=[coh("C1", "A700", price="10,000", roster=["E1"], flow_="1")])
     plain = part(b2_rows=[dict(r, **{fd.B2["course"]: ""}) for r in B2_ROWS])
@@ -553,11 +556,13 @@ def test_qa_a_voucher_cohorts_charge_is_to_be_demanded_like_any_other():
     assert {"voucher_excluded", "voucher_billed"}.isdisjoint(s["notes"]) and "voucher_billed" not in s["expected"]
 
 
-def test_the_expected_counts_the_vouchers_submitted_and_says_every_other_part_apart_in_no_sum():
+def test_the_expected_counts_the_vouchers_approved_or_at_the_head_office_and_says_every_other_part_apart_in_no_sum():
     """Chava 07.12: "לגבי היתרת חוב של הסטודנטים שיהיה רק מה שזה מאושר ממתין לתשלום וגם מה שזה בטיפול מטה. מה שלא הוגש
     לא צריך הכנס ליתרת החוב של הסטודנטים. שנוכל לדעת בודאות עוד כמה כסף צפוי להכנס לנו מהסטודנטים." And 26.11: "טרם
-    הוגש: צפי לא ודאי. בכל זאת תציג את זה בנפרד ואל תמחק". One student of 10,000 in each voucher status: the expected holds
-    the four submitted (approved, submitted, at HQ, waiting for budget), and the three others are said apart, each its own."""
+    הוגש: צפי לא ודאי. בכל זאת תציג את זה בנפרד ואל תמחק". Nadav 09.12: "מניחים שתהיה השלמת תשלום רק לסטטוסים מתקדמים
+    כמו מאושר מחכה לגבייה או בטיפול מטה" - the build of 07.12 counted "הוגש – ממתין להחלטה" too. One student of 10,000 in
+    each voucher status: the expected holds the three at an advanced stage (approved, at HQ, waiting for budget), and the
+    four others are said apart, each its own."""
     statuses = {"V1": "1", "V2": "0", "V3": "8", "V4": "9", "V5": "17", "V6": "4", "V7": ""}
     v = built(cohorts=[coh("C9", "A900", price="10,000", roster=list(statuses))],
               enrollments=[enr(i, "C9", voucher=x) for i, x in statuses.items()])
@@ -566,17 +571,20 @@ def test_the_expected_counts_the_vouchers_submitted_and_says_every_other_part_ap
     assert {k: t["part_" + k] for k in ch.PARTS} == {"approved": D(10000), "submitted": D(10000), "hq": D(20000),
                                                     "not_submitted": D(10000), "settled": D(10000), "no_status": D(10000)}
     vo = s["vouchers"]
-    assert vo["money"] == ex(D(40000)) == D("33898.31")
+    assert vo["money"] == ex(D(30000)) == D("25423.73")
     assert [(a["key"], a["label"], a["money"]) for a in vo["apart"]] == [
-        (k, ch.PARTS[k]["label"], D("8474.58")) for k in ("not_submitted", "settled", "no_status")]
+        (k, ch.PARTS[k]["label"], D("8474.58")) for k in ("submitted", "not_submitted", "settled", "no_status")]
     assert (vo["balance"], vo["approved"]) == (ex(D(70000)), ex(D(10000)))     # the small card's, as "לפי מחזור"
-    assert s["expected"] == {"money": s["debts"]["money"] + s["to_be"]["money"] + D("33898.31"), "vouchers_in": True}
+    assert s["expected"] == {"money": s["debts"]["money"] + s["to_be"]["money"] + D("25423.73"), "vouchers_in": True}
     assert_ties(v, TODAY)
-    # a part with no money is not said; with every voucher submitted, nothing is
+    # a part with no money is not said; with every voucher approved or at the head office, nothing is
     v = built(cohorts=[coh("C9", "A900", price="10,000", roster=["V1", "V5"])],
               enrollments=[enr("V1", "C9", voucher="1"), enr("V5", "C9", voucher="17")])
     assert [a["key"] for a in v["summary"]["vouchers"]["apart"]] == ["not_submitted"]
-    assert part()["vouchers"]["apart"] == []
+    v = built(cohorts=[coh("C9", "A900", price="10,000", roster=["V1", "V3", "V4"])],
+              enrollments=[enr("V1", "C9", voucher="1"), enr("V3", "C9", voucher="8"), enr("V4", "C9", voucher="9")])
+    assert v["summary"]["vouchers"]["apart"] == []
+    assert v["summary"]["vouchers"]["money"] == ex(D(30000))
     # the legend says which parts are in, and that the rest are said apart
     text = next(x["text"] for p in part()["legend"] for x in p["items"] if sm.VOUCHERS_APART_WORD in x["term"])
     assert all('"%s"' % ch.PARTS[k]["label"] in text for k in ch.PARTS)
@@ -608,7 +616,7 @@ def test_a_cohort_line_that_does_not_tie_keeps_its_money_and_says_so():
     v = built()
     cohorts = dict(v["b2c"]["cohorts"], checks={"ties": False})
     got = sm.build_summary(v["b2c"]["rows"], v["b2c"]["periods"], v["b2b"]["rows"], cohorts, TODAY)
-    assert got["vouchers"]["money"] == ex(D("18000")) and got["vouchers"]["said"] == ch.NOT_TIED
+    assert got["vouchers"]["money"] == ex(D("8000")) and got["vouchers"]["said"] == ch.NOT_TIED
 
 
 def test_to_be_demanded_by_its_month_a_passed_one_said_and_no_month_last():
@@ -1181,10 +1189,12 @@ def test_review_the_vouchers_balance_and_its_approved_part_are_two_numbers():
     v = built()
     s, totals = v["summary"], v["b2c"]["cohorts"]["totals"]
     assert (totals["balance"], totals["part_approved"]) == (D("18000"), D("8000"))
-    assert s["vouchers"]["money"] == ex(totals["balance"]) == D("15254.24")
+    assert s["vouchers"]["balance"] == ex(totals["balance"]) == D("15254.24")
     assert s["vouchers"]["approved"] == ex(totals["part_approved"]) == D("6779.66")
-    assert s["vouchers"]["money"] != s["vouchers"]["approved"]
-    assert s["expected"]["money"] == s["debts"]["money"] + s["to_be"]["money"] + D("15254.24")
+    assert s["vouchers"]["balance"] != s["vouchers"]["approved"]
+    # what is expected is the parts counted (rule 9): here the approved one alone, E2's request waits for a decision
+    assert s["vouchers"]["money"] == D("6779.66") != s["vouchers"]["balance"]
+    assert s["expected"]["money"] == s["debts"]["money"] + s["to_be"]["money"] + D("6779.66")
 
 
 def test_review_a_payment_of_a_month_after_the_desks_is_said_apart_with_its_money():

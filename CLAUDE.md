@@ -405,12 +405,13 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   חודש" with neither date); a charge's "קוד קורס" is never read - a charge of a voucher cohort's course is the ministry's
   money to Analiza (its share per graduate), not the students' balance, so it is to be demanded, owed and expected like
   any other (QA 03.12 dropped the exclusion of 02.12, which kept all 15 live ones out and said their money was in
-  "שוברים"). "עוד צפוי להיגבות" is the debts, the to be demanded and the vouchers' submitted parts when in. A charge with no amount is in
+  "שוברים"). "עוד צפוי להיגבות" is the debts, the to be demanded and the vouchers' advanced parts when in. A charge with no amount is in
   no sum (`no_amount`, `no_amount_billed`), and one not billed in "חריג, לבדיקה" with an amount neither
-  (`exception_not_billed`, and in the legend's "מה לא נכנס"). The vouchers (rule 9, Chava 07.12: "מה שלא הוגש לא צריך
-  הכנס ליתרת החוב של הסטודנטים"): `money` is the cohorts' parts whose request was submitted (`VOUCHERS_COUNTED`: "אושר -
-  ממתין לתשלום", "הוגש – ממתין להחלטה", "בטיפול מטה / ממתין לתקציב"), converted, only when the part is `ok`; every other
-  part with money ("טרם הוגש", a settled one with a balance, no status) is `apart`, each with its money, said under the
+  (`exception_not_billed`, and in the legend's "מה לא נכנס"). The vouchers (rule 9, Chava 07.12: "שיהיה רק מה שזה מאושר ממתין
+  לתשלום וגם מה שזה בטיפול מטה"; Nadav 09.12: "רק לסטטוסים מתקדמים"): `money` is the cohorts' parts at an advanced stage
+  (`VOUCHERS_COUNTED`: "אושר - ממתין לתשלום", "בטיפול מטה / ממתין לתקציב"; the build of 07.12 counted "הוגש – ממתין להחלטה"
+  too), converted, only when the part is `ok`; every other part with money ("הוגש – ממתין להחלטה", "טרם הוגש", a settled
+  one with a balance, no status) is `apart`, each with its money, said under the
   expected ("שוברים שלא נכללו") and in no sum; the small card shows the whole `balance` and its approved part. Each listed company (a revenue row in the table's months, a
   debt, or something to be demanded) carries the same figures (its months, `last_year`, boxes, to be demanded, invoices,
   notes); a charge whose account the reading did not return is "ללא חברה" with the charges of
@@ -453,7 +454,7 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   "סה"כ"; a count is always a number, so "-" in it is a month the part does not hold; the books' time above it, red when
   held; its sentence in its place when none or failed; off the tab with a company chosen; tests/test_desk_summary_invoices.py);
   four small cards (the receipts' red line: how many waited a week or more, and the oldest). Under "עוד צפוי להיגבות", the
-  vouchers' parts not submitted, each with its money ("שוברים שלא נכללו"). Each figure says its notes under it (`sumSaid`), the red past due its no-terms share beside it, "(מזה X בלי תנאי תשלום)"
+  vouchers' parts not counted, each with its money ("שוברים שלא נכללו"). Each figure says its notes under it (`sumSaid`), the red past due its no-terms share beside it, "(מזה X בלי תנאי תשלום)"
   (`sumLateFig`, as the companies' tab says its "בפיגור"), and each box its count; nothing at the foot. An invoice under
   its company says its terms as "כל החשבוניות הפתוחות" does (`sumInvTerms`) and its own past due in its column (it sums
   down); the debts' total is bold; a company's name is in the row's ink, the link colour when pointed at (`a.fin-name`'s

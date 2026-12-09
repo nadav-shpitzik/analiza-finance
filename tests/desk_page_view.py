@@ -270,10 +270,13 @@ def summary_reading() -> dict:
         sc(10, paid="2000", enr=["E1"], paid_date="2026-08-01"),
     ]
     accounts = [acct("A1", "שוטף+30"), acct("A2"), acct("A3", "אחר"), acct("A4", "שוטף+60"), acct("A5", "שוטף")]
-    # two voucher students in two parts (the review of 02.12): the balance and its approved part are two numbers; and a
-    # third whose request is not submitted yet (Chava 07.12): in the balance and the small card, apart from the expected
-    return snap(payments, charges, cohorts=[coh("C1", "A700", price="10,000", roster=["E1", "E2", "E3"])],
-                enrollments=[enr("E1", "C1", voucher="1"), enr("E2", "C1", voucher="0"), enr("E3", "C1", voucher="17")],
+    # voucher students in four parts (the review of 02.12): the balance and its approved part are two numbers, and what is
+    # expected a third - the approved part and E4's at the head office (Nadav 09.12: only an advanced stage); E2's request
+    # waits for a decision and E3's is not submitted yet (Chava 07.12): both in the balance and the small card, apart from
+    # the expected
+    return snap(payments, charges, cohorts=[coh("C1", "A700", price="10,000", roster=["E1", "E2", "E3", "E4"])],
+                enrollments=[enr("E1", "C1", voucher="1"), enr("E2", "C1", voucher="0"), enr("E3", "C1", voucher="17"),
+                             enr("E4", "C1", voucher="8")],
                 deals=[deal("D1")], accounts=accounts)
 
 

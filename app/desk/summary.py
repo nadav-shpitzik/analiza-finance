@@ -64,13 +64,15 @@ that conversion.
    amounts out once typed). A live charge with no amount typed is in no sum (`no_amount`, and `no_amount_billed` for one
    billed); one not billed yet that the companies' tab puts in "חריג, לבדיקה" - "שולם" before "חויב", or a label the desk
    does not know - is in none either, and is said (`exception_not_billed`; the review of 02.12).
-9. THE VOUCHERS ("שוברים"): of the students by cohort's "יתרה לגבייה", the parts whose request was submitted
-   (`VOUCHERS_COUNTED`: "אושר - ממתין לתשלום", "הוגש – ממתין להחלטה", "בטיפול מטה / ממתין לתקציב"), converted once - only
-   when that part is `ok`; otherwise no money, and its own sentence (`said`) in its place. Since 07.12 (Chava: "מה שלא
-   הוגש לא צריך הכנס ליתרת החוב של הסטודנטים", "שנוכל לדעת בודאות עוד כמה כסף צפוי להכנס לנו מהסטודנטים"; on 26.11 she
-   had asked that "טרם הוגש" be shown apart and never dropped): every other part with money - "טרם הוגש", an approved
-   voucher whose balance is said paid but missing in the payments, a voucher of no known status - is `apart`, each with
-   its own money, in no sum. The whole balance (`balance`) and its approved part are the small card's, as "לפי מחזור"
+9. THE VOUCHERS ("שוברים"): of the students by cohort's "יתרה לגבייה", the parts whose voucher is at an advanced stage
+   (`VOUCHERS_COUNTED`: "אושר - ממתין לתשלום", "בטיפול מטה / ממתין לתקציב"), converted once - only when that part is `ok`;
+   otherwise no money, and its own sentence (`said`) in its place. Chava 07.12: "שיהיה רק מה שזה מאושר ממתין לתשלום וגם
+   מה שזה בטיפול מטה. מה שלא הוגש לא צריך הכנס ליתרת החוב של הסטודנטים", "שנוכל לדעת בודאות עוד כמה כסף צפוי להכנס לנו
+   מהסטודנטים"; the build of that day read her second sentence and counted "הוגש – ממתין להחלטה" too, until Nadav 09.12:
+   "מניחים שתהיה השלמת תשלום רק לסטטוסים מתקדמים כמו מאושר מחכה לגבייה או בטיפול מטה" (a request waiting for a decision
+   may yet be refused). On 26.11 she had asked that "טרם הוגש" be shown apart and never dropped: every other part with
+   money - "הוגש – ממתין להחלטה", "טרם הוגש", an approved voucher whose balance is said paid but missing in the payments, a
+   voucher of no known status - is `apart`, each with its own money, in no sum. The whole balance (`balance`) and its approved part are the small card's, as "לפי מחזור"
    shows them.
 10. EXPECTED ("עוד צפוי להיגבות"): the debts, plus what is to be demanded, plus the vouchers' `money` when they are in
     (`vouchers_in`) - never their `apart`.
@@ -138,8 +140,9 @@ BUCKETS = ("late", "m0", "m1", "m2", "later", "no_date")
 OUTSIDE = ("earlier", "later", "no_month")
 # the companies' states not billed yet: to be demanded (rule 8)
 TO_BE_STATES = ("to_bill", "planned", "pending")
-# rule 9: the parts of the students by cohort that are in what is expected - the request was submitted (Chava 07.12)
-VOUCHERS_COUNTED = ("approved", "submitted", "hq")
+# rule 9: the parts of the students by cohort that are in what is expected - the voucher approved, or at the ministry's
+# head office (Chava 07.12, Nadav 09.12); "הוגש – ממתין להחלטה" is apart, with the parts not submitted
+VOUCHERS_COUNTED = ("approved", "hq")
 # how a debt was counted (an invoice's `partial`): "" unpaid, the balance of a partly paid charge, or its whole amount
 PARTIAL_WORDS = ("", "balance", "unknown")
 
@@ -153,7 +156,7 @@ DUE_WORD = "מועד העברה צפוי"
 TO_BE_WORD = "עוד יידרש"
 EXPECTED_WORD = "עוד צפוי להיגבות"
 VOUCHERS_WORD = "שוברים"
-VOUCHERS_APART_WORD = "שוברים שלא נכללו"   # rule 9: the parts not submitted, said under "עוד צפוי להיגבות" (Chava 07.12)
+VOUCHERS_APART_WORD = "שוברים שלא נכללו"   # rule 9: the parts not counted, said under "עוד צפוי להיגבות" (Chava 07.12)
 LATE_BOX, LATER_BOX, NO_DATE_BOX = "כבר עבר", "מאוחר יותר", "ללא מועד"
 NO_MONTH_WORD = "ללא חודש"
 NO_REF_WORD = "ללא מספר"
@@ -555,8 +558,8 @@ def build_summary(srows: list[dict], periods: list[dict], brows: list[dict], coh
 
 
 def _vouchers(part: Optional[dict]) -> dict:
-    """The students by cohort's money (rule 9), each figure converted once: `money` the parts submitted, which are in what is
-    expected; `apart` every other part with money, its key, label and money, in the order of "לפי מחזור"; `balance` the
+    """The students by cohort's money (rule 9), each figure converted once: `money` the parts at an advanced stage, which are in
+    what is expected; `apart` every other part with money, its key, label and money, in the order of "לפי מחזור"; `balance` the
     whole and `approved` its first part, the small card's. Not ok: its own sentence, no money."""
     if not part or part.get("state") != "ok":
         state = (part or {}).get("state") or "error"
@@ -857,15 +860,15 @@ def summary_legend(today: date) -> list[dict]:
         (term("expected", "to_be", "vouchers", "vouchers_apart"),
          "%s, ועוד %s, ועוד %s. %s: סכום לחיוב (ללא מע\"מ) של חיובים שעוד לא חויבו - %s, %s, ו%s עם סכום. גם חיוב "
          "של קורס במסלול %s נספר בו כמו כל חיוב: חיוב בלוח B2B Charge הוא כסף שחברה או משרד משלמים לאנליזה, ולא היתרה "
-         "של הסטודנטים שב%s. %s: מתוך %s של %s בלשונית הסטודנטים, רק מה שהבקשה לשובר שלו כבר הוגשה - %s - מחולק ב-%s. "
-         "%s: כל השאר, מתחת לסכום ולא בתוכו, כל חלק עם הסכום שלו. %s: אין ודאות שהכסף ייכנס. %s ו%s: לבדיקה, ובדרך "
+         "של הסטודנטים שב%s. %s: מתוך %s של %s בלשונית הסטודנטים, רק מה שהשובר שלו כבר בשלב מתקדם - %s - מחולק ב-%s. "
+         "%s: כל השאר, מתחת לסכום ולא בתוכו, כל חלק עם הסכום שלו. %s ו%s: אין ודאות שהכסף ייכנס. %s ו%s: לבדיקה, ובדרך "
          "כלל אין בהם כסף. כשהתצוגה %s לא מוצגת, השוברים לא נכללים, וכתוב למה. מתחת לסכום: כמה חיובים לא נכללו בו, כי "
          "אין להם סכום או שהם ב%s."
          % (DEBTS_WORD, _q(TO_BE_WORD), _q(VOUCHERS_WORD), TO_BE_WORD, _q(B2B_STATES["to_bill"]["label"]),
             _q(B2B_STATES["planned"]["label"]), _q(B2B_STATES["pending"]["label"]), _q(ch.TRACK_LABEL),
             _q(VOUCHERS_WORD), VOUCHERS_WORD, ch.BALANCE_WORD, _q(ch.VIEW_WORD),
-            ", ".join(_q(ch.PARTS[k]["label"]) for k in VOUCHERS_COUNTED), vat, VOUCHERS_APART_WORD,
-            _q(ch.PARTS["not_submitted"]["label"]), _q(ch.PARTS["settled"]["label"]), _q(ch.PARTS["no_status"]["label"]),
+            " ו".join(_q(ch.PARTS[k]["label"]) for k in VOUCHERS_COUNTED), vat, VOUCHERS_APART_WORD,
+            _q(ch.PARTS["submitted"]["label"]), _q(ch.PARTS["not_submitted"]["label"]), _q(ch.PARTS["settled"]["label"]), _q(ch.PARTS["no_status"]["label"]),
             _q(ch.VIEW_WORD), exception)),
         (" · ".join([w["boxes"]] + [boxes[k] for k in BUCKETS]),
          "חובות לקוחות לפי מועד ההעברה הצפוי, בתיבות: %s (המועד לפני היום, גם בחודש הזה), שאר החודש הנוכחי, שני "
@@ -915,9 +918,9 @@ def summary_legend(today: date) -> list[dict]:
          "אחרי החודש הנוכחי." % _q(INV_TITLE)),
         (term("small_vouchers", "vouchers_balance", "vouchers_approved"),
          "%s של %s בלשונית הסטודנטים, ומתוכה החלק %s, כל אחד מהם מחולק ב-%s: רק מחזורים עם מחיר במסלול %s. זו כל "
-         "היתרה, גם מה שעוד לא הוגש; ב%s נכלל רק מה שהוגש."
+         "היתרה, בכל סטטוס של השובר; ב%s נכללים רק %s."
          % (ch.BALANCE_WORD, _q(ch.VIEW_WORD), _q(ch.PARTS["approved"]["label"]), vat, _q(ch.TRACK_LABEL),
-            _q(EXPECTED_WORD))),
+            _q(EXPECTED_WORD), " ו".join(_q(ch.PARTS[k]["label"]) for k in VOUCHERS_COUNTED))),
         (w["refunds"], "השיבוץ בלשונית הסטודנטים: כמה החזרים אושרו והכסף עוד לא יצא, וסכום לזיכוי שלהם, מחולק ב-%s."
                        % vat),
         (term("receipts", "receipts_late_one", "receipts_late", "receipts_oldest"),

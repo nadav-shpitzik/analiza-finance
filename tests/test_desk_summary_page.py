@@ -555,9 +555,10 @@ def test_qa_each_note_is_drawn_under_the_figure_it_qualifies_and_none_at_the_foo
     s = part_of(page_view)
     html, = render([case()], page_view)
     said = s["notes_said"]
-    # under the expected, first the vouchers' parts not submitted (Chava 07.12: each with its money, in no sum), then the notes
+    # under the expected, first the vouchers' parts not counted (Chava 07.12, Nadav 09.12: each with its money, in no sum),
+    # then the notes
     w, apart = s["words"], s["vouchers"]["apart"]
-    assert apart and [p["key"] for p in apart] == ["not_submitted"]
+    assert apart and [p["key"] for p in apart] == ["submitted", "not_submitted"]
     apart_line = '<span class="fin-sum-lab">%s</span>: %s' % (w["vouchers_apart"], " · ".join(
         "<bdi>%s</bdi> <bdi>%s</bdi>" % (p["label"], money(p["money"])) for p in apart))
     assert figure_said(html) == [said["revenue"], said["debts"], [apart_line] + said["expected"]]
@@ -1101,11 +1102,12 @@ def snap_one_to_bill() -> dict:
 
 
 def test_review_the_vouchers_card_and_line_are_the_balance_never_its_approved_part(page_view):
-    """Finding 19, the page: the fixture holds two voucher parts now, so the balance and its approved part differ, and the
-    card and the line under "עוד צפוי להיגבות" are each held to its own."""
+    """Finding 19, the page: the fixture holds four voucher parts now, so the balance, its approved part and what is
+    expected (the approved part and the head office's, Nadav 09.12) are three numbers, and the card and the line under
+    "עוד צפוי להיגבות" are each held to its own."""
     s = part_of(page_view)
     v, w = s["vouchers"], s["words"]
-    assert D(v["money"]) != D(v["approved"])
+    assert len({D(v["money"]), D(v["approved"]), D(v["balance"])}) == 3
     html, = render([case()], page_view)
     assert figures(html)[2][3] == (w["vouchers"], money(v["money"]))
     assert small_cards(html)[0] == "%s %s %s %s" % (w["small_vouchers"], money(v["balance"]), w["vouchers_approved"],
