@@ -96,12 +96,12 @@ def test_her_part_a_comes_first_with_the_reports_own_lines_and_her_bold():
     m = report(pl=pl_snapshot())["by_month"]["2026-10"]
     ws = book("2026-10", pl=pl_snapshot()).worksheets[0]
     got = rows_of(ws)
-    assert got[1] == [rx.SOURCE_LINE] and got[2] == PL_HEAD
+    assert got[1] == [rx.SOURCE_PL_LINE % rpl.TITLE] and got[2] == PL_HEAD
     want = [[x["label"]] + ([x["key"]] if x["key"] else []) + [float(x["net"])] +
             ([float(Decimal(x["share"]) / 100)] if x["share"] is not None else []) for x in m["pl"]["lines"]]
     assert got[3:3 + len(want)] == want
-    assert got[3 + len(want)] == [m["pl"]["notes_said"][0] + "."]
-    assert got[4 + len(want)][0] == rv.SPLIT_TITLE                     # then her part ב, as before
+    assert got[3 + len(want):5 + len(want)] == [[m["pl"]["read_said"] + "."], [m["pl"]["notes_said"][0] + "."]]
+    assert got[5 + len(want)][0] == rv.SPLIT_TITLE                     # then her part ב, as before
     keys = [c for row in ws.iter_rows() for c in row if c.column == 2 and c.value in ("70001", "71001")]
     assert keys and all(c.data_type == "s" for c in keys)              # an account's key is a text, as every key
     bold = {r[0].value: bool(r[0].font.bold) for r in ws.iter_rows() if r[0].value}
@@ -123,6 +123,47 @@ def test_details_say_what_the_profit_and_loss_is_and_when_it_was_read():
     assert info[rx.PL_READ_AT] == "09/11/2026 01:00"                   # 23:00 UTC is the next day in Israel
     assert "רווח והפסד לפי חשבון" not in rx.NOT_HERE_SAID and "עלות השכר" in rx.NOT_HERE_SAID
     assert rx.PL_READ_AT not in {r[0] for r in values(book("2026-09", pl=pl_snapshot())[INFO_TITLE])}
+
+
+def test_review_every_line_of_part_a_in_the_file_is_picked_from_the_part_never_added():
+    """F5a: re-summing a code's total, the month's total and the gap from the account lines passed every test - the
+    fixture's lines tie. Each line's amount and share a sentinel no sum of the others makes: written as it is."""
+    rep = report(pl=pl_snapshot())
+    lines_ = rep["by_month"]["2026-10"]["pl"]["lines"]
+    for i, x in enumerate(lines_):
+        x["net"] = Decimal("%d.%02d" % (700000 + 1013 * i, (37 * i) % 100))
+        x["share"] = None if x["share"] is None else Decimal("1%d.%d" % (i, i))
+    wb = openpyxl.load_workbook(io.BytesIO(rx.revenue_workbook(rep, "2026-10", {"taken_at": "09/11/2026 22:00:00"})))
+    got = rows_of(wb.worksheets[0])
+    at = got.index(PL_HEAD) + 1
+    for x, row in zip(lines_, got[at:at + len(lines_)]):
+        cells = row[2:] if x["key"] else row[1:]
+        assert d(cells[0]) == x["net"], x["label"]
+        assert (len(cells) == 1) if x["share"] is None else (Decimal(str(cells[1])) * 100).quantize(Decimal("0.1")) == x["share"]
+
+
+def test_review_the_file_says_when_part_a_was_read_and_a_month_read_before_it_ended_in_bold():
+    """F2 in the file: under the lines, the time each month was read, and a month read before it ended said in bold."""
+    for month, partial in (("2026-10", False), ("2026-11", True)):
+        m = report(pl=pl_snapshot())["by_month"][month]["pl"]
+        ws = book(month, pl=pl_snapshot()).worksheets[0]
+        got = rows_of(ws)
+        at = got.index(PL_HEAD) + 1 + len(m["lines"])
+        said = [m["read_said"] + "."] + ([m["partial_said"] + "."] if partial else []) + [n + "." for n in m["notes_said"]]
+        assert got[at:at + len(said)] == [[x] for x in said] and got[at + len(said)][0] == rv.SPLIT_TITLE, month
+        cell = next((c for r in ws.iter_rows() for c in r if c.value == rpl.PARTIAL_SAID + "."), None)
+        assert (cell is not None and cell.font.bold) if partial else cell is None, month
+
+
+def test_review_the_files_head_says_part_a_is_the_ledgers_by_the_rows_date():
+    """The file's head said "by the document's date" over a part that is the ledger's, by the row's date."""
+    with_pl, without = book("2026-10", pl=pl_snapshot()), book("2026-10")   # without: the list not set, no line read
+    assert rows_of(with_pl.worksheets[0])[1] == [rx.SOURCE_PL_LINE % rpl.TITLE]
+    assert rows_of(without.worksheets[0])[1] == [rx.SOURCE_LINE]
+    assert rows_of(book("2026-09", pl=pl_snapshot()).worksheets[0])[1] == [rx.SOURCE_LINE]   # a month not read
+    info = {r[0]: r[1] for r in values(with_pl[INFO_TITLE])}
+    assert info["הקובץ"] == rx.FILE_PL_SAID % ("אוקטובר 2026", rpl.TITLE) and "לפי תאריך השורה" in info["הקובץ"]
+    assert {r[0]: r[1] for r in values(without[INFO_TITLE])}["הקובץ"] == rx.FILE_SAID % "אוקטובר 2026"
 
 
 def test_the_summary_sheet_writes_numbers_never_formulas_with_her_formats():

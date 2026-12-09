@@ -121,29 +121,42 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   it as a schema change (below); Make's nightly call is not wired yet.
 - **The ledger's revenue accounts (slice 2, 09.12; ADR-0206 in the docs repo, the summary-tab spec §12.4), read only:**
   `app/books/ledger_revenue.py`, its docstring the rules, kept by `app/books/ledger_store.py` in `migrations/009` (CREATE and
-  ADD only: `ledger_revenue_runs`, `ledger_revenue_months`, `ledger_revenue_accounts` and `ledger_months.excluded_codes`;
-  **a schema change: it ships in the order below**). The codes are the Replit Secret `LEDGER_REVENUE_CODES` (a comma list,
-  never a name or a range): until it is set nothing is read (`revenue_codes_not_set`), a code on the salary list too makes it
-  `revenue_codes_bad`, a salary list that cannot be read stops the run (`salary_codes_bad`), one not set stops nothing. Each
-  code alone and each month alone, from the same report as B3; kept per month and account: its key, cleaned name, code,
-  debit, credit and rows, never a row. A key the copy's cleaning would not keep whole (masked, six digits or more, empty)
-  refuses the month (`personal_key`, counted, never said); a month is whole or nothing (`outside`, `cut`, `unreadable`,
-  `columns`, `emptied`); batch 9998 is counted apart, in no account's sums. B3 leaves the revenue codes out of every line,
-  its merged line included, and records them per month (`excluded_codes`); the revenue run refuses a month B3 holds without
-  them (`ledger_month_stale`, checked before the read and again in the replacing transaction), and B3 leaves out every code
-  the revenue table holds for that month; both runs take one advisory lock. Routes behind the sync key: `POST
-  /api/books/revenue/run` (B3's body and box; `"dry": true` lists each code's accounts, key and name, never an amount, for
-  Nadav's approval before the first run) and `GET /api/books/revenue/accounts?from=&to=`. `/health` `books.revenue`: the
-  list's state (`set`, `missing`, `bad`), the last run and the months held, never a sum. Make's nightly call is not wired
+  ADD only: `ledger_revenue_runs`, `ledger_revenue_months`, `ledger_revenue_accounts`, and `ledger_months.excluded_codes`
+  with `excluded_run`; **a schema change: it ships in the order below**). The codes are the Replit Secret
+  `LEDGER_REVENUE_CODES` (a comma list, never a name or a range): until it is set nothing is read (`revenue_codes_not_set`),
+  a code on the salary list too makes it `revenue_codes_bad`, a salary list that cannot be read stops the run
+  (`salary_codes_bad`), one not set stops nothing. **A list is listed before it is stored:** a run stores nothing until a dry
+  listing of exactly its codes ended whole (`revenue_codes_not_listed`; the listing is a `dry` row of the run log, its months
+  and codes only), so a salary code typed in while `LEDGER_SALARY_CODES` is not set shows its accounts' names to a person
+  before any sum is kept. Each code alone and each month alone, from the same report as B3; kept per month and account: its
+  key, cleaned name, code, debit, credit and rows, never a row. A key the copy's cleaning would not keep whole (masked, six
+  digits or more, empty) refuses the month (`personal_key`, counted, never said); a month is whole or nothing (`outside`,
+  `cut`, `unreadable`, `columns`, `emptied`: a code held with rows that answers none, judged by itself, its codes in
+  `emptied_codes`); rows finer than an agora are counted (`fine_rows`) and kept as the books hold them; batch 9998 is
+  counted apart, in no account's sums. B3 leaves the revenue codes out of every line, its merged line included, and records
+  them per month with its run (`excluded_codes`, `excluded_run`: a B3 of before 009 overwrites the month and is never
+  believed); the revenue run refuses a month B3 holds without them (`ledger_month_stale`, checked before the read and again
+  in the replacing transaction) and lets go of such a month when it holds a code no longer listed (`dropped`), and B3 leaves
+  out every code the revenue table holds for that month, read again in its own transaction (`revenue_changed`); both runs
+  take one advisory lock, and each replacing transaction the month's own (`_month_lock`). Routes behind the sync key: `POST
+  /api/books/revenue/run` (B3's body and box; `"dry": true` is that listing: each code's accounts, key and name, never an
+  amount, for Nadav's approval) and `GET /api/books/revenue/accounts?from=&to=`. `/health` `books.revenue`: the list's state
+  (`set`, `missing`, `bad`, `salary_bad`), the last run and the months held, never a sum. Make's nightly call is not wired
   yet. **In the desk** (`app/desk/revenue_pl.py`): part (א) of the month's revenue report, at its head on the tab and in the
   file's summary sheet, in Chava's order: each code's accounts by key, the code's total ('סה"כ קבוצה X', or one account
   alone as "name (קבוצה X)"), the month's total, the documents' total before VAT and "הפרש מול המסמכים" (the documents less
   the accounts), every number the server's. A month not held is "לא נקרא", never zero; one held with other codes says so
   (`other_codes`); until the list is set the part says so (`missing`, `bad`, `salary_bad`; `absent` before the publish).
-  Read in the desk's one snapshot (`BooksStore.desk_snapshot`, inside a savepoint: a failed read is `{"error"}` and the
-  documents stay), and `DeskBooks`' key holds the revenue table's mark (`desk_marks`), so a new run recomputes. Tests:
-  `tests/test_ledger_revenue.py`, `tests/test_desk_revenue_pl.py`, and the part's in `test_desk_revenue_page.py` and
-  `test_desk_revenue_export.py`.
+  Under a month read, when it was read in Israel's time (`read_said`), and for one read before it ended that its accounts
+  are partial (`partial`: red on the page, bold in the file; the gap sets documents read hourly against a ledger read when
+  a run read it), and the documents with no total before VAT, which no gap holds (`notes_said`). The file's head says part
+  (א) is the ledger's, by the row's date, only when it holds lines (`pl_read`: `SOURCE_PL_LINE`, `FILE_PL_SAID`). Read in
+  the desk's one snapshot (`BooksStore.desk_snapshot`, inside a savepoint: a failed read is `{"error"}` and the documents
+  stay), and `DeskBooks`' key holds the revenue table's mark (`desk_marks`: the months' count and a digest of each month's
+  run and time, read in a savepoint of its own, a failure its SQLSTATE), so a run that replaces a month recomputes; a part
+  whose accounts failed is computed again after `PL_RETRY_S` (300 s), never before. Tests: `tests/test_ledger_revenue.py`,
+  `tests/test_desk_revenue_pl.py`, and the part's in `test_desk_revenue_page.py` and `test_desk_revenue_export.py`; the
+  hostile review of 09.12, each finding a `test_review_*`.
 - **The reconciliation's reading of monday (R0):** `app/monday/client.py` reads only (a query that does not start with
   `query` is refused, and so is a job that asks for a `NEVER_READ` column: ID numbers, a sole proprietor's business number,
   bank details; moved there from `app/recon/reading.py` in D1); `app/recon/reading.py` holds the profile and `monday_side`, the

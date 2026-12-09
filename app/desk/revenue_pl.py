@@ -23,13 +23,20 @@ THE RULES:
    customer's line (ADR-0206 §7): the gap is a line of its own.
 5. Every number is computed here, once: the page (finance.js `sumRevPl`) and the file (revenue_export.py part א) draw the
    lines as they are, never adding.
+6. WHEN IT WAS READ (the review of 09.12): under every month read, the time the revenue run replaced it (`read_said`, Israel
+   time) - the documents are read every hour and the ledger only when a run reads it, so the gap compares two times - and
+   a month read before it ended (`partial`: its replacement before the next month's first moment, Israel time) says, in
+   red, that it is partial: what was posted after it is not here, and the gap holds it. The documents the report holds
+   with no total before VAT are in neither the documents' line nor the gap, and are counted under the month.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Optional
 
 from . import revenue as rv
+from .view import LOCAL_TZ
 
 ZERO = Decimal("0")
 CLOSING_BATCH = 9998
@@ -53,17 +60,23 @@ STATE_SAID = {
     "salary_bad": ("רשימת קודי השכר לא תקינה, ולכן לא נקראו הכנסות לפי חשבון: אי אפשר לוודא שאף קוד של הכנסות אינו "
                    "קוד של שכר."),
     "absent": "עוד לא נקראו הכנסות לפי חשבון מהכרטסת של חשבשבת.",
-    "error": "לא הצלחנו לקרוא עכשיו את ההכנסות לפי חשבון. שאר המסך מעודכן.",
+    "error": "לא הצלחנו לקרוא עכשיו את ההכנסות לפי חשבון, ונקרא אותן שוב בעוד כמה דקות.",
 }
 MONTH_SAID = {
     "not_read": "%s: החודש עוד לא נקרא מהכרטסת של חשבשבת." % NOT_READ_WORD,
-    "other_codes": "%s: החודש נקרא עם קודי מיון אחרים (%%s), ויוצג כשייקרא שוב עם הקודים %%s." % NOT_READ_WORD,
+    "other_codes": "החודש נקרא עם קודי מיון אחרים (%s), ויוצג כשייקרא שוב עם הקודים %s.",
 }
 CLOSING_SAID = ("שורה אחת של פקודת סגירה (מנה 9998) לא נכללה בסכומים",
                 "%d שורות של פקודת סגירה (מנה 9998) לא נכללו בסכומים")
+READ_SAID = "ההכנסות לפי חשבון נקראו מהכרטסת של חשבשבת ב-%s"   # rule 6: dd/mm/YYYY HH:MM, Israel time
+PARTIAL_SAID = ("החודש נקרא לפני שהסתיים, ולכן ההכנסות בו חלקיות: מה שנרשם בכרטסת אחר כך לא כאן, וההפרש מול המסמכים "
+                "כולל אותו")
+NO_EXCL_SAID = ("מסמך אחד בלי סכום ללא מע\"מ לא נכלל בסכום המסמכים, ולכן גם לא בהפרש",
+                "%d מסמכים בלי סכום ללא מע\"מ לא נכללו בסכום המסמכים, ולכן גם לא בהפרש")
 ABOUT = ("ההכנסות לפי חשבון, כמו ברווח והפסד בחשבשבת: מהכרטסת, בקודי המיון של ההכנסות, לפי תאריך השורה. ההכנסה של חשבון "
          "היא הזכות פחות החובה שלו בחודש, בלי פקודת הסגירה (מנה 9998). מתחת לכל קבוצה של כמה חשבונות, הסה\"כ שלה. "
-         "חודש שלא נקרא כתוב \"%s\", ולא אפס." % NOT_READ_WORD)
+         "חודש שלא נקרא כתוב \"%s\", ולא אפס. מתחת לכל חודש כתוב מתי נקרא, וחודש שנקרא לפני שהסתיים מסומן כחלקי."
+         % NOT_READ_WORD)
 GAP_ABOUT = ("%s: סכום המסמכים של החודש ללא מע\"מ, פחות ההכנסות ברווח והפסד. חיובי: במסמכים יותר מאשר ברווח והפסד. "
              "ההפרש לא מועבר לשורה של אף לקוח, והוא מוסבר מול המסמכים, למשל בפקודת יומן או במסמך שנרשם לחשבון שאינו "
              "הכנסה." % GAP_WORD)
@@ -76,6 +89,22 @@ def _key_order(a: dict) -> tuple:
 
 def _codes_said(codes: Any) -> str:
     return ", ".join(str(c) for c in sorted(codes or ()))
+
+
+def read_time(at: Any) -> Optional[datetime]:
+    """The time a month was replaced (the revenue table's `computed_at`, ISO with its offset) in Israel's time, or None."""
+    try:
+        when = datetime.fromisoformat(str(at))
+    except (TypeError, ValueError):
+        return None
+    return when.astimezone(LOCAL_TZ) if when.tzinfo is not None else None
+
+
+def _partial(month: str, when: datetime) -> bool:
+    """Rule 6: replaced before the month after it began, in Israel's time - read before the month ended."""
+    year, mon = (int(x) for x in month.split("-"))
+    year, mon = (year + 1, 1) if mon == 12 else (year, mon + 1)
+    return when < datetime(year, mon, 1, tzinfo=LOCAL_TZ)
 
 
 def _line(kind: str, label: str, net: Decimal, total: Optional[Decimal], key: str = "", code: Any = None) -> dict:
@@ -110,9 +139,14 @@ def _month(month: str, rep: dict, held: dict, codes: list) -> dict:
               _line("documents", DOCS_LINE_WORD, documents, None),
               _line("gap", GAP_WORD, gap, None)]
     closing = int(row.get("batch_9998_rows") or 0)
+    no_excl = sum(int(x.get("no_excl") or 0) for x in rep.get("split") or ())
+    when = read_time(row.get("computed_at"))
+    partial = when is not None and _partial(month, when)
+    notes = ([rv._count(closing, *CLOSING_SAID)] if closing else []) + ([rv._count(no_excl, *NO_EXCL_SAID)] if no_excl else [])
     return {"state": "read", "said": "", "lines": lines, "total": total, "documents": documents, "gap": gap,
             "codes": sorted(codes), "computed_at": row.get("computed_at"),
-            "notes_said": [rv._count(closing, *CLOSING_SAID)] if closing else []}
+            "read_said": READ_SAID % when.strftime("%d/%m/%Y %H:%M") if when is not None else "",
+            "partial": partial, "partial_said": PARTIAL_SAID if partial else "", "notes_said": notes}
 
 
 def lay(report: Any, held: Any, state: str, codes: Any) -> Any:

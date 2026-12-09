@@ -456,6 +456,42 @@ def test_every_value_of_part_a_is_escaped_into_the_page(pl_view):
     assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in p
 
 
+def pl_notes(p: str) -> list:
+    """Each line under part א, in order, as (its class beyond the line's own, whether it is marked partial, its text):
+    from its table's end to its part's."""
+    m = PL_TABLE.search(p)
+    tail = p[m.end():p.index("</div>", m.end())]
+    return [(cls.strip(), bool(mark), text_of(t))
+            for cls, mark, t in re.findall(r'<p class="fin-sum-rev-said([^"]*)"( data-pl-partial="1")?>(.*?)</p>', tail, re.S)]
+
+
+def test_review_each_month_says_when_it_was_read_and_one_read_before_it_ended_says_so_in_red(pl_view):
+    """The gap sets documents the copy reads every hour against a ledger read when a run read it (the review of 09.12):
+    each month says when its accounts were read, in Israel's time, and a month read before it ended says, in red, that
+    its accounts are partial - the line the page draws is the server's, never one of its own."""
+    r = report_of(pl_view)
+    oct_, nov = (r["by_month"][m]["pl"] for m in ("2026-10", "2026-11"))
+    assert oct_["read_said"] == nov["read_said"] == rpl.READ_SAID % "09/11/2026 01:00"   # 23:00 UTC is 01:00 in winter
+    assert (oct_["partial"], nov["partial"]) == (False, True) and oct_["partial_said"] == ""
+    assert pl_notes(panel(render([rcase("2026-10")], pl_view)[0])) == (
+        [("", False, oct_["read_said"] + ".")] + [("", False, n + ".") for n in oct_["notes_said"]])
+    assert pl_notes(panel(render([rcase("2026-11")], pl_view)[0])) == (
+        [("", False, nov["read_said"] + "."), ("fin-badtext", True, rpl.PARTIAL_SAID + ".")]
+        + [("", False, n + ".") for n in nov["notes_said"]])
+    v = copy.deepcopy(pl_view)   # a month the server says nothing of when: no line, never an empty one
+    report_of(v)["by_month"]["2026-10"]["pl"].update(read_said="", notes_said=[])
+    assert pl_notes(panel(render([rcase("2026-10")], v)[0])) == []
+
+
+def test_review_the_read_time_and_the_partial_line_are_escaped_into_the_page(pl_view):
+    v = copy.deepcopy(pl_view)
+    m = report_of(v)["by_month"]["2026-11"]["pl"]
+    m.update(read_said='<img src=x onerror="alert(3)">', partial_said="<script>alert(4)</script>")
+    p = panel(render([rcase("2026-11")], v)[0])
+    assert "<img src=x" not in p and "<script>alert(4)" not in p
+    assert "&lt;img src=x onerror=&quot;alert(3)&quot;&gt;." in p and "&lt;script&gt;alert(4)&lt;/script&gt;." in p
+
+
 def test_every_label_part_a_draws_is_a_term_of_the_summarys_legend(pl_view, page_view):
     terms = sm.legend_terms(pl_view["summary"]["legend"])
     htmls = render([rcase("2026-10"), rcase("2026-09")], pl_view) + render([rcase("2026-10")], page_view)

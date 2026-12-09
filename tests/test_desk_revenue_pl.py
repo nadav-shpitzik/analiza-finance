@@ -21,8 +21,9 @@ from app.books import ledger_revenue as lr
 from app.desk import books as db
 from app.desk import revenue as rv
 from app.desk import revenue_pl as rpl
-from tests.desk_page_view import PL_ACCOUNTS, PL_CODES, SUMMARY_TODAY, books_summary, pl_snapshot, summary_reading
-from tests.test_desk_books import ANALIZA, DOCS, ROWS, FakeCopy, Tick, copy, holder, reading_view
+from tests.desk_page_view import (PL_ACCOUNTS, PL_CODES, SUMMARY_TODAY, books_summary, issued_docs, pl_snapshot,
+                                  summary_reading)
+from tests.test_desk_books import ANALIZA, DOCS, ROWS, FakeCopy, Tick, copy, doc, holder, reading_view
 
 D = Decimal
 
@@ -216,7 +217,8 @@ def test_the_desk_snapshot_holds_the_revenue_table_and_a_run_moves_the_mark(pg):
     from app.books.store import BooksStore
 
     store = BooksStore(pg)
-    assert store.desk_marks(DEMO) == (None, (None, 0))
+    run, empty = store.desk_marks(DEMO)
+    assert run is None and empty[0] == 0                       # no month held: its count, and the digest of none
     assert store.desk_snapshot(DEMO)["revenue"] == {"months": {}, "accounts": []}
     books = Books()
     assert revenue_run(books, pg, ["2026-10"])["ok"]
@@ -224,9 +226,9 @@ def test_the_desk_snapshot_holds_the_revenue_table_and_a_run_moves_the_mark(pg):
     assert list(held["months"]) == ["2026-10"] and held["months"]["2026-10"]["codes"] == [410]
     assert {(a["sort_code"], a["key"]) for a in held["accounts"]} == {(410, "40001"), (410, "40002"), (410, "40003")}
     first = store.desk_marks(DEMO)[1]
-    assert first[1] == 1 and first[0] is not None
+    assert first[0] == 1 and first != empty
     assert revenue_run(books, pg, ["2026-10"])["ok"]
-    assert store.desk_marks(DEMO)[1][0] > first[0]            # the same month again: a new run's id
+    assert store.desk_marks(DEMO)[1] not in (first, empty)     # the same month again: a new run, a new mark
     assert store.last_finished_run(DEMO) is None               # no books run in this database
 
 
@@ -252,3 +254,113 @@ def test_a_revenue_read_that_fails_is_its_error_and_the_documents_are_read_all_t
     assert snap["revenue"] == {"error": "22012"}
     # the snapshot's statement after it (the cohort codes) runs in a transaction the savepoint kept usable
     assert snap["documents"] == [] and snap["ever_completed"] is False and snap["retry_waiting"] == 0
+
+
+# ---- 5. the review of 09.12: each finding with its test -------------------------------------------------------------------
+
+
+@needs_pg
+def test_review_the_mark_moves_with_each_month_a_run_replaces(pg, monkeypatch):
+    """F1: every month of a run takes its run's id, so (max(run_id), count) stood still while one run replaced its second
+    month, and a desk computed between the two kept showing that month's old numbers as current. The mark is a digest of
+    each month's run and time of replacement."""
+    from app.books.ledger_store import LedgerStore
+    from app.books.store import BooksStore
+
+    store = BooksStore(pg)
+    assert revenue_run(Books(), pg, ["2026-10", "2026-11"])["ok"]
+    seen, original = [], LedgerStore.replace_revenue_month
+
+    def replace(self, *args, **kwargs):
+        out = original(self, *args, **kwargs)
+        seen.append((store.desk_marks(DEMO)[1], sql(pg, "SELECT max(run_id), count(*) FROM ledger_revenue_months")[0]))
+        return out
+
+    monkeypatch.setattr(LedgerStore, "replace_revenue_month", replace)
+    before = store.desk_marks(DEMO)[1]
+    assert revenue_run(Books(), pg, ["2026-10", "2026-11"])["ok"]
+    (after_october, old_october), (after_november, old_november) = seen
+    assert old_october == old_november                          # the mark of before did not move between the two
+    assert len({before, after_october, after_november}) == 3    # this one does, at each month
+
+
+@needs_pg
+def test_review_a_revenue_mark_that_cannot_be_read_is_its_error_and_never_the_books_parts(pg, monkeypatch):
+    """F4: the mark was read outside a savepoint, so a lock or a privilege on the revenue table raised from desk_marks and
+    held the whole books part as `store_error`. A lock on the table now: the mark is its error, the run's answer stands."""
+    import psycopg
+
+    from app.books import store as bs
+
+    sql(pg, "INSERT INTO books_sync_runs (company, trigger, finished_at) VALUES (%s, 'test', now())", (DEMO,))
+    monkeypatch.setattr(bs, "STATEMENT_TIMEOUT", "300ms")
+    with psycopg.connect(pg) as other:
+        other.execute("LOCK TABLE ledger_revenue_months IN ACCESS EXCLUSIVE MODE")
+        run, mark = bs.BooksStore(pg).desk_marks(DEMO)
+    assert run is not None and mark == ("error", "57014")
+    # and DeskBooks shows the part, the profit and loss as its error
+    store = FakeCopy(copy(DOCS, revenue={"error": "57014"}, revenue_mark=("error", "57014")))
+    reading, view = reading_view(ROWS)
+    part = holder(store).answer(CFG, reading, view)
+    assert part["state"] == "ok" and part["month_report"]["pl"]["state"] == "error" and part["month_report"]["by_month"]
+
+
+def test_review_a_failed_profit_and_loss_is_computed_again_after_a_few_minutes_and_not_before():
+    """F3: a failed read was kept under the key - a lock on the accounts table alone leaves the mark as it was - and its
+    sentence said "now" until the reading or the copy moved. Computed again PL_RETRY_S after, and only while it fails."""
+    store, tick = FakeCopy(copy(DOCS, revenue={"error": "57014"}, revenue_mark=(2, "m"))), Tick()
+    b = holder(store, clock=tick)
+    reading, view = reading_view(ROWS)
+    part = b.answer(CFG, reading, view)
+    assert part["month_report"]["pl"]["state"] == "error" and store.snapshots == 1
+    assert "בעוד כמה דקות" in part["month_report"]["pl"]["said"]
+    tick.t += db.RUN_CHECK_S + 1
+    assert b.answer(CFG, reading, view) is part and store.snapshots == 1         # not before PL_RETRY_S
+    store.snapshot = copy(DOCS, revenue=pl_snapshot()["revenue"], revenue_mark=(2, "m"))   # the lock let go, the mark as it was
+    tick.t += db.PL_RETRY_S
+    again = b.answer(CFG, reading, view)
+    assert store.snapshots == 2 and again["month_report"]["pl"]["state"] == "set" and again["key"] != part["key"]
+    tick.t += db.PL_RETRY_S + db.RUN_CHECK_S
+    assert b.answer(CFG, reading, view) is again and store.snapshots == 2         # read now: nothing to retry
+
+
+def test_review_a_month_read_says_when_and_one_read_before_it_ended_is_partial():
+    """F2: the screen never said when part א was read, while the documents are read every hour and the ledger when a run
+    reads it; a month stored part way through showed as whole. Each month read says its time, Israel's, and one read before
+    it ended says it is partial."""
+    rep = report(pl_snapshot())  # both months replaced at 23:00 UTC on 8 November: 01:00 on the 9th in Israel
+    oct_, nov = rep["by_month"]["2026-10"]["pl"], rep["by_month"]["2026-11"]["pl"]
+    assert oct_["read_said"] == rpl.READ_SAID % "09/11/2026 01:00" and (oct_["partial"], oct_["partial_said"]) == (False, "")
+    assert nov["read_said"] == oct_["read_said"] and (nov["partial"], nov["partial_said"]) == (True, rpl.PARTIAL_SAID)
+
+    def at(when: str) -> dict:
+        return rpl._month("2026-11", {"label": "נובמבר 2026", "total_excl": D("0")},
+                          {"months": {"2026-11": {"codes": [700], "computed_at": when}}, "accounts": []}, [700])
+
+    assert at("2026-11-30T22:00:00+00:00")["partial"] is False         # 1 December 00:00 in Israel: the month had ended
+    assert at("2026-11-30T21:59:59+00:00")["partial"] is True          # 23:59:59 on the 30th
+    assert (at("")["read_said"], at("")["partial"]) == ("", False)     # no time: said as none, never guessed
+
+
+@pytest.mark.parametrize("held,listed", [([700, 710], [700]), ([700], [700, 710])])
+def test_review_a_month_read_with_more_or_fewer_codes_than_the_list_is_never_shown(held, listed):
+    """F5b: equality was tested one way only; a superset let a code no longer listed sit in the total and in no line."""
+    accounts = [{"month": "2026-10", "sort_code": 700, "key": "70001", "name": "א", "debit": "0", "credit": "100"},
+                {"month": "2026-10", "sort_code": 710, "key": "71001", "name": "ב", "debit": "0", "credit": "50"}]
+    m = rpl._month("2026-10", {"label": "אוקטובר 2026", "total_excl": D("150")},
+                   {"months": {"2026-10": {"codes": held}}, "accounts": accounts}, listed)
+    assert m["state"] == "other_codes" and "lines" not in m and "total" not in m
+
+
+def test_review_documents_with_no_total_before_vat_are_said_under_part_a():
+    """Left out of the documents' line, they were in the gap unsaid: counted under the month."""
+    docs = issued_docs() + [doc(62610, total=None, day="2026-10-21")]
+    m = report(pl_snapshot(), docs=docs)["by_month"]["2026-10"]
+    assert sum(x["no_excl"] for x in m["split"]) == 1
+    assert rv._count(1, *rpl.NO_EXCL_SAID) in m["pl"]["notes_said"]
+    assert not any("מע\"מ" in n for n in report(pl_snapshot())["by_month"]["2026-10"]["pl"]["notes_said"])
+
+
+def test_review_the_part_says_no_more_than_is_true():
+    assert not rpl.MONTH_SAID["other_codes"].startswith(rpl.NOT_READ_WORD)   # it was read, with other codes
+    assert "שאר המסך" not in rpl.STATE_SAID["error"]                          # the rest may be held

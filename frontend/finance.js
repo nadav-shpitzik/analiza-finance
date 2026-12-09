@@ -3191,7 +3191,13 @@
     var foot = ["total", "documents", "gap"];
     var body = x.lines.filter(function (l) { return foot.indexOf(l.kind) === -1; }).map(line).join("");
     var tail = x.lines.filter(function (l) { return foot.indexOf(l.kind) !== -1; }).map(line).join("");
-    var notes = (x.notes_said || []).map(function (n) { return "<p class=\"fin-sum-rev-said\">" + esc(n) + ".</p>"; }).join("");
+    /* when the month was read, and a month read before it ended in red (revenue_pl.py rule 6; the review of 09.12: the gap
+       compares documents read every hour with a ledger read when a run read it), then what else the month says */
+    var notes = [[x.read_said, ""], [x.partial_said, " fin-badtext"]].concat((x.notes_said || []).map(function (n) {
+      return [n, ""];
+    })).filter(function (n) { return n[0]; }).map(function (n) {
+      return "<p class=\"fin-sum-rev-said" + n[1] + "\"" + (n[1] ? " data-pl-partial=\"1\"" : "") + ">" + esc(n[0]) + ".</p>";
+    }).join("");
     return head + "<tbody>" + (body || "<tr><td colspan=\"4\" class=\"fin-subtle\">-</td></tr>") + "</tbody><tfoot>" + tail +
       "</tfoot></table>" + notes;
   }

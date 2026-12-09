@@ -259,6 +259,10 @@ STORE_FAIL_GAP_S = 30
 RUN_CHECK_S = 15
 # a whole copy whose last run finished longer ago than this is no longer current (`copy_stale`): three ticks missed
 COPY_STALE_S = 3 * 3600
+# a part whose profit and loss could not be read (revenue_pl `error`) is computed again after this, its key unchanged: a
+# failure the mark does not see - a lock on the accounts table alone - is never kept until the next tick (the review of
+# 09.12), and the part's sentence says it is read again in a few minutes
+PL_RETRY_S = 300
 # the longest a part's key may be (`DeskBooks._made`): what the totals and the files are asked by is refused past it
 BOOKS_KEY_MAX = 400
 # a request that may read and finds the part being computed waits at most this long, then is answered with the last
@@ -1205,6 +1209,7 @@ class DeskBooks:
         self.part: Optional[dict] = None  # the part last answered
         self._key: Optional[tuple] = None  # what self.part was answered for
         self._store_failed_at: Optional[float] = None
+        self._pl_failed_at: Optional[float] = None  # when the last computation's profit and loss failed (PL_RETRY_S)
         self._checked_at: Optional[float] = None  # when the last finished run was last asked for
         self._computations = 0  # how many parts this instance computed: each names its own (the part's key)
         self.trace: dict = {"computed_at": None, "seconds": None, "error": None}
@@ -1321,7 +1326,7 @@ class DeskBooks:
         self._sync()
         # the revenue table's mark (slice 2): a revenue run that replaced a month is a new computation, as a books run is
         key = (reading.get("read_at"), run[0] if run else None, revenue)
-        if self._key == key and self.part is not None:
+        if self._key == key and self.part is not None and not self._pl_retry_due():
             self.part = self._reshown(self.part)   # the same computation, shown by the dismissals read now
             return self.part
         if not reading_whole(reading):
@@ -1335,6 +1340,11 @@ class DeskBooks:
                 return part
         self._key, self.part = key, part
         return part
+
+    def _pl_retry_due(self) -> bool:
+        """Whether the last computation's profit and loss failed PL_RETRY_S ago or more: then the same key is computed
+        again (the review of 09.12: kept under the key, an `error` stayed until the reading or the copy moved)."""
+        return self._pl_failed_at is not None and not 0 <= self.clock() - self._pl_failed_at < PL_RETRY_S
 
     def _store_failed(self, exc: BooksStoreError) -> dict:
         self._store_failed_at = self.clock()
@@ -1374,6 +1384,8 @@ class DeskBooks:
         self._computations += 1
         got.update(as_of=_iso(snapshot.get("last_run_finished_at")), computed_at=_iso(self.now()),
                    reading_at=reading.get("read_at"), computation=self._computations)
+        pl = (got.get("month_report") or {}).get("pl") if isinstance(got.get("month_report"), dict) else None
+        self._pl_failed_at = self.clock() if (pl or {}).get("state") == "error" else None
         self._raw_ok = got
         part = self.last_ok = self._shown_ok()
         self.trace.update(computed_at=got["computed_at"], seconds=round(self.clock() - started, 2), error=None)

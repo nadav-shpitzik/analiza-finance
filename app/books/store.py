@@ -497,9 +497,15 @@ class BooksStore:
 
     def desk_marks(self, company: str, connect_timeout_s: int = DESK_CONNECT_TIMEOUT_S) -> tuple:
         """(last_finished_run's answer, the revenue table's mark) in one bounded transaction on a connection of its own:
-        what the desk asks before it reads the copy again. The mark (slice 2, 09.12) is the revenue table's newest run id
-        and its months' count, so a revenue run that replaced a month changes it (every replacement takes its run's id, a
-        larger one); None while the table is not in the database (before migration 009 is published)."""
+        what the desk asks before it reads the copy again. The mark (slice 2, 09.12) changes whenever a revenue run
+        replaces a month or lets one go: the months' count and a digest of each month's run and time of replacement
+        (`REVENUE_MARK_SQL`; the review of 09.12: the run's id and the count stood still while one run replaced its second
+        month, and the desk kept showing that month's old numbers). None while the table is not in the database (before
+        migration 009 is published); ("error", SQLSTATE or class) when it cannot be read now - in a savepoint, so a lock or
+        a privilege on the revenue table never takes the books part down (the review of 09.12), and the part's own read
+        says the same in its `error`."""
+        import psycopg
+
         with _guard():
             conn = self._connect(autocommit=True, connect_timeout_s=connect_timeout_s)
             try:
@@ -510,8 +516,11 @@ class BooksStore:
                         "ORDER BY run_id DESC LIMIT 1", (company,)).fetchone()
                     mark = None
                     if conn.execute("SELECT to_regclass('ledger_revenue_months') IS NOT NULL").fetchone()[0]:
-                        mark = tuple(conn.execute("SELECT max(run_id), count(*) FROM ledger_revenue_months "
-                                                  "WHERE company = %s", (company,)).fetchone())
+                        try:
+                            with conn.transaction():   # a savepoint: the books run's answer stands whatever this does
+                                mark = tuple(conn.execute(REVENUE_MARK_SQL, (company,)).fetchone())
+                        except psycopg.Error as exc:
+                            mark = ("error", getattr(exc, "sqlstate", None) or type(exc).__name__)
             finally:
                 conn.close()
         return (None if row is None else (row[0], row[1])), mark
@@ -525,6 +534,12 @@ class BooksStore:
                 (company,),
             ).fetchall()
         return summarize_series(rows)
+
+
+# The revenue table's mark (BooksStore.desk_marks): its months' count and a digest of each month's run and the time it was
+# replaced (computed_at: now() of the replacement's own transaction), so any replacement or a month let go of moves it.
+REVENUE_MARK_SQL = ("SELECT count(*), md5(coalesce(string_agg(to_char(month, 'YYYY-MM') || ':' || run_id || ':' || "
+                    "extract(epoch FROM computed_at), ',' ORDER BY month), '')) FROM ledger_revenue_months WHERE company = %s")
 
 
 # app/desk/b2b_books.py CODE, the same pattern: "A" and three digits, no letter or digit before it, no digit after it

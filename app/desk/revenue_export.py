@@ -51,6 +51,12 @@ COMPANY_WORD = "חברה"
 NOTE_WORD = "הערה"
 FILE_SAID = "דוח ההכנסות של %s מתוך \"פיננסים\": מחשבשבת, לפי תאריך המסמך"
 SOURCE_LINE = "מחשבשבת, לפי תאריך המסמך. מה כל חלק אומר, וממה הוא בנוי: בגיליון \"%s\"." % INFO_TITLE
+# with her part א (slice 2): its lines are the ledger's, by the row's date, and every other part the documents' (the review
+# of 09.12: the file's head said "by the document's date" over a part that is not)
+FILE_PL_SAID = ("דוח ההכנסות של %s מתוך \"פיננסים\": \"%s\" מהכרטסת של חשבשבת, לפי תאריך השורה, וכל השאר מהמסמכים "
+                "בחשבשבת, לפי תאריך המסמך")
+SOURCE_PL_LINE = ("מחשבשבת: \"%s\" מהכרטסת, לפי תאריך השורה, וכל השאר מהמסמכים, לפי תאריך המסמך. מה כל חלק אומר, וממה הוא "
+                  "בנוי: בגיליון \"%s\"." % ("%s", INFO_TITLE))
 NOT_HERE_SAID = ("עלות השכר, שבדוח של חווה, לא בקובץ הזה: היא לא במסמכים, ושורות השכר בכרטסת לא נקראות לפי חשבון. "
                  "סכום המסמכים יכול להיות שונה מרווח והפסד בחשבשבת, למשל בגלל פקודות יומן, וההפרש בשורה משלו.")
 PL_READ_AT = "ההכנסות לפי חשבון נקראו מחשבשבת"
@@ -88,6 +94,12 @@ def pl_said(rev: dict, m: dict) -> str:
     return "" if x.get("state") == "read" else (x.get("said") or rpl.STATE_SAID["error"])
 
 
+def pl_read(rev: dict, m: dict) -> bool:
+    """Whether her part א holds the month's lines from the ledger (read, by its codes now): then the file's head says the
+    part is the ledger's, by the row's date, and every other part the documents', by the document's date."""
+    return bool(rev.get("pl")) and not pl_said(rev, m)
+
+
 def pl_rows(rev: dict, m: dict) -> list:
     """Her part א (slice 2, 09.12): its header, then the lines as the report holds them (revenue_pl.py rule 4) - a code's
     total, the month's and the gap bold - with what the month says under them; or, when the month is not read, its sentence
@@ -103,7 +115,9 @@ def pl_rows(rev: dict, m: dict) -> list:
         style = "bold" if line["kind"] in ("code", "total", "gap") else ""
         rows.append([_t(line["label"], style), _t(line["key"], style) if line.get("key") else None,
                      _m(line["net"], style), _p(line["share"], style)])
-    rows += [[_t(n + ".")] for n in x.get("notes_said") or []]
+    # when it was read, and a month read before it ended (revenue_pl.py rule 6), then what else the month says
+    said = [x.get("read_said") or "", x.get("partial_said") or ""] + list(x.get("notes_said") or [])
+    rows += [[_t(n + ".", "bold" if n == x.get("partial_said") else "")] for n in said if n]
     return rows + [[]]
 
 
@@ -111,7 +125,8 @@ def report_rows(m: dict, rev: dict | None = None) -> list:
     """The summary sheet's rows, each a list of cells: None, or [value, kind, style] - kind "text", "int", "money" or "pct";
     style "head" (a part's header, bold on the fill), "bold" (a total, the title) or "". `rev`: the report the month is of,
     for her part א (`pl_rows`)."""
-    rows: list = [[_t("%s - %s" % (REPORT_WORD, m["label"]), "bold")], [_t(SOURCE_LINE)], []]
+    source = SOURCE_PL_LINE % rpl.TITLE if pl_read(rev or {}, m) else SOURCE_LINE
+    rows: list = [[_t("%s - %s" % (REPORT_WORD, m["label"]), "bold")], [_t(source)], []]
     rows += pl_rows(rev or {}, m)
     rows.append([_t(rv.SPLIT_TITLE, "head"), _t(rv.DOCS_WORD, "head"), _t(rv.EXCL_WORD, "head"), _t(rv.SHARE_WORD, "head")])
     for x in m["split"]:
@@ -189,7 +204,7 @@ def _pairs(rev: dict, m: dict, about: dict) -> list:
         lines.append(("לתשומת לב", BOOKS_OTHER_SAID))
     counts = {k: sum(1 for e in m["documents"] if e["line"] == k) for k, _title in DOC_SHEETS}
     lines += [
-        ("הקובץ", FILE_SAID % m["label"]),
+        ("הקובץ", FILE_PL_SAID % (m["label"], rpl.TITLE) if pl_read(rev, m) else FILE_SAID % m["label"]),
         (rv.MONTH_WORD, m["label"]),
         *(about.get("books_lines") or []),
         *([(rv.TITLE, rev["said"])] if rev.get("said") else []),
@@ -201,7 +216,7 @@ def _pairs(rev: dict, m: dict, about: dict) -> list:
         ("מה בדוח", rv.ABOUT),
         *([(rpl.TITLE, rpl.ABOUT), (rpl.GAP_WORD, rpl.GAP_ABOUT)] if rev.get("pl") else []),
         *([(PL_READ_AT, _stamp((m.get("pl") or {}).get("computed_at")))]
-          if rev.get("pl") and not pl_said(rev, m) and (m.get("pl") or {}).get("computed_at") else []),
+          if pl_read(rev, m) and (m.get("pl") or {}).get("computed_at") else []),
         (rv.SPLIT_TITLE, rv.SPLIT_ABOUT),
         (rv.STUDENTS_TITLE, rv.STUDENTS_ABOUT),
         (rv.B2B_TITLE, rv.B2B_ABOUT),
