@@ -887,6 +887,8 @@ LABELS = ("tab", "vat_note", "company", "all_companies", "no_company", "revenue"
           "rev_mark_unknown", "rev_type_b2b", "rev_type_students", "rev_type_unclear", "rev_col_number", "rev_col_date",
           "rev_col_key", "rev_col_card", "rev_col_type_of", "rev_col_incl", "rev_col_excl", "rev_col_doc_type",
           "rev_col_customer", "rev_col_mark", "rev_col_why",
+          # 09.12, slice 2: the profit and loss by account at the report's head (app/desk/revenue_pl.py)
+          "rev_pl_title", "rev_pl_key", "rev_pl_not_read", "rev_pl_docs", "rev_pl_gap",
           # 09.12: the forecast and the month cut (tests/test_desk_summary_forecast.py)
           "forecast", "fc_past", "fc_ahead", "fc_students", "fc_to_be", "cut", "cut_all")
 SENTENCES = ("boxes_about", "months_about", "vouchers_not_in", "days", "legend_about", "empty", "empty_run", "rows",

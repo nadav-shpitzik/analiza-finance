@@ -297,14 +297,47 @@ def issued_docs() -> list:
             student(70600, doc_type=3, total="1000"), doc(50603, doc_type=1, day="2026-11-06", card="20009", excl="4000")]
 
 
-def books_summary(view: dict, reading: dict, state: str = "ok", reasons=(), docs: list | None = None) -> dict:
+# slice 2 (09.12, ADR-0206): the ledger's revenue accounts as desk_snapshot reads them (ledger_store.revenue_rows: money as
+# text), and the codes a run reads (ledger_revenue.desk_codes) - invented accounts. October: three accounts in 700 (a code's
+# total under them), one in 710 (its line alone), a credit less a debit, two rows of batch 9998 apart. November: one
+# account in 700, none in 710 (a code's total of zero).
+PL_CODES = [700, 710]
+PL_ACCOUNTS = [
+    {"month": "2026-10", "sort_code": 700, "key": "70001", "name": "הדרכות ערב", "debit": "0.00", "credit": "4000.00",
+     "rows": 3},
+    {"month": "2026-10", "sort_code": 700, "key": "70002", "name": "הדרכות בוקר", "debit": "100.00", "credit": "2500.50",
+     "rows": 4},
+    {"month": "2026-10", "sort_code": 700, "key": "70010", "name": "סדנאות", "debit": "0.00", "credit": "300.00", "rows": 1},
+    {"month": "2026-10", "sort_code": 710, "key": "71001", "name": "הרצאות", "debit": "0.00", "credit": "650.00", "rows": 2},
+    {"month": "2026-11", "sort_code": 700, "key": "70001", "name": "הדרכות ערב", "debit": "0.00", "credit": "1000.00",
+     "rows": 1},
+]
+
+
+def pl_snapshot(months=("2026-10", "2026-11"), codes=None, state: str = "set", closing: int = 2,
+                accounts: list | None = None) -> dict:
+    """What DeskBooks lays on the snapshot for the profit and loss: `revenue` (the table's `months` read, with the
+    `codes` each was read with) and `revenue_codes` (the list now, `state`)."""
+    codes = list(PL_CODES if codes is None else codes)
+    rows = PL_ACCOUNTS if accounts is None else accounts
+    held = {m: {"codes": codes, "rows": sum(a["rows"] for a in rows if a["month"] == m) + (closing if m == "2026-10" else 0),
+                "accounts": sum(1 for a in rows if a["month"] == m),
+                "batch_9998_rows": closing if m == "2026-10" else 0, "batch_9998_debit": "0", "batch_9998_credit": "0",
+                "parts": len(codes), "run_id": 5, "computed_at": "2026-11-08T23:00:00+00:00"} for m in months}
+    return {"revenue": {"months": held, "accounts": [a for a in rows if a["month"] in held]},
+            "revenue_codes": (state, codes if state == "set" else [])}
+
+
+def books_summary(view: dict, reading: dict, state: str = "ok", reasons=(), docs: list | None = None,
+                  pl: dict | None = None) -> dict:
     """The summary as app/desk/books.py merge lays the books on it: the books computed over the reading on a synthetic
-    copy (issued_docs), from a part of `state`."""
+    copy (issued_docs), from a part of `state`; `pl`: what DeskBooks lays on the snapshot for the profit and loss
+    (pl_snapshot), none by default - the list of codes not set, as production is until it is."""
     from app.desk import books as db
     from tests.test_desk_books import copy
     from tests.test_desk_invoices import KEYS
 
-    part = db.compute(reading, view, copy(issued_docs() if docs is None else docs), KEYS)
+    part = db.compute(reading, view, copy(issued_docs() if docs is None else docs, **(pl or {})), KEYS)
     merged = db.merge(view, dict(part, state=state, reasons=list(reasons), as_of=SUMMARY_AS_OF, key="k"))
     return merged["summary"]
 
@@ -314,13 +347,14 @@ def issued_part(view: dict, reading: dict, state: str = "ok", reasons=(), docs: 
     return books_summary(view, reading, state, reasons, docs)["invoices"]
 
 
-def revenue_part(view: dict, reading: dict, state: str = "ok", reasons=(), docs: list | None = None) -> dict:
+def revenue_part(view: dict, reading: dict, state: str = "ok", reasons=(), docs: list | None = None,
+                 pl: dict | None = None) -> dict:
     """The summary's revenue report as merge lays it (rule 16, 08.12)."""
-    return books_summary(view, reading, state, reasons, docs)["month_report"]
+    return books_summary(view, reading, state, reasons, docs, pl)["month_report"]
 
 
 def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True, issued: bool = True,
-                 revenue: bool = True) -> dict:
+                 revenue: bool = True, pl: dict | None = None) -> dict:
     """GET /api/desk's view of `reading` (summary_reading by default) as the server sends it to a reader of these boards,
     with the invoices issued (rule 13) and the month's revenue report (rule 16) the books lay on the summary, unless
     `issued` or `revenue` is False. Only those: the books' card and the other parts merge lays stay as a reading without
@@ -332,7 +366,7 @@ def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True
     reading = reading or summary_reading()
     v = fd.build_view(reading, date.fromisoformat(SUMMARY_TODAY))
     if (issued or revenue) and isinstance(v.get("summary"), dict) and v["summary"].get("state") == "ok":
-        laid = books_summary(v, reading)
+        laid = books_summary(v, reading, pl=pl)
         v["summary"] = dict(v["summary"], **({"invoices": laid["invoices"]} if issued else {}),
                             **({"month_report": laid["month_report"]} if revenue else {}))
     return fd.json_safe(fd.visible_part(v, b2c, b2b))

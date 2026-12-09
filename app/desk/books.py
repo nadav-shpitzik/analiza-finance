@@ -90,6 +90,7 @@ from decimal import Decimal
 from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
+from ..books import ledger_revenue as lr
 from ..books.doctypes import DRAFT_STATUS, role
 from ..books.store import BooksStoreError, not_ready, summarize_series
 from ..monday.client import MondayError, MondayReader
@@ -110,6 +111,7 @@ from . import b2b_paid
 from . import dismissals as dz
 from . import invoices as inv
 from . import revenue as rv
+from . import revenue_pl as rpl
 from . import summary as sm
 from .dismissals_store import DismissalRefused
 from .reading import AC, ACCOUNTS_BOARD, B2, SC, masked
@@ -671,6 +673,24 @@ def revenue_of(documents: list, sides: dict, keys: dict, today: Any, b2b_cited: 
         return {"error": type(exc).__name__}
 
 
+def pl_of(report: Any, snapshot: dict) -> Any:
+    """The profit and loss by account laid on the month's revenue report (app/desk/revenue_pl.py; slice 2, ADR-0206 §7),
+    from the revenue table the snapshot read and the codes the run reads (`revenue_codes`, laid by DeskBooks._compute; a
+    snapshot without them is a list not set) - or, when it cannot be laid, the report with the part's `error`: its
+    documents are shown all the same."""
+    state, codes = snapshot.get("revenue_codes") or ("missing", [])
+    held = snapshot.get("revenue")
+    if isinstance(held, dict) and held.get("error"):
+        logger.warning("desk books: the revenue accounts were not read (%s)", held["error"])
+    try:
+        return rpl.lay(report, held, state, codes)
+    except Exception as exc:  # noqa: BLE001 - said by class: no account, name or amount reaches the log
+        logger.error("desk books: the profit and loss was not laid (%s)", type(exc).__name__)
+        if not isinstance(report, dict) or not isinstance(report.get("by_month"), dict):
+            return report
+        return dict(report, pl={"state": "error", "said": rpl.STATE_SAID["error"], "codes": []})
+
+
 def b2b_part(rows: list, documents: list, ev: dict, sides: dict, cited: set, today: Any,
              keys: Optional[dict] = None, d4_numbers: Any = ()) -> tuple:
     """(FR-D2's proposals with their marks and FR-D4's days, the months in two sides, the numbers D4 proposes that a
@@ -771,6 +791,8 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
     invoices = invoices_of(documents, sides, keys, view.get("today"), cited_numbers(b2_raw, B2["invoice"]))
     # 08.12 (Chava): the month's revenue report, on the same documents and sides, its credits marked by evidence
     report = revenue_of(documents, sides, keys, view.get("today"), cited_numbers(b2_raw, B2["invoice"]), sc_raw, b2_view)
+    # 09.12 (slice 2, ADR-0206): at its head, the ledger's revenue accounts of each month and the gap to the documents
+    report = pl_of(report, snapshot)
     by_words: dict = defaultdict(list)
     for r in view_rows:
         words = name_words(person_name(r.get("name")))  # "X | השלמת תשלום" is X's row; its full name is shown
@@ -1290,14 +1312,15 @@ class DeskBooks:
             return self.part  # the same reading, and the copy was asked about a moment ago
         store = self.make_store(cfg.database_url)
         try:
-            run = store.last_finished_run(cfg.db)
+            run, revenue = store.desk_marks(cfg.db)
         except BooksStoreError as exc:
             return self._store_failed(exc)
         self._checked_at = self.clock()
         self._read_live(cfg)
         self._live_at = self._checked_at
         self._sync()
-        key = (reading.get("read_at"), run[0] if run else None)
+        # the revenue table's mark (slice 2): a revenue run that replaced a month is a new computation, as a books run is
+        key = (reading.get("read_at"), run[0] if run else None, revenue)
         if self._key == key and self.part is not None:
             self.part = self._reshown(self.part)   # the same computation, shown by the dismissals read now
             return self.part
@@ -1336,6 +1359,9 @@ class DeskBooks:
         reason = not_ready(snapshot)
         if reason is not None:
             return self._not_ok([reason])
+        # slice 2: the revenue codes as a run reads them (rule 1 of app/desk/revenue_pl.py), never the list itself in a log
+        snapshot = dict(snapshot, revenue_codes=lr.desk_codes(getattr(cfg, "ledger_revenue_codes", ""),
+                                                              getattr(cfg, "ledger_salary_codes", "")))
         keys = held if not may_read else self.keys.get(True)
         if keys is None:
             return self._not_ok(["accounts_unread"])

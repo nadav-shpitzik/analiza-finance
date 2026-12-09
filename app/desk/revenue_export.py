@@ -7,12 +7,14 @@ and a total under it that follows the filter, dates as dates, amounts as numbers
 "פרטים" saying what the file is - last here, after her four sheets.
 
 THE SHEETS:
-1. "הכנסות <month>": her summary, its parts in her order and her words - the split by customer type before VAT with each
-   part's share, "לא ברור של מי" a line of its own; the students with VAT, three lines and the net; the business customers
-   before VAT, a line each with its share of the side; the credits' share of the students' income - and after hers, the
-   desk's own: the credits by what they are. Her first part, the profit and loss by account, and her salary lines are not
-   here: they are not in the documents (slice 2, from the ledger; the salary codes are kept only merged, ADR-0187). Every
-   number is the report's own value, never a formula: the file says what the screen says.
+1. "הכנסות <month>": her summary, its parts in her order and her words - her first part, the profit and loss by account
+   (slice 2, 09.12, ADR-0206; app/desk/revenue_pl.py: the ledger's revenue accounts, a total under a code of several, the
+   month's total, the documents' total before VAT and "הפרש מול המסמכים"; a month not read says so in its sentence, never
+   a zero); the split by customer type before VAT with each part's share, "לא ברור של מי" a line of its own; the students
+   with VAT, three lines and the net; the business customers before VAT, a line each with its share of the side; the
+   credits' share of the students' income - and after hers, the desk's own: the credits by what they are. Her salary lines
+   are not here: the salary codes are kept only merged (ADR-0187). Every number is the report's own value, never a
+   formula: the file says what the screen says.
 2-4. "חשבוניות מס קבלה", "חשבוניות מס", "זיכויים": the month's documents of each line of the report (revenue.LINES), her six
    columns in her order, then the amount before VAT, the company (the Accounts that name a company's card), on a credit
    its type, its mark and why, and a note (why a card's side is not clear, a document the books did not find, a missing
@@ -33,6 +35,7 @@ from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
 from . import revenue as rv
+from . import revenue_pl as rpl
 from .export import (BOOKS_OTHER_SAID, HEADER_FILL, INFO_TITLE, INFO_WIDTHS, MONEY_FMT, TOTAL_UNDER, _cell, _described,
                      _list_sheet, _pairs_sheet, _sheet_base, _text, file_part)
 from .view import LOCAL_TZ, day
@@ -48,8 +51,9 @@ COMPANY_WORD = "חברה"
 NOTE_WORD = "הערה"
 FILE_SAID = "דוח ההכנסות של %s מתוך \"פיננסים\": מחשבשבת, לפי תאריך המסמך"
 SOURCE_LINE = "מחשבשבת, לפי תאריך המסמך. מה כל חלק אומר, וממה הוא בנוי: בגיליון \"%s\"." % INFO_TITLE
-NOT_HERE_SAID = ("הרווח והפסד לפי חשבון ועלות השכר, שבדוח של חווה: הם לא במסמכים, ולכן לא בקובץ הזה. סכום המסמכים יכול "
-                 "להיות שונה מרווח והפסד בחשבשבת, למשל בגלל פקודות יומן.")
+NOT_HERE_SAID = ("עלות השכר, שבדוח של חווה, לא בקובץ הזה: היא לא במסמכים, ושורות השכר בכרטסת לא נקראות לפי חשבון. "
+                 "סכום המסמכים יכול להיות שונה מרווח והפסד בחשבשבת, למשל בגלל פקודות יומן, וההפרש בשורה משלו.")
+PL_READ_AT = "ההכנסות לפי חשבון נקראו מחשבשבת"
 # her sheets of documents hold every customer type; the key and the name are the books' (the review of 08.12)
 SHEETS_SAID = ("בכל גיליון מסמכים יש את כל סוגי הלקוחות, והסינון לפי \"%s\" נותן את השורה של כל אחד בגיליון הסיכום. "
                "\"%s\" הוא השם בחשבשבת, וכרטיס שנמצא לפי החיובים של חברה מוצג בשם החברה. \"%s\" של שש ספרות ומעלה, כמו מספר "
@@ -75,10 +79,40 @@ def _p(v: Any, style: str = "") -> list | None:
     return None if v is None else [Decimal(v) / 100, "pct", style]
 
 
-def report_rows(m: dict) -> list:
+def pl_said(rev: dict, m: dict) -> str:
+    """Why the month shows no profit and loss (revenue_pl.py rules 1-2), in the part's own sentence; "" when it is read."""
+    pl = rev.get("pl") or {}
+    if pl.get("state") != "set":
+        return pl.get("said") or rpl.STATE_SAID["error"]
+    x = m.get("pl") or {}
+    return "" if x.get("state") == "read" else (x.get("said") or rpl.STATE_SAID["error"])
+
+
+def pl_rows(rev: dict, m: dict) -> list:
+    """Her part א (slice 2, 09.12): its header, then the lines as the report holds them (revenue_pl.py rule 4) - a code's
+    total, the month's and the gap bold - with what the month says under them; or, when the month is not read, its sentence
+    under the header. Nothing when the report carries no part (a report of before slice 2)."""
+    if not rev.get("pl"):
+        return []
+    rows: list = [[_t(rpl.TITLE, "head"), _t(rpl.KEY_WORD, "head"), _t(rv.SUM_WORD, "head"), _t(rv.SHARE_WORD, "head")]]
+    said = pl_said(rev, m)
+    if said:
+        return rows + [[_t(said)], []]
+    x = m["pl"]
+    for line in x["lines"]:
+        style = "bold" if line["kind"] in ("code", "total", "gap") else ""
+        rows.append([_t(line["label"], style), _t(line["key"], style) if line.get("key") else None,
+                     _m(line["net"], style), _p(line["share"], style)])
+    rows += [[_t(n + ".")] for n in x.get("notes_said") or []]
+    return rows + [[]]
+
+
+def report_rows(m: dict, rev: dict | None = None) -> list:
     """The summary sheet's rows, each a list of cells: None, or [value, kind, style] - kind "text", "int", "money" or "pct";
-    style "head" (a part's header, bold on the fill), "bold" (a total, the title) or ""."""
+    style "head" (a part's header, bold on the fill), "bold" (a total, the title) or "". `rev`: the report the month is of,
+    for her part א (`pl_rows`)."""
     rows: list = [[_t("%s - %s" % (REPORT_WORD, m["label"]), "bold")], [_t(SOURCE_LINE)], []]
+    rows += pl_rows(rev or {}, m)
     rows.append([_t(rv.SPLIT_TITLE, "head"), _t(rv.DOCS_WORD, "head"), _t(rv.EXCL_WORD, "head"), _t(rv.SHARE_WORD, "head")])
     for x in m["split"]:
         rows.append([_t(x["label"]), _n(x["count"]), _m(x["excl"]), _p(x["share"])])
@@ -105,6 +139,14 @@ def report_rows(m: dict) -> list:
         rows.append([])
         rows += [[_t(x + ".")] for x in notes]
     return rows
+
+
+def _stamp(at: Any) -> str:
+    """An ISO time as the files say one: "dd/mm/YYYY HH:MM" in Israel's time; the text itself when it is not one."""
+    try:
+        return datetime.fromisoformat(str(at)).astimezone(LOCAL_TZ).strftime("%d/%m/%Y %H:%M")
+    except (TypeError, ValueError):
+        return str(at or "")
 
 
 def _note(e: dict) -> str:
@@ -157,6 +199,9 @@ def _pairs(rev: dict, m: dict, about: dict) -> list:
         *[(title, counts[k]) for k, title in DOC_SHEETS],
         ("גיליונות המסמכים", SHEETS_SAID),
         ("מה בדוח", rv.ABOUT),
+        *([(rpl.TITLE, rpl.ABOUT), (rpl.GAP_WORD, rpl.GAP_ABOUT)] if rev.get("pl") else []),
+        *([(PL_READ_AT, _stamp((m.get("pl") or {}).get("computed_at")))]
+          if rev.get("pl") and not pl_said(rev, m) and (m.get("pl") or {}).get("computed_at") else []),
         (rv.SPLIT_TITLE, rv.SPLIT_ABOUT),
         (rv.STUDENTS_TITLE, rv.STUDENTS_ABOUT),
         (rv.B2B_TITLE, rv.B2B_ABOUT),
@@ -173,7 +218,7 @@ def revenue_book(rev: dict, month: str, about: dict) -> dict:
     holding `month` in its `by_month`; `about`: the reading and the books' part, as app/desk/routes.py `_export_parts`
     says them."""
     m = rev["by_month"][month]
-    sheets: list = [{"title": SUMMARY_SHEET % m["label"], "report": report_rows(m), "widths": list(REPORT_WIDTHS)}]
+    sheets: list = [{"title": SUMMARY_SHEET % m["label"], "report": report_rows(m, rev), "widths": list(REPORT_WIDTHS)}]
     for line, title in DOC_SHEETS:
         cols = doc_columns(line)
         sheets.append({"title": title, "columns": _described(cols), "total": TOTAL_UNDER,

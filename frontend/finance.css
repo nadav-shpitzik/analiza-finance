@@ -625,6 +625,12 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 #screen-finance table.fin-sum-revdocs td.k-sum-revnote .fin-chip { margin-inline-end: 6px; }
 #screen-finance table.fin-sum-revdocs td.k-sum-ref, #screen-finance table.fin-sum-revdocs td.k-sum-revtype,
 #screen-finance table.fin-sum-revdocs td.k-sum-revside { white-space: nowrap; }
+/* slice 2 (09.12): part (א), the profit and loss by account - a code's total bold with a line above it, the documents' line in
+   the foot not bold (it is the other source, not a total of the lines above), the key never broken */
+#screen-finance table.fin-sum-revpl tr.k-pl-code td { font-weight: 600; border-top: 1px solid var(--fin-line-strong, var(--fin-line)); }
+#screen-finance table.fin-sum-revpl tfoot tr.k-pl-documents td { font-weight: 400; border-top: 1px solid var(--fin-line); }
+#screen-finance table.fin-sum-revpl tfoot tr.k-pl-gap td { border-top: 1px solid var(--fin-line); }
+#screen-finance table.fin-sum-revpl td:nth-child(2) { white-space: nowrap; }
 @media (max-width: 900px) {
   #screen-finance .fin-sum-revgrid { grid-template-columns: minmax(0, 1fr); }
 }

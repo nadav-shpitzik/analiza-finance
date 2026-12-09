@@ -128,7 +128,9 @@ that conversion.
     months, by `with_books`. Nothing outside the table's months, and no line outside the table, in a cut.
 16. THE MONTH'S REVENUE REPORT (08.12, Chava's "סיווג הכנסות במנדיי 11.26"; on main since 09.12, Pini's priority):
     app/desk/revenue.py, its docstring the rules, laid by `with_books` as `month_report` from the books part shown (never
-    `revenue`, the year's figure); of the whole desk, its month its own, so never in a month cut (rule 15).
+    `revenue`, the year's figure); of the whole desk, its month its own, so never in a month cut (rule 15). At its head
+    since slice 2 (09.12, ADR-0206), Chava's part א, the profit and loss by account from the ledger: app/desk/revenue_pl.py,
+    its docstring the rules - the part's state as `pl`, each month's lines on its month in `by_month`.
 
 THE NOTES. What no sum holds, or holds otherwise, is counted (`notes`) and said under the figure it qualifies (`notes_said`,
 {part: [sentences]} for "revenue", "debts" and "expected": the spec's rule 4, said under its own part; QA 03.12: one grey
@@ -149,6 +151,7 @@ from typing import Any, Optional
 
 from . import cohorts as ch
 from . import revenue as rv
+from . import revenue_pl as rpl
 from .b2b_books import MONTH
 from .dismissals import B2B_MARK_KINDS, MARK_KINDS
 from .view import (AGE_BANDS, B2B_STATES, B2C_STATES, B_BILLED, B2B_PAY, BILLING, BOOKS_ERA_SAID, BOOKS_LIST_TITLE,
@@ -820,11 +823,12 @@ def with_books(summary: dict, merged: dict, state: str, as_of: Any, said: str, l
 def books_revenue(revenue: Optional[dict], state: str, as_of: Any, said: str) -> Optional[dict]:
     """Rule 16: the month's revenue report (app/desk/revenue.py `month_reports`) as the part shown holds it, held too, or
     None on Demo and without a database (`off`): {state, as_of, said, months (newest first), default, by_month,
-    outside_said}. A part not computed yet (`none`) or a computation that failed (`error`) carries no month, and says why."""
+    outside_said, pl}. `pl` (slice 2, 09.12): the profit and loss part's state (app/desk/revenue_pl.py), each month's lines
+    on its month in `by_month`. A part not computed yet (`none`) or a computation that failed (`error`) carries no month, and says why."""
     if state == "off":
         return None
     out = {"state": state, "as_of": as_of, "said": said, "months": None, "default": None, "by_month": None,
-           "outside_said": []}
+           "outside_said": [], "pl": None}
     if state not in ("ok", "held"):
         return dict(out, state="none")
     if not revenue:   # a part with no computation of it (none in production: books.revenue_of always answers)
@@ -832,7 +836,7 @@ def books_revenue(revenue: Optional[dict], state: str, as_of: Any, said: str) ->
     if "error" in revenue or not isinstance(revenue.get("by_month"), dict):
         return dict(out, state="error", said=REV_FAILED_SAID)
     return dict(out, months=revenue["months"], default=revenue.get("default"), by_month=revenue["by_month"],
-                outside_said=list(revenue.get("outside_said") or []))
+                outside_said=list(revenue.get("outside_said") or []), pl=revenue.get("pl"))
 
 
 def _inv_side(series: dict, month: str, parts: tuple) -> Optional[dict]:
@@ -956,6 +960,9 @@ def summary_words(today: date, cut: bool = False) -> dict:
         "rev_total": rv.TOTAL_WORD, "rev_total_b2b": rv.TOTAL_B2B_WORD, "rev_credits": rv.CREDITS_TITLE,
         "rev_credits_share": rv.CREDITS_SHARE_WORD, "rev_documents": rv.DOCUMENTS_TITLE, "rev_missing": rv.MISSING_SAID,
         "rev_no_total": rv.NO_TOTAL_SAID,
+        # slice 2 (09.12, ADR-0206): the profit and loss by account at the report's head (app/desk/revenue_pl.py)
+        "rev_pl_title": rpl.TITLE, "rev_pl_key": rpl.KEY_WORD, "rev_pl_not_read": rpl.NOT_READ_WORD,
+        "rev_pl_docs": rpl.DOCS_LINE_WORD, "rev_pl_gap": rpl.GAP_WORD,
         **{"rev_side_" + k: v for k, v in rv.SIDE_WORDS.items()},
         **{"rev_line_" + k: v for k, v in rv.LINE_WORDS.items()},
         **{"rev_mark_" + k: v for k, v in rv.MARK_WORDS.items()},
@@ -1179,10 +1186,13 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
          "ומסמכים שבעותק נתוני חשבשבת אין להם סכום ללא מע\"מ (נספרים, ולא בסכום), אין להם תאריך, או שהתאריך שלהם "
          "אחרי החודש הנוכחי." % _q(INV_TITLE)),
         (term("rev_title", "rev_month"),
-         "הדוח שחווה מכינה בסוף כל חודש, מחשבשבת ולא ממאנדיי, מעותק הנתונים שהשולחן קורא: כל המסמכים התקפים שהופקו בחודש "
-         "שנבחר, לפי תאריך המסמך - חשבוניות מס, חשבוניות מס/קבלה וזיכויים. בפתיחה מוצג החודש הקודם. הסכומים כפי שנרשמו "
-         "בחשבשבת, בלי חישוב מע\"מ. זה סכום המסמכים, ולא רווח והפסד: רווח והפסד בחשבשבת יכול להיות שונה ממנו, למשל "
-         "בגלל פקודות יומן. כשההשוואה לחשבשבת לא עדכנית, מוצג הדוח מהעותק השלם האחרון והשעה שלו."),
+         "הדוח שחווה מכינה בסוף כל חודש, מחשבשבת ולא ממאנדיי. בראשו %s, ההכנסות לפי חשבון מהכרטסת, כמו ברווח והפסד. "
+         "מתחתיו, מעותק הנתונים שהשולחן קורא, כל המסמכים התקפים שהופקו בחודש שנבחר, לפי תאריך המסמך - חשבוניות מס, "
+         "חשבוניות מס/קבלה וזיכויים. בפתיחה מוצג החודש הקודם. הסכומים כפי שנרשמו בחשבשבת, בלי חישוב מע\"מ. סכום "
+         "המסמכים יכול להיות שונה מרווח והפסד, למשל בגלל פקודות יומן, וההפרש ביניהם בשורה משלו. כשההשוואה לחשבשבת לא "
+         "עדכנית, מוצג הדוח מהעותק השלם האחרון והשעה שלו." % _q(rpl.TITLE)),
+        (term("rev_pl_title", "rev_pl_key", "rev_pl_not_read"), rpl.ABOUT),
+        (term("rev_pl_docs", "rev_pl_gap"), rpl.GAP_ABOUT),
         (term("rev_split", "rev_excl", "rev_share", "rev_side_b2b", "rev_side_students", "rev_side_unclear", "rev_total"),
          rv.SPLIT_ABOUT),
         (term("rev_students", "rev_docs", "rev_sum", "rev_line_invoice_receipts", "rev_line_invoices",

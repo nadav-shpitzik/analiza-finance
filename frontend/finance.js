@@ -3167,6 +3167,34 @@
     return "<tr" + (strong ? " class=\"fin-total\"" : "") + "><td>" + esc(label) + "</td><td class=\"n\">" + NF.format(line.count) +
       "</td><td class=\"n\">" + (strong ? "<b>" + v + "</b>" : v) + "</td></tr>";
   }
+  /* part (א), the profit and loss by account (slice 2, 09.12, ADR-0206; app/desk/revenue_pl.py): the ledger's revenue accounts
+     of the month, a code's total under its accounts, then in the foot the month's total, the documents' total before VAT and
+     the gap between them - each line as the server wrote it, its label too (the page picks, never adds). A list of codes not
+     set, a month not read, a part that failed: the server's sentence in the table's body, never a zero. */
+  function sumRevPl(p, m, w) {
+    var pl = p.pl;
+    if (!pl) { return ""; }
+    var x = pl.state === "set" ? m.pl : null;
+    var said = pl.state !== "set" ? pl.said : (!x ? "" : x.state !== "read" ? x.said : "");
+    var head = "<table class=\"fin-t fin-sum-t fin-sum-rev fin-sum-revpl\" data-pl=\"" + esc(pl.state === "set" && x ? x.state : pl.state) +
+      "\"><thead><tr><th>" + esc(w.rev_pl_title) + "</th><th>" + esc(w.rev_pl_key) + "</th><th class=\"n\">" + esc(w.rev_sum) +
+      "</th><th class=\"n\">" + esc(w.rev_share) + "</th></tr></thead>";
+    if (said || !x) {
+      return head + "<tbody><tr><td colspan=\"4\" class=\"fin-subtle\">" + esc(said || "") + "</td></tr></tbody></table>";
+    }
+    function line(l) {
+      var bold = l.kind !== "account" && l.kind !== "documents", v = money2(l.net);
+      return "<tr class=\"k-pl-" + esc(l.kind) + "\"><td><bdi>" + esc(l.label) + "</bdi></td><td><bdi>" + esc(l.key || "") +
+        "</bdi></td><td class=\"n\">" + (bold ? "<b>" + v + "</b>" : v) + "</td><td class=\"n\">" +
+        (l.kind === "documents" || l.kind === "gap" ? "" : sumPct(l.share)) + "</td></tr>";
+    }
+    var foot = ["total", "documents", "gap"];
+    var body = x.lines.filter(function (l) { return foot.indexOf(l.kind) === -1; }).map(line).join("");
+    var tail = x.lines.filter(function (l) { return foot.indexOf(l.kind) !== -1; }).map(line).join("");
+    var notes = (x.notes_said || []).map(function (n) { return "<p class=\"fin-sum-rev-said\">" + esc(n) + ".</p>"; }).join("");
+    return head + "<tbody>" + (body || "<tr><td colspan=\"4\" class=\"fin-subtle\">-</td></tr>") + "</tbody><tfoot>" + tail +
+      "</tfoot></table>" + notes;
+  }
   function sumRevenue(s) {
     var w = s.words, p = s.month_report;
     if (!p) { return ""; }
@@ -3231,7 +3259,9 @@
             "</td><td class=\"k-sum-revnote\">" + note + "</td></tr>";
         }).join("") + "</tbody></table></div>" : "");
     var out = (p.outside_said || []).map(function (x) { return x + "."; }).concat(notes);
-    return panel(head + "<div class=\"fin-sum-revgrid\">" + part(split) + part(students) + part(b2b) + part(credits) + "</div>" +
+    var pl = sumRevPl(p, m, w);
+    return panel(head + "<div class=\"fin-sum-revgrid\">" + (pl ? part(pl) : "") + part(split) + part(students) + part(b2b) +
+      part(credits) + "</div>" +
       (out.length ? "<div class=\"fin-unpriced fin-sum-issued-out\">" + out.map(function (x) { return "<p>" + esc(x) + "</p>"; }).join("") +
         "</div>" : "") + docs);
   }

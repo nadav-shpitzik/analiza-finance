@@ -783,6 +783,10 @@ class FakeCopy:
             raise BooksStoreError(self.fail)
         return self.snapshot
 
+    def desk_marks(self, company, connect_timeout_s=None):
+        """BooksStore.desk_marks: the last finished run, and the revenue table's mark the test sets (`revenue_mark`)."""
+        return self.last_finished_run(company, connect_timeout_s), self.snapshot.get("revenue_mark")
+
 
 class FakeKeys:
     def __init__(self, keys):

@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import hashlib
 from contextlib import contextmanager
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Iterable, Iterator, Optional
 
 from .doctypes import DRAFT_STATUS, INFERRED, VALID_STATUS, role
+from .ledger_store import revenue_rows
 from .parse import DOCUMENT_COLUMNS, LINE_COLUMNS, line_key
 
 CONNECT_TIMEOUT_S = 10
@@ -476,11 +478,12 @@ class BooksStore:
         repeatable-read transaction, and with each document also its card (`account_key`, `account_name` - cleaned of ID
         numbers when it was written, spec §3.4) and its `total_excl`; and the last finished run's id and time, which the
         desk names its copy by. On a connection of its own, outside a run's lock: the desk reads, it never waits for a
-        tick. Nothing of it is logged or returned anywhere but the desk's gated answer (CLAUDE.md rule 4)."""
+        tick. Nothing of it is logged or returned anywhere but the desk's gated answer (CLAUDE.md rule 4). Since slice 2
+        (09.12, ADR-0206), in the same transaction, the ledger's revenue accounts too (`revenue`, `_revenue_held`)."""
         with _guard():
             conn = self._connect(autocommit=True, connect_timeout_s=connect_timeout_s)
             try:
-                return _snapshot(conn, company, wide=True)
+                return _snapshot(conn, company, wide=True, revenue=True)
             finally:
                 conn.close()
 
@@ -490,6 +493,13 @@ class BooksStore:
         desk_snapshot's statements are: a person's request waits for it, inside the desk's one lock (the review of dfa967b:
         unbounded, a query waiting behind a lock on books_sync_runs - a publish's schema change takes one - held the
         request and the lock for as long as the lock was held)."""
+        return self.desk_marks(company, connect_timeout_s)[0]
+
+    def desk_marks(self, company: str, connect_timeout_s: int = DESK_CONNECT_TIMEOUT_S) -> tuple:
+        """(last_finished_run's answer, the revenue table's mark) in one bounded transaction on a connection of its own:
+        what the desk asks before it reads the copy again. The mark (slice 2, 09.12) is the revenue table's newest run id
+        and its months' count, so a revenue run that replaced a month changes it (every replacement takes its run's id, a
+        larger one); None while the table is not in the database (before migration 009 is published)."""
         with _guard():
             conn = self._connect(autocommit=True, connect_timeout_s=connect_timeout_s)
             try:
@@ -498,9 +508,13 @@ class BooksStore:
                     row = conn.execute(
                         "SELECT run_id, finished_at FROM books_sync_runs WHERE company = %s AND finished_at IS NOT NULL "
                         "ORDER BY run_id DESC LIMIT 1", (company,)).fetchone()
+                    mark = None
+                    if conn.execute("SELECT to_regclass('ledger_revenue_months') IS NOT NULL").fetchone()[0]:
+                        mark = tuple(conn.execute("SELECT max(run_id), count(*) FROM ledger_revenue_months "
+                                                  "WHERE company = %s", (company,)).fetchone())
             finally:
                 conn.close()
-        return None if row is None else (row[0], row[1])
+        return (None if row is None else (row[0], row[1])), mark
 
     def series(self, company: str) -> list:
         """Per document type: valid documents held, first and last number, and the numbers missing
@@ -525,10 +539,11 @@ CODES_SQL = (
     ") found GROUP BY stock_id" % {"p": "'" + CODE_PATTERN + "'"})
 
 
-def _snapshot(conn, company: str, wide: bool) -> dict:
+def _snapshot(conn, company: str, wide: bool, revenue: bool = False) -> dict:
     """matching_snapshot's one repeatable-read transaction on `conn`. `wide` (the desk, D3; FR-C2) adds each document's
     card, total before VAT and the numbers its text names (`refs_in_text`, since 30.11), and the last finished run's id
-    and time; without it the answer is A1's, key for key."""
+    and time; without it the answer is A1's, key for key. `revenue` (the desk's, desk_snapshot): the ledger's revenue
+    accounts as well, in the same transaction (`_revenue_held`)."""
     cols = "stock_id, doc_type, doc_number, status, value_date, total_incl, missing_since IS NOT NULL"
     if wide:
         cols += ", total_excl, account_key, account_name, refs_in_text"
@@ -545,6 +560,8 @@ def _snapshot(conn, company: str, wide: bool) -> dict:
             "AND finished_at IS NOT NULL ORDER BY run_id DESC LIMIT 1", (company,)).fetchone()
         ever = conn.execute(
             "SELECT EXISTS (SELECT 1 FROM books_sync_runs WHERE company = %s AND complete)", (company,)).fetchone()[0]
+        # slice 2 (09.12): the ledger's revenue accounts, in a savepoint, before the statement after it
+        held = _revenue_held(conn, company) if revenue else None
         # Nadav 02.12 (app/desk/b2b_books.py FR-D2 (5)): each document's cohort codes, "A" and three digits, as its remarks,
         # details, reference and lines name them - found here, so no text of the books (a line may name a student) leaves
         # the database for it
@@ -564,7 +581,30 @@ def _snapshot(conn, company: str, wide: bool) -> dict:
            "ever_completed": bool(ever)}
     if wide:
         out.update(last_run_id=last[3] if last else None, last_run_finished_at=last[4] if last else None)
+    if revenue:
+        out["revenue"] = held
     return out
+
+
+# every month the revenue table holds: a few accounts a month, read whole (the desk's months are chosen in app/desk/)
+REVENUE_FROM, REVENUE_TO = date(2000, 1, 1), date(9999, 12, 1)
+
+
+def _revenue_held(conn, company: str) -> Optional[dict]:
+    """The ledger's revenue accounts (ledger_store.revenue_rows; ADR-0206, slice 2) inside the desk's snapshot: None when
+    the tables are not in the database (before migration 009 is published), {"error": SQLSTATE or class} when they could
+    not be read - in a savepoint, so the documents of the same snapshot are shown all the same."""
+    import psycopg
+
+    present = conn.execute("SELECT to_regclass('ledger_revenue_months') IS NOT NULL "
+                           "AND to_regclass('ledger_revenue_accounts') IS NOT NULL").fetchone()[0]
+    if not present:
+        return None
+    try:
+        with conn.transaction():   # a savepoint inside the snapshot's transaction
+            return revenue_rows(conn, company, REVENUE_FROM, REVENUE_TO)
+    except psycopg.Error as exc:
+        return {"error": getattr(exc, "sqlstate", None) or type(exc).__name__}
 
 
 # Why a copy cannot be matched against now (spec §6.1.5: only a whole copy changes what is shown), in this order. A1's plan

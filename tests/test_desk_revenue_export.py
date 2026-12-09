@@ -19,23 +19,26 @@ import pytest
 
 from app.desk import revenue as rv
 from app.desk import revenue_export as rx
+from app.desk import revenue_pl as rpl
 from app.desk import view as fd
 from app.desk.export import BOOKS_OTHER_SAID, HEADER_FILL, INFO_TITLE, MONEY_FMT, TOTAL_UNDER
-from tests.desk_page_view import SUMMARY_TODAY, books_summary, issued_docs, summary_reading
+from tests.desk_page_view import SUMMARY_TODAY, books_summary, issued_docs, pl_snapshot, summary_reading
 from tests.test_desk_books import booked, doc, session_token  # noqa: F401 - `booked` is the fixture
 
 HER_COLUMNS = ["אסמכתא", "תאריך", "מפתח חשבון", "שם חשבון", "סוג לקוח", 'סכום כולל מע"מ']
 
 
-def report(docs: list | None = None) -> dict:
-    """The summary's report as the server holds it (Decimals, before json_safe), from the page tests' synthetic copy."""
+def report(docs: list | None = None, pl: dict | None = None) -> dict:
+    """The summary's report as the server holds it (Decimals, before json_safe), from the page tests' synthetic copy;
+    `pl`: the ledger's revenue accounts and codes (tests/desk_page_view.py pl_snapshot), none by default."""
     reading = summary_reading()
     v = fd.build_view(reading, date.fromisoformat(SUMMARY_TODAY))
-    return books_summary(v, reading, docs=docs)["month_report"]
+    return books_summary(v, reading, docs=docs, pl=pl)["month_report"]
 
 
-def book(month: str = "2026-11", about: dict | None = None, docs: list | None = None) -> openpyxl.Workbook:
-    data = rx.revenue_workbook(report(docs), month, about or {"taken_at": "09/11/2026 22:00:00"})
+def book(month: str = "2026-11", about: dict | None = None, docs: list | None = None,
+         pl: dict | None = None) -> openpyxl.Workbook:
+    data = rx.revenue_workbook(report(docs, pl), month, about or {"taken_at": "09/11/2026 22:00:00"})
     return openpyxl.load_workbook(io.BytesIO(data))
 
 
@@ -78,6 +81,48 @@ def test_the_summary_sheet_is_her_parts_in_her_order_with_the_reports_own_number
     for k, r in zip(rv.MARKS, got[at + 1:at + 5]):
         x = m["credits"][k]
         assert r == [rv.MARK_WORDS[k], x["count"]] + ([float(x["incl"])] if x["count"] else []), (k, r)
+
+
+# ---- 1b. her part א, the profit and loss by account (slice 2, 09.12; app/desk/revenue_pl.py) --------------------------------
+PL_HEAD = [rpl.TITLE, rpl.KEY_WORD, rv.SUM_WORD, rv.SHARE_WORD]
+
+
+def rows_of(ws) -> list:
+    got = [[c for c in r if c is not None] for r in values(ws)]
+    return [r for r in got if r]
+
+
+def test_her_part_a_comes_first_with_the_reports_own_lines_and_her_bold():
+    m = report(pl=pl_snapshot())["by_month"]["2026-10"]
+    ws = book("2026-10", pl=pl_snapshot()).worksheets[0]
+    got = rows_of(ws)
+    assert got[1] == [rx.SOURCE_LINE] and got[2] == PL_HEAD
+    want = [[x["label"]] + ([x["key"]] if x["key"] else []) + [float(x["net"])] +
+            ([float(Decimal(x["share"]) / 100)] if x["share"] is not None else []) for x in m["pl"]["lines"]]
+    assert got[3:3 + len(want)] == want
+    assert got[3 + len(want)] == [m["pl"]["notes_said"][0] + "."]
+    assert got[4 + len(want)][0] == rv.SPLIT_TITLE                     # then her part ב, as before
+    keys = [c for row in ws.iter_rows() for c in row if c.column == 2 and c.value in ("70001", "71001")]
+    assert keys and all(c.data_type == "s" for c in keys)              # an account's key is a text, as every key
+    bold = {r[0].value: bool(r[0].font.bold) for r in ws.iter_rows() if r[0].value}
+    for x in m["pl"]["lines"]:
+        assert bold[x["label"]] == (x["kind"] in ("code", "total", "gap")), x["label"]
+
+
+@pytest.mark.parametrize("month,pl,said", [("2026-09", True, rpl.MONTH_SAID["not_read"]),
+                                           ("2026-10", False, rpl.STATE_SAID["missing"])])
+def test_a_month_not_read_and_a_list_not_set_are_said_under_her_header_never_a_zero(month, pl, said):
+    got = rows_of(book(month, pl=pl_snapshot() if pl else None).worksheets[0])
+    at = got.index(PL_HEAD)
+    assert got[at + 1] == [said] and got[at + 2][0] == rv.SPLIT_TITLE
+
+
+def test_details_say_what_the_profit_and_loss_is_and_when_it_was_read():
+    info = {r[0]: r[1] for r in values(book("2026-10", pl=pl_snapshot())[INFO_TITLE])}
+    assert info[rpl.TITLE] == rpl.ABOUT and info[rpl.GAP_WORD] == rpl.GAP_ABOUT
+    assert info[rx.PL_READ_AT] == "09/11/2026 01:00"                   # 23:00 UTC is the next day in Israel
+    assert "רווח והפסד לפי חשבון" not in rx.NOT_HERE_SAID and "עלות השכר" in rx.NOT_HERE_SAID
+    assert rx.PL_READ_AT not in {r[0] for r in values(book("2026-09", pl=pl_snapshot())[INFO_TITLE])}
 
 
 def test_the_summary_sheet_writes_numbers_never_formulas_with_her_formats():
@@ -182,7 +227,11 @@ def test_the_files_words_keep_the_house_style():
     from tests.test_desk_summary import RETIRED
 
     texts = [rx.FILE_SAID, rx.SOURCE_LINE, rx.NOT_HERE_SAID, rx.OTHER_READING_SAID, rx.REPORT_WORD, rx.NOTE_WORD,
-             rx.COMPANY_WORD] + [t for _l, t in rx.DOC_SHEETS]
+             rx.COMPANY_WORD, rx.PL_READ_AT] + [t for _l, t in rx.DOC_SHEETS]
+    # slice 2's words (app/desk/revenue_pl.py), on the screen and in the file alike
+    texts += [rpl.TITLE, rpl.KEY_WORD, rpl.CODE_TOTAL_WORD, rpl.ALONE_WORD, rpl.MONTH_TOTAL_WORD, rpl.DOCS_LINE_WORD,
+              rpl.GAP_WORD, rpl.NOT_READ_WORD, rpl.ABOUT, rpl.GAP_ABOUT, *rpl.STATE_SAID.values(),
+              *rpl.MONTH_SAID.values(), *rpl.CLOSING_SAID]
     assert not [t for t in texts if "—" in t or "→" in t or "->" in t]
     assert not [(r, t) for t in texts for r in RETIRED if r in t]
     assert rx.revenue_file_names("נובמבר 2026", "2026-11", date(2026, 12, 8)) == \

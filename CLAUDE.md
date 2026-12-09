@@ -119,6 +119,31 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   of the fixture's ID keys, and every answer and log for every fixture value; it recomputes every kept line from the rows by
   brute force (`exposed`: no side within a tenth of one or two accounts) and holds every month's kept nets to zero. Deploy
   it as a schema change (below); Make's nightly call is not wired yet.
+- **The ledger's revenue accounts (slice 2, 09.12; ADR-0206 in the docs repo, the summary-tab spec §12.4), read only:**
+  `app/books/ledger_revenue.py`, its docstring the rules, kept by `app/books/ledger_store.py` in `migrations/009` (CREATE and
+  ADD only: `ledger_revenue_runs`, `ledger_revenue_months`, `ledger_revenue_accounts` and `ledger_months.excluded_codes`;
+  **a schema change: it ships in the order below**). The codes are the Replit Secret `LEDGER_REVENUE_CODES` (a comma list,
+  never a name or a range): until it is set nothing is read (`revenue_codes_not_set`), a code on the salary list too makes it
+  `revenue_codes_bad`, a salary list that cannot be read stops the run (`salary_codes_bad`), one not set stops nothing. Each
+  code alone and each month alone, from the same report as B3; kept per month and account: its key, cleaned name, code,
+  debit, credit and rows, never a row. A key the copy's cleaning would not keep whole (masked, six digits or more, empty)
+  refuses the month (`personal_key`, counted, never said); a month is whole or nothing (`outside`, `cut`, `unreadable`,
+  `columns`, `emptied`); batch 9998 is counted apart, in no account's sums. B3 leaves the revenue codes out of every line,
+  its merged line included, and records them per month (`excluded_codes`); the revenue run refuses a month B3 holds without
+  them (`ledger_month_stale`, checked before the read and again in the replacing transaction), and B3 leaves out every code
+  the revenue table holds for that month; both runs take one advisory lock. Routes behind the sync key: `POST
+  /api/books/revenue/run` (B3's body and box; `"dry": true` lists each code's accounts, key and name, never an amount, for
+  Nadav's approval before the first run) and `GET /api/books/revenue/accounts?from=&to=`. `/health` `books.revenue`: the
+  list's state (`set`, `missing`, `bad`), the last run and the months held, never a sum. Make's nightly call is not wired
+  yet. **In the desk** (`app/desk/revenue_pl.py`): part (א) of the month's revenue report, at its head on the tab and in the
+  file's summary sheet, in Chava's order: each code's accounts by key, the code's total ('סה"כ קבוצה X', or one account
+  alone as "name (קבוצה X)"), the month's total, the documents' total before VAT and "הפרש מול המסמכים" (the documents less
+  the accounts), every number the server's. A month not held is "לא נקרא", never zero; one held with other codes says so
+  (`other_codes`); until the list is set the part says so (`missing`, `bad`, `salary_bad`; `absent` before the publish).
+  Read in the desk's one snapshot (`BooksStore.desk_snapshot`, inside a savepoint: a failed read is `{"error"}` and the
+  documents stay), and `DeskBooks`' key holds the revenue table's mark (`desk_marks`), so a new run recomputes. Tests:
+  `tests/test_ledger_revenue.py`, `tests/test_desk_revenue_pl.py`, and the part's in `test_desk_revenue_page.py` and
+  `test_desk_revenue_export.py`.
 - **The reconciliation's reading of monday (R0):** `app/monday/client.py` reads only (a query that does not start with
   `query` is refused, and so is a job that asks for a `NEVER_READ` column: ID numbers, a sole proprietor's business number,
   bank details; moved there from `app/recon/reading.py` in D1); `app/recon/reading.py` holds the profile and `monday_side`, the
@@ -502,8 +527,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   a charge row marking that invoice "לא שולם" and none saying otherwise, and no other credit naming it; a reissue is found
   by the card's key, never a name (a student's masked card is never tried); a row the desk flags as contradicting itself
   decides nothing; a number two documents carry, nothing (FR-3). A year of documents adds about 0.7 MB to the answer
-  before gzip (measured 08.12, about 30 KB after). The profit and loss by account is slice 2, from the ledger (a new ADR
-  and a schema change). `merge` lays it through `lay_summary` and `sm.with_books` (summary.py rule 16) as `summary.month_report` -
+  before gzip (measured 08.12, about 30 KB after). The profit and loss by account is slice 2, from the ledger (ADR-0206,
+  "The ledger's revenue accounts" above), laid on the same part as `pl`. `merge` lays it through `lay_summary` and `sm.with_books` (summary.py rule 16) as `summary.month_report` -
   **never `revenue`, the year's figure** (a test holds it) - held and said as the invoices are (`REV_HELD_SAID`,
   `REV_NONE_SAID`), to a member of both charge boards only, and never in a month cut (rule 15's answer: a year of documents
   in each cut's answer otherwise). The page (finance.js `sumRevenue`): under "חשבוניות שהופקו לפי חודש", always the whole

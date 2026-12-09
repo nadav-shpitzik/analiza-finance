@@ -252,6 +252,19 @@ def codes_state(revenue_text: Optional[str], salary_text: Optional[str]) -> str:
     return revenue_codes(revenue_text, salary_codes(salary_text)[1])[0]
 
 
+# what the desk calls a list a run refuses (app/desk/revenue_pl.py rule 1)
+DESK_STATES = {"revenue_codes_not_set": "missing", "revenue_codes_bad": "bad", "salary_codes_bad": "salary_bad"}
+
+
+def desk_codes(revenue_text: Optional[str], salary_text: Optional[str]) -> tuple:
+    """(state, codes) for the desk: "set" and the codes, sorted, exactly as a run reads them; or "missing", "bad" or
+    "salary_bad" and none - the run's own refusals (`_codes`), so the desk never shows a month by a list a run refuses."""
+    codes, refused = _codes(revenue_text, salary_text)
+    if refused is None:
+        return "set", codes
+    return DESK_STATES[refused["reasons"][0]], []
+
+
 def _codes(revenue_text: Optional[str], salary_text: Optional[str]) -> tuple:
     """(the revenue codes, sorted; None), or (None, the answer of a run that cannot run)."""
     salary_state, salary = salary_codes(salary_text)

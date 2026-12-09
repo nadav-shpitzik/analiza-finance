@@ -19,9 +19,10 @@ import re
 import pytest
 
 from app.desk import revenue as rv
+from app.desk import revenue_pl as rpl
 from app.desk import summary as sm
 from app.desk import usage
-from tests.desk_page_view import answer, summary_view
+from tests.desk_page_view import answer, pl_snapshot, summary_view
 from tests.test_desk_page import NODE, drive
 from tests.test_desk_summary_page import money2, render, summary_labels, text_of
 
@@ -372,6 +373,117 @@ def test_in_a_browser_the_report_fits_both_widths_and_its_month_and_documents_wo
         for name in ("first", "chosen", "opened"):
             x = st[name]
             assert x["page"] <= 0 and not x["over"], (size, name, x)
-            assert len(x["parts"]) == 4 and all(t <= w for t, w in x["parts"]), (size, name, x)
+            # five parts since slice 2: her part א first, here saying the codes are not set (as production, until they are)
+            assert len(x["parts"]) == 5 and all(t <= w for t, w in x["parts"]), (size, name, x)
         assert st["opened"]["docs"] == 0 and st["rows"] == 6 and st["focused"] == "1", (size, st)
         assert st["keyed"] == "2026-10", (size, st)
+
+
+# ---- 8. her part א, the profit and loss by account (slice 2, 09.12; app/desk/revenue_pl.py) ----------------------------------
+@pytest.fixture(scope="module")
+def pl_view() -> dict:
+    return summary_view(pl=pl_snapshot())
+
+
+PL_TABLE = re.compile(r'<table class="fin-t fin-sum-t fin-sum-rev fin-sum-revpl" data-pl="([^"]*)">(.*?)</table>', re.S)
+
+
+def pl_table(p: str) -> tuple:
+    """(its state, its heads, its rows) of part א on the panel `p`."""
+    m = PL_TABLE.search(p)
+    assert m, "no part א"
+    heads = [text_of(h) for h in re.findall(r"<th[^>]*>(.*?)</th>", m.group(2), re.S)]
+    return m.group(1), heads, rows(m.group(2))
+
+
+def pl_expected(m: dict) -> list:
+    """Part א as a person reads it, from the part's month: each line as the server wrote it."""
+    return [[x["label"], x["key"] or "", money2(x["net"]), "" if x["kind"] in ("documents", "gap") else pct(x["share"])]
+            for x in m["pl"]["lines"]]
+
+
+def test_her_part_a_heads_the_report_with_the_servers_lines(pl_view):
+    r = report_of(pl_view)
+    assert r["pl"] == {"state": "set", "said": "", "codes": [700, 710]}
+    for month in ("2026-10", "2026-11"):
+        p = panel(render([rcase(month)], pl_view)[0])
+        state, heads, got = pl_table(p)
+        assert state == "read" and heads == [rpl.TITLE, rpl.KEY_WORD, rv.SUM_WORD, rv.SHARE_WORD]
+        assert got == pl_expected(r["by_month"][month]), month
+        # her part א first: before the split, which is her part ב
+        assert p.index("fin-sum-revpl") < p.index("<th>%s</th>" % rv.SPLIT_TITLE)
+    oct_ = panel(render([rcase("2026-10")], pl_view)[0])
+    tbl = PL_TABLE.search(oct_).group(2)
+    foot = tbl[tbl.index("<tfoot>"):]
+    assert [k for k in re.findall(r'<tr class="k-pl-(\w+)"', foot)] == ["total", "documents", "gap"]
+    gap = r["by_month"]["2026-10"]["pl"]["gap"]
+    gap_row = re.search(r'<tr class="k-pl-gap">(.*?)</tr>', tbl, re.S).group(1)
+    docs_row = re.search(r'<tr class="k-pl-documents">(.*?)</tr>', tbl, re.S).group(1)
+    assert "<b>" in gap_row and money2(gap) in text_of(gap_row) and "<b>" not in docs_row
+    said = re.findall(r'<p class="fin-sum-rev-said">(.*?)</p>', oct_, re.S)
+    assert "2 שורות של פקודת סגירה (מנה 9998) לא נכללו בסכומים." in [text_of(x) for x in said]
+
+
+@pytest.mark.parametrize("which", ["not_read", "missing", "other_codes"])
+def test_a_month_not_read_and_a_list_not_set_say_their_sentence_and_never_a_zero(pl_view, page_view, which):
+    v, month = {"not_read": (pl_view, "2026-09"), "missing": (page_view, "2026-10"),
+                "other_codes": (summary_view(pl=dict(pl_snapshot(), revenue_codes=("set", [700, 710, 720]))), "2026-10")}[which]
+    p = panel(render([rcase(month)], v)[0])
+    state, heads, got = pl_table(p)
+    said = {"not_read": rpl.MONTH_SAID["not_read"], "missing": rpl.STATE_SAID["missing"],
+            "other_codes": rpl.MONTH_SAID["other_codes"] % ("700, 710", "700, 710, 720")}[which]
+    assert state == which and got == [[said]]
+    assert "₪" not in "".join(sum(got, []))
+
+
+def test_review_every_line_of_part_a_is_picked_from_the_part_never_added_in_the_page(pl_view):
+    """Each line's amount and share set to a sentinel no sum of the others makes: drawn where it is, as it is."""
+    v = copy.deepcopy(pl_view)
+    m = report_of(v)["by_month"]["2026-10"]
+    for i, x in enumerate(m["pl"]["lines"]):
+        x.update(net="%d.%02d" % (700000 + 1013 * i, (37 * i) % 100), share=None if x["share"] is None else "1%d.%d" % (i, i))
+    _s, _h, got = pl_table(panel(render([rcase("2026-10")], v)[0]))
+    assert got == pl_expected(m)
+
+
+def test_every_value_of_part_a_is_escaped_into_the_page(pl_view):
+    v = copy.deepcopy(pl_view)
+    m = report_of(v)["by_month"]["2026-10"]
+    m["pl"]["lines"][0].update(label='<img src=x onerror="alert(1)">', key="<b>7</b>")
+    m["pl"]["notes_said"] = ['<script>alert(2)</script>']
+    p = panel(render([rcase("2026-10")], v)[0])
+    assert "<img src=x" not in p and "<b>7</b>" not in p and "<script>alert(2)" not in p
+    assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in p
+
+
+def test_every_label_part_a_draws_is_a_term_of_the_summarys_legend(pl_view, page_view):
+    terms = sm.legend_terms(pl_view["summary"]["legend"])
+    htmls = render([rcase("2026-10"), rcase("2026-09")], pl_view) + render([rcase("2026-10")], page_view)
+    missing = {x for html in htmls for x in summary_labels(html) if x not in terms}
+    assert not missing, sorted(missing)
+    for word in (rpl.NOT_READ_WORD, rpl.DOCS_LINE_WORD, rpl.GAP_WORD):
+        assert word in terms, word
+
+
+@pytest.mark.skipif(PW_ROOT is None, reason="node with playwright is not installed")
+def test_in_a_browser_part_a_fits_both_widths_with_a_long_account_name(serve, pl_view):  # noqa: F811
+    v = copy.deepcopy(pl_view)
+    first = report_of(v)["by_month"]["2026-10"]["pl"]["lines"][0]
+    first["label"] = "הכנסות מהדרכות ארוכות מאוד לקורסי ערב של תוכנית ההסבה המלאה, כולל סדנאות המשך"
+    base, _log = serve(v)
+    got = qa_visit(REV_FITS + r"""
+  await page.click('[data-fintab="summary"]');
+  await page.waitForSelector(".fin-sum-revpl");
+  out.steps[at] = { first: await fits(),
+    pl: await page.$$eval(".fin-sum-revpl tbody tr, .fin-sum-revpl tfoot tr", (r) => r.length),
+    weight: await page.$eval(".fin-sum-revpl tr.k-pl-documents td", (td) => getComputedStyle(td).fontWeight),
+    code: await page.$eval(".fin-sum-revpl tr.k-pl-code td", (td) => getComputedStyle(td).fontWeight) };
+""", base, fake_sdk({}), sizes=((1280, 748), (1400, 748)))
+    assert got["errors"] == [], got["errors"]
+    n = len(report_of(v)["by_month"]["2026-10"]["pl"]["lines"])
+    for size in ("1280x748", "1400x748"):
+        st = got["steps"][size]
+        x = st["first"]
+        assert x["page"] <= 0 and not x["over"], (size, x)
+        assert len(x["parts"]) == 5 and all(t <= w for t, w in x["parts"]), (size, x)
+        assert st["pl"] == n and st["weight"] == "400" and st["code"] == "600", (size, st)
