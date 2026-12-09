@@ -7,7 +7,8 @@ one vocabulary. New here: this paragraph, the note on `bill`, the one kind the p
 `books_fill` with its count `rows`, R5's three kinds of "לא פער" (`not_a_gap`, `not_a_gap_undo`, `not_a_gap_list`), and
 the summary tab's (02.12, app/desk/summary.py): its `tab` word, its two filters (`sum_company`, `sum_due`), whose details
 are closed lists of their own (CHOICES), and the words it sends under kinds of before (SUMMARY_WORDS); and since 03.12 a
-failure's cause (FAIL_WORDS), and a re-read the page made on its own that failed (`reread_failed`).
+failure's cause (FAIL_WORDS), and a re-read the page made on its own that failed (`reread_failed`); and since 09.12 its
+month cut (`sum_cut`) and its forecast's company line (`sum_forecast`).
 Since the
 review of D2 (a32395f), three alphabets are narrower than analiza-metrics', each to what its page sends: the visit's id is
 letters only, a word carries no number (WORD_RUN, WORD_DIGITS), and a period is a period key the page can name - so a
@@ -96,6 +97,9 @@ KINDS: dict[str, tuple[str, ...]] = {
     # selects; all, "כל המועדים")
     "sum_company": ("pick",),
     "sum_due": ("first", "last", "by"),
+    # 09.12, new here: the summary's month cut ("חודש החשבונית" and "עד") chosen - how many months it spans (`months`, 0
+    # for "כל החודשים") and how many months before the current one its last month is (`ago`); never which months
+    "sum_cut": ("months", "ago"),
 }
 # The page's own words for why a reading did not reach the screen (`code` of `load_failed` and `reread_failed`, 03.12),
 # beside the server's own error words (http_<status>, rate_limited, not_a_board_member...), so the code stays a word, not
@@ -107,7 +111,9 @@ KINDS: dict[str, tuple[str, ...]] = {
 # its stack: either can carry a name or an amount
 FAIL_WORDS = ("network", "cut", "not_json", "page_error", "unknown")
 # the detail keys that are numbers, and the largest each may be
-NUMBERS = {"ms": 600_000, "len": 200, "results": 100_000, "unfiltered": 100_000, "fields": 10, "rows": 100}
+NUMBERS = {"ms": 600_000, "len": 200, "results": 100_000, "unfiltered": 100_000, "fields": 10, "rows": 100,
+           # the summary's month cut (09.12): the table holds at most 24 months (app/desk/summary.py table_months)
+           "months": 24, "ago": 24}
 FLAGS = frozenset({"refreshing", "open"})
 # The summary's boxes of "מתי החובות צפויים להיכנס", in their order (app/desk/summary.py BUCKETS: held equal by a test)
 SUMMARY_BOXES = ("late", "m0", "m1", "m2", "later", "no_date")
@@ -116,9 +122,10 @@ SUMMARY_BOXES = ("late", "m0", "m1", "m2", "later", "no_date")
 CHOICES = {"pick": ("one", "all"), "first": ("",) + SUMMARY_BOXES, "last": ("",) + SUMMARY_BOXES,
            "by": ("box", "select", "all")}
 # the words the summary tab sends under kinds of before ({kind: {detail key: words}}): the switch between its two views
-# ("חובות לפי לקוח", "כל החשבוניות הפתוחות"), a company's line opened or closed, and a company opened in the companies'
-# tab from the summary (its name, or one of its invoices). Each passes this module's alphabet; docs/usage-data.md names them
-SUMMARY_WORDS = {"view": {"view": ("by_customer", "all_invoices")}, "row": {"state": ("sum_customer",)},
+# ("חובות לפי לקוח", "כל החשבוניות הפתוחות"), a company's line opened or closed (in the debts' table, or since 09.12 in the
+# forecast's, `sum_forecast`), and a company opened in the companies' tab from the summary (its name, or one of its
+# invoices). Each passes this module's alphabet; docs/usage-data.md names them
+SUMMARY_WORDS = {"view": {"view": ("by_customer", "all_invoices")}, "row": {"state": ("sum_customer", "sum_forecast")},
                  "customer": {"from": ("summary", "summary_invoice")}}
 # a word: a state, an action, a code, a kind of search - lowercase Latin, digits and "_" after a first letter, or empty
 WORD = re.compile(r"(?:[a-z][a-z0-9_]{0,39})?")
