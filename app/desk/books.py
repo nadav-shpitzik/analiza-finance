@@ -990,18 +990,28 @@ def merge(view: dict, part: dict) -> dict:
                             "invoices": (invoices or {}).get("unclear") if invoices and "error" not in invoices else None}
     # the summary tab (02.12): what the books say of the rows laid above - the era's marks of each tab, the documents with no
     # charge, the charges typed with VAT - counted only from a current part, and said otherwise (summary.with_books)
-    if isinstance(view.get("summary"), dict) and view["summary"].get("state") == "ok":
-        shown = out["books"]
-        out["summary"] = sm.with_books(view["summary"], out, shown["state"], shown["as_of"],
-                                       said(shown["state"], shown["reasons"], held=sm.BOOKS_HELD_SAID), laid,
-                                       # 07.12 (Chava for Pini): the books' invoices by month, from the part shown, held too
-                                       invoices=invoices, invoices_said=said(shown["state"], shown["reasons"],
-                                                                             held=sm.INV_HELD_SAID, none=sm.INV_NONE_SAID),
-                                       # 08.12 (Chava): the month's revenue report, from the same part, held too
-                                       report=part.get("month_report"),
-                                       report_said=said(shown["state"], shown["reasons"], held=sm.REV_HELD_SAID,
-                                                         none=sm.REV_NONE_SAID))
+    if isinstance(view.get("summary"), dict):
+        out["summary"] = lay_summary(view["summary"], out, part)
     return out
+
+
+def lay_summary(summary: dict, merged: dict, part: dict) -> dict:
+    """The summary tab's part with what the books say of it (summary.with_books), of `merged`, the view `merge` laid this
+    part over: the whole desk's part (merge), or a month cut's (app/desk/routes.py GET /api/desk/summary, its rule 15), on
+    the same terms. A part that is not "ok" is returned as it is."""
+    shown = merged.get("books")
+    if summary.get("state") != "ok" or shown is None:   # no part laid over the view (merge failed): as the desk is drawn
+        return summary
+    return sm.with_books(summary, merged, shown["state"], shown["as_of"],
+                         said(shown["state"], shown["reasons"], held=sm.BOOKS_HELD_SAID),
+                         lays_fills(part, merged.get("read_at")),
+                         # 07.12 (Chava for Pini): the books' invoices by month, from the part shown, held too
+                         invoices=part.get("invoices"),
+                         invoices_said=said(shown["state"], shown["reasons"], held=sm.INV_HELD_SAID, none=sm.INV_NONE_SAID),
+                         # 08.12 (Chava): the month's revenue report, from the same part, held too - the whole part's only
+                         # (summary.py rule 16)
+                         report=part.get("month_report"),
+                         report_said=said(shown["state"], shown["reasons"], held=sm.REV_HELD_SAID, none=sm.REV_NONE_SAID))
 
 
 def invoices_out(invoices: Optional[dict], part: str = "companies", months: Optional[dict] = None,

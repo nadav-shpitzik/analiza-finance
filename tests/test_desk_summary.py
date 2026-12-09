@@ -666,7 +666,7 @@ def test_an_invoice_says_its_number_its_month_its_date_and_how_its_money_was_cou
     s = part()
     assert inv(s, 1) == {"id": "1", "account": "A1", "ref": "501", "month": "2026-09", "month_label": "ספטמבר 2026", "money": D("1000"),
                          "whole": D("1000"), "partial": "", "due": "2026-10-30", "terms": "שוטף+30", "days_late": 10,
-                         "bucket": "late", "state": "overdue"}
+                         "bucket": "late", "state": "overdue", "col": "d1_30"}
     assert inv(s, 7)["ref"] == "" and s["notes"]["ref_missing"] == 1
     assert {i["partial"] for c in s["customers"] for i in c["invoices"]} == set(sm.PARTIAL_WORDS)
 
@@ -879,16 +879,19 @@ LABELS = ("tab", "vat_note", "company", "all_companies", "no_company", "revenue"
           "vouchers_balance", "vouchers_approved", "refunds", "receipts", "receipts_oldest", "books", "books_students",
           "books_companies", "books_documents", "amount_with_vat", "books_unclear", "no_terms_short", "receipts_late_one",
           "receipts_late", "vouchers_apart", "inv_title", "inv_count", "inv_money",
-          # the month's revenue report (rule 14; 08.12, Chava)
+          # the month's revenue report (rule 16; 08.12, Chava)
           "rev_title", "rev_month", "rev_split", "rev_excl", "rev_share", "rev_students", "rev_docs", "rev_sum", "rev_b2b",
           "rev_share_b2b", "rev_total", "rev_total_b2b", "rev_credits", "rev_credits_share", "rev_documents",
           "rev_side_b2b", "rev_side_students", "rev_side_unclear", "rev_line_invoice_receipts", "rev_line_invoices",
           "rev_line_credits", "rev_line_net", "rev_mark_refund", "rev_mark_refund_pending", "rev_mark_cancelled",
           "rev_mark_unknown", "rev_type_b2b", "rev_type_students", "rev_type_unclear", "rev_col_number", "rev_col_date",
           "rev_col_key", "rev_col_card", "rev_col_type_of", "rev_col_incl", "rev_col_excl", "rev_col_doc_type",
-          "rev_col_customer", "rev_col_mark", "rev_col_why")
+          "rev_col_customer", "rev_col_mark", "rev_col_why",
+          # 09.12: the forecast and the month cut (tests/test_desk_summary_forecast.py)
+          "forecast", "fc_past", "fc_ahead", "fc_students", "fc_to_be", "cut", "cut_all")
 SENTENCES = ("boxes_about", "months_about", "vouchers_not_in", "days", "legend_about", "empty", "empty_run", "rows",
-             "inv_about", "rev_about", "rev_missing", "rev_no_total")
+             "inv_about", "rev_about", "rev_missing", "rev_no_total", "forecast_about", "cut_wait", "cut_failed", "cut_again",
+             "fc_empty", "cut_none_company")
 
 
 def test_every_word_the_page_draws_is_a_term_of_the_summarys_own_legend():

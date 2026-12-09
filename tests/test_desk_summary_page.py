@@ -586,7 +586,9 @@ def test_a_search_marks_and_opens_what_it_finds_and_changes_no_number(page_view)
     assert foot(table(by_ref, "debts"))[4] == money2(s["debts"]["money"])
     assert "חשבונית אחת מתאימה לחיפוש. הסכומים לא משתנים בחיפוש." in text_of(by_ref)
     by_name, = render([case(query="a2", view="all_invoices")], page_view)
-    assert by_name.count('<mark class="fin-mark">A2</mark>') == cust(s, "A2")["count"]
+    assert table(by_name, "invoices").count('<mark class="fin-mark">A2</mark>') == cust(s, "A2")["count"]
+    # the forecast (09.12) marks the company's name on its line, and opens nothing by itself
+    assert table(by_name, "forecast").count('<mark class="fin-mark">A2</mark>') == 1
     by_amount, = render([case(query="2,200")], page_view)
     assert re.search(r'<tr class="fin-subrow fin-sum-inv fin-subrow-found" data-sum-inv="10"', by_amount)
     # a company the search opened is closed under that search only
@@ -798,7 +800,9 @@ def test_in_a_browser_a_company_and_an_invoice_open_in_the_companies_tab_and_the
   await page.waitForSelector(".fin-sum");
   await page.click('[data-sum-view="all_invoices"]');
   await page.waitForSelector('[data-sum-view="all_invoices"][aria-pressed="true"]');
-  await page.evaluate(() => window.scrollTo(0, 500));
+  /* the row in the view where it is pressed (since 09.12 the forecast stands above the list: a fixed height left it below
+     the view, and the click scrolled to it first) */
+  await page.$eval('[data-list$="#sum-invoices"] tr[data-sum-inv="11"]', (el) => el.scrollIntoView({ block: "center" }));
   const y0 = await page.evaluate(() => window.scrollY);
   await page.click('tr[data-sum-inv="11"] td.k-sum-month');
   await page.waitForSelector(".fin-co-name");

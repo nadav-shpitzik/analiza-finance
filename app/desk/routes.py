@@ -54,7 +54,7 @@ import logging
 import re
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Optional
@@ -71,7 +71,8 @@ from .. import config
 from ..monday.client import MondayReader
 from .auth import AuthError, verify_session_token
 from . import dismissals as dz
-from .books import BOOKS_KEY_MAX, DeskBooks, merge as books_merge, receipts_split
+from . import summary as sm
+from .books import BOOKS_KEY_MAX, DeskBooks, lay_summary, merge as books_merge, receipts_split
 from .cohorts import VIEW_WORD as COHORTS_WORD, cohort_totals, filter_cohorts, filter_unpriced
 from .gate import DESK_PER_DAY, DESK_PER_USER_HOUR, Members, RateLimiter, Visitor, audit, bearer, err, gate
 from .reading import B2B_CHARGE, STUDENT_CHARGE, TAB_BOARDS, HeldReading
@@ -638,6 +639,53 @@ def desk_totals(request: Request, tab: str = "b2c", state: str = "", period: str
     if tab == "b2c" and state == "receipt_pending":   # Nadav 26.11: the queue's line, counted here only
         out["receipts"] = receipts_split(rows)
     return JSONResponse(json_safe(out))
+
+
+@router.get("/api/desk/summary")
+def desk_summary(request: Request, first: str = "", last: str = "", taken: str = "", books: str = "") -> JSONResponse:
+    """The summary tab's part of a month cut (app/desk/summary.py rule 15; Nadav 09.12: "צריך להוסיף אפשרות לחתוך לפי
+    חודשים (לפי תאריך שיצאה החשבונית)"): its months `first` to `last`, built here from the rows of the view the answer's
+    part was built from, with the books laid as merge lays that part (books.lay_summary) - never summed in the page. The
+    tab's gate: a member of both charge boards. Only of the reading and the books' part the page shows (`taken`, `books`),
+    as the totals: this route reads nothing, and for another reading it says so (`other_reading`). Months that are not
+    the table's are `bad_filter`; a part that could not be built says so in its own words (`not_built`), never a 500."""
+    got = _gated(request, "desk-summary")
+    if isinstance(got, JSONResponse):
+        return got
+    _cfg, st, visitor = got
+    if not (visitor.b2c is True and visitor.b2b is True):
+        audit(visitor.identity, "desk-summary", "not_a_member")
+        return err(403, "not_a_board_member")
+    if len(first) > 7 or len(last) > 7 or len(taken) > 40 or len(books) > BOOKS_KEY_MAX:
+        return err(400, "bad_filter")
+    reading = st.reading.reading  # as held: a cut reads nothing
+    if reading is None:
+        return _unavailable(st)
+    taken_at = reading.get("read_at")
+    shown = _instant(taken)
+    part = st.books.current(_cfg)  # the books' part as held, as the totals take it
+    if shown is None or _instant(taken_at) is None or shown != _instant(taken_at) \
+            or (books and (part is None or books != part.get("key"))):
+        audit(visitor.identity, "desk-summary", "other_reading")
+        return JSONResponse(json_safe({"other_reading": True, "taken_at": taken_at}))
+    whole, error = _view_of(st, reading)
+    if whole is None:
+        return _unavailable(st, error)
+    today = date.fromisoformat(whole["today"])   # the view's day: the cut's months are the whole part's table's
+    try:
+        sm.cut_of(first, last, today)
+    except ValueError:
+        return err(400, "bad_filter")
+    try:
+        cut = sm.build_summary(whole["b2c"]["rows"], whole["b2c"]["periods"], whole["b2b"]["rows"],
+                               whole["b2c"].get("cohorts"), today, cut=(first, last))
+        if part is not None:
+            cut = lay_summary(cut, _merged(st, reading, whole, part), part)
+    except Exception as exc:  # noqa: BLE001 - said by class and on the part, as view._summary_of says the whole one
+        logger.error("desk summary cut not built (%s)", type(exc).__name__)
+        cut = sm.not_built(today)
+    audit(visitor.identity, "desk-summary", cut.get("state") or "")
+    return JSONResponse(json_safe({"summary": cut, "taken_at": taken_at}))
 
 
 class ExportBody(BaseModel):

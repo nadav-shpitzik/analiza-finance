@@ -46,11 +46,12 @@ VAT = {"7701": "500000001", "7702": "", "7703": "500000027"}
 
 
 def stub_app(log: list, v: dict | None = None, refreshed: dict | None = None, opened: dict | None = None,
-             fresher: dict | None = None):
+             fresher: dict | None = None, cuts=None):
     """This service's page routes, behind a stub of D2's API that records every request it is asked: the hand-made view,
     or `v`; a refresh answers `refreshed` when given (the reading after a write). `opened`: what the plain GET's answer says
     besides (`{"refreshing": True}`: a held reading, so the page asks `?fresh=1` for the next); `fresher`: the view a
-    `?fresh=1` answers, a newer reading."""
+    `?fresh=1` answers, a newer reading. `cuts`: the summary's month cut (09.12), `cuts(first, last)` the answer of
+    GET /api/desk/summary; without it that route answers 404."""
     from fastapi import FastAPI, Request
     from fastapi.responses import Response
 
@@ -104,6 +105,12 @@ def stub_app(log: list, v: dict | None = None, refreshed: dict | None = None, op
         rows = [r for r in part["rows"] if not state or (r["state"] in tasks if state == "tasks" else r["state"] == state)]
         fields = ("money_in", "refunded", "credit_approved") if tab == "b2c" else ("amount", "open_money", "paid_so_far", "balance")
         return {"count": len(rows), "sums": {f: str(sum(Decimal(r[f] or 0) for r in rows)) for f in fields}}
+
+    @app.get("/api/desk/summary")
+    def summary_cut(first: str = "", last: str = ""):
+        if cuts is None:
+            return Response(b'{"error": "no_cut_in_this_stub"}', status_code=404, media_type="application/json")
+        return cuts(first, last)
 
     @app.post("/api/desk/export-link")
     def export_link():
@@ -403,10 +410,10 @@ def serve():
 
     started = []
 
-    def start(v=None, refreshed=None, opened=None, fresher=None):
+    def start(v=None, refreshed=None, opened=None, fresher=None, cuts=None):
         log: list = []
         port = _free_port()
-        server = uvicorn.Server(uvicorn.Config(stub_app(log, v, refreshed, opened, fresher), host="127.0.0.1", port=port,
+        server = uvicorn.Server(uvicorn.Config(stub_app(log, v, refreshed, opened, fresher, cuts), host="127.0.0.1", port=port,
                                                log_level="warning"))
         thread = threading.Thread(target=server.run, daemon=True)
         thread.start()

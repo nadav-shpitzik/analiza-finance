@@ -628,6 +628,16 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 @media (max-width: 900px) {
   #screen-finance .fin-sum-revgrid { grid-template-columns: minmax(0, 1fr); }
 }
+/* the forecast (09.12): the past due by days and the months ahead each under its name, a line between the two groups and
+   before the total; the money on one line; the students' line apart from the companies' above it */
+#screen-finance table.fin-sum-fc th.fin-sum-side { text-align: center; border-bottom: 1px solid var(--fin-line); }
+#screen-finance table.fin-sum-fc th.fin-sum-fcpast { color: var(--fin-bad-ink); }
+#screen-finance table.fin-sum-fc th.k-sum-fc, #screen-finance table.fin-sum-fc td.k-sum-fc,
+#screen-finance table.fin-sum-fc td.k-sum-fctotal { white-space: nowrap; }
+#screen-finance table.fin-sum-fc .fin-sum-fcfirst, #screen-finance table.fin-sum-fc .k-sum-fctotal { border-inline-start: 1px solid var(--fin-line); }
+#screen-finance table.fin-sum-fc tr.fin-sum-fcstudents td { border-top: 1px solid var(--fin-line-strong, var(--fin-line)); }
+#screen-finance table.fin-sum-fc td.fin-sum-fcsaid { font-size: 13px; }
+#screen-finance table.fin-sum-fc .fin-chip { margin-inline-end: 6px; }
 #screen-finance .fin-sum-tobe { margin: 0; padding: 10px 16px 12px; border-top: 1px solid var(--fin-line); font-size: 13px; color: var(--fin-muted);
   line-height: 1.7; }
 #screen-finance .fin-sum-tobe .fin-sum-lab { color: var(--fin-ink); font-weight: 600; }

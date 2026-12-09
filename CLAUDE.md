@@ -503,16 +503,41 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   by the card's key, never a name (a student's masked card is never tried); a row the desk flags as contradicting itself
   decides nothing; a number two documents carry, nothing (FR-3). A year of documents adds about 0.7 MB to the answer
   before gzip (measured 08.12, about 30 KB after). The profit and loss by account is slice 2, from the ledger (a new ADR
-  and a schema change). `merge` lays it through `sm.with_books` as `summary.month_report` - **never `revenue`, the year's figure** (a
-  test holds it) - held and said as the invoices are (`REV_HELD_SAID`, `REV_NONE_SAID`), to a member of both charge
-  boards only. The page (finance.js `sumRevenue`): under "חשבוניות שהופקו לפי חודש", its month chosen (by default the one
-  before the desk's, `default_month`), its tables as the part writes them (it picks, never adds), the documents opening
-  under them (`state.sum.revDocs`), none of it with a company chosen; usage kind `sum_revenue` (`period`, `open`). Its
+  and a schema change). `merge` lays it through `lay_summary` and `sm.with_books` (summary.py rule 16) as `summary.month_report` -
+  **never `revenue`, the year's figure** (a test holds it) - held and said as the invoices are (`REV_HELD_SAID`,
+  `REV_NONE_SAID`), to a member of both charge boards only, and never in a month cut (rule 15's answer: a year of documents
+  in each cut's answer otherwise). The page (finance.js `sumRevenue`): under "חשבוניות שהופקו לפי חודש", always the whole
+  part's (`sumRevPart`), its month its own whatever months are cut, chosen by default the one before the desk's
+  (`default_month`), its tables as the part writes them (it picks, never adds), the documents opening under them
+  (`state.sum.revDocs`), none of it with a company chosen; usage kind `sum_revenue` (`period`, `open`). Its
   Excel file in Chava's layout (`app/desk/revenue_export.py`): her summary sheet, "חשבוניות מס קבלה", "חשבוניות מס" and
   "זיכויים" with her six columns first, then "פרטים"; the export link's tab `summary_revenue` (`BOTH_BOARDS`: both boards
   asked again at the file; a month of the report and nothing else, `_bad_filter`; never in the totals or export.json). Its
   acceptance (the spec §12.4: her November reproduced) waits for the deploy. Tests: `tests/test_desk_revenue.py`,
   `tests/test_desk_revenue_page.py` (node, Playwright), `tests/test_desk_revenue_export.py`.
+- **The forecast and the month cut (09.12; Nadav: "את כל הטבלה של הפיגורים לפי לקוח אפשר לשים את זה בטאב של הסיכום יחד
+  עם שורה של B2C גם ואז יהיה אפשר לראות צפי הכנסות שלם של החברה" and "צריך להוסיף אפשרות לחתוך לפי חודשים (לפי תאריך שיצאה
+  החשבונית)"), read only:** `app/desk/summary.py` rules 14 and 15. (1) "צפי גבייה לפי חודש": "עוד צפוי להיגבות" by company
+  and column (`FORECAST`): past due in the aging bands (91+ to 1-30, the oldest first), then the rest of this month, the
+  next two, later and "ללא מועד"; a charge to be demanded as if billed on time (`projected_due`: never before today, plus
+  its terms, so never past due); the students' line is the vouchers counted (rule 9) by `VOUCHERS_DUE` (approved by the
+  end of this month, at the head office by the end of the next), none when they are not in. Each company's cells sum to
+  its `expected` and all of them to the figure (tests hold each). A company opens to its invoices and `to_be_lines`, each
+  in its column, each opening its charge in the companies' tab. (2) The cut: "חודש החשבונית" and "עד" (the table's
+  months) build the whole part again over those months on the server, `GET /api/desk/summary?first=&last=&taken=&books=`
+  (app/desk/routes.py: both charge boards' gate, 400 `bad_filter`, `other_reading` when the reading or the books' key is
+  not the server's, a crash `not_built`): a charge is in by its rule-2 month (one of no month in no cut), the students'
+  money by "תאריך תקבול" (said under the revenue), the vouchers and the small cards out. The page (finance.js
+  `sumForecast`, `sumCut`) asks it once per [months, reading, books key] (`SUM_CUT`), says it while on its way and when it
+  failed ("לנסות שוב"), reloads the desk once per cut on `other_reading` (`SUM_CUT_AGAIN`), and on a refresh keeps the last
+  cut of the same months until its own lands (`SUM_CUT_LAST`); the lists at the top are the whole part's, so a company or
+  a run of boxes stays chosen, and a company a cut holds nothing of is said, its search finding none. Usage: `sum_cut`
+  (`months`, `ago`), `row` `sum_forecast`. No schema change. The hostile review of 09.12 (five findings, each with its
+  `test_review_*`): the forecast drawn to the agora (`money2`), so every line and column adds up on the screen; a company
+  listed by its columns, not its total (one netting to zero is in the total line); a cut lays no count of the whole desk
+  (`amount_with_vat`); a year's line in a cut says "בחודשים שנבחרו" (`year_total_label`); a cut asked on its tab only,
+  the cuts of one reading held (`SUM_CUT_READING`), and never a reload toward a reading older than the one shown. Tests:
+  `tests/test_desk_summary_forecast.py`, `tests/test_desk_summary_forecast_page.py` (node, Playwright).
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

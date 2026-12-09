@@ -195,6 +195,27 @@ def test_a_company_chosen_takes_the_report_off_the_screen_as_the_invoices_issued
     assert "<h2>%s</h2>" % rv.TITLE not in html and "data-sum-rev-month" not in html
 
 
+def test_a_month_cut_keeps_the_whole_desks_report_its_month_its_own(page_view):
+    """A month cut (rule 15) is laid with no report (rule 16: never in a cut, a year of documents in every cut's answer):
+    the page draws the whole part's, its month chosen apart from the months cut, every number as the uncut tab draws it."""
+    from tests.desk_page_view import summary_cut
+    cut = summary_cut("2026-11", "2026-11")
+    assert cut["state"] == "ok" and cut["cut"] is not None and cut["month_report"] is None
+    r = report_of(page_view)
+    for month in ("2026-10", "2026-11"):
+        uncut = render([rcase(month)], page_view)[0]
+        c = rcase(month)
+        c["sum"].update(mfrom="2026-11", mto="2026-11")
+        c["cut"] = {"state": "ok", "part": cut}
+        html = render([c], page_view)[0]
+        assert "fin-sum-small" not in html   # the cut is drawn: no small numbers
+        start = html.index("<h2>%s</h2>" % rv.TITLE)
+        p = html[start:]
+        assert re.findall(r'<option value="([^"]*)" selected>', p) == [month]
+        assert [rows(t) for t in tables(p)] == [rows(t) for t in tables(panel(uncut))] == \
+            expected_tables(r["by_month"][month]), month
+
+
 # ---- 4. the page picks, never adds -----------------------------------------------------------------------------------------
 def test_review_every_number_of_the_report_is_picked_from_the_part_never_added_in_the_page(page_view):
     """Every sum of the report set to a sentinel no sum of its parts makes: each is drawn where it belongs, so a page that

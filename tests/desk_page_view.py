@@ -315,14 +315,14 @@ def issued_part(view: dict, reading: dict, state: str = "ok", reasons=(), docs: 
 
 
 def revenue_part(view: dict, reading: dict, state: str = "ok", reasons=(), docs: list | None = None) -> dict:
-    """The summary's revenue report as merge lays it (rule 14, 08.12)."""
+    """The summary's revenue report as merge lays it (rule 16, 08.12)."""
     return books_summary(view, reading, state, reasons, docs)["month_report"]
 
 
 def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True, issued: bool = True,
                  revenue: bool = True) -> dict:
     """GET /api/desk's view of `reading` (summary_reading by default) as the server sends it to a reader of these boards,
-    with the invoices issued (rule 13) and the month's revenue report (rule 14) the books lay on the summary, unless
+    with the invoices issued (rule 13) and the month's revenue report (rule 16) the books lay on the summary, unless
     `issued` or `revenue` is False. Only those: the books' card and the other parts merge lays stay as a reading without
     the books has them."""
     from datetime import date
@@ -336,3 +336,40 @@ def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True
         v["summary"] = dict(v["summary"], **({"invoices": laid["invoices"]} if issued else {}),
                             **({"month_report": laid["month_report"]} if revenue else {}))
     return fd.json_safe(fd.visible_part(v, b2c, b2b))
+
+
+def summary_cut(first: str, last: str, reading: dict | None = None, issued: bool = True, today: str = SUMMARY_TODAY) -> dict:
+    """The part GET /api/desk/summary answers for a month cut (app/desk/summary.py rule 15, 09.12) of `reading`
+    (summary_reading by default): built from the same view's rows, with the books laid over it as the route lays them
+    (books.lay_summary: the invoices issued over its months, the small numbers) unless `issued` is False - as summary_view
+    lays them on the whole part."""
+    from datetime import date
+
+    from app.desk import books as db
+    from app.desk import summary as sm
+    from app.desk import view as fd
+    from tests.test_desk_books import copy
+    from tests.test_desk_invoices import KEYS
+
+    reading = reading or summary_reading()
+    day = date.fromisoformat(today)
+    v = fd.build_view(reading, day)
+    cut = sm.build_summary(v["b2c"]["rows"], v["b2c"]["periods"], v["b2b"]["rows"], v["b2c"].get("cohorts"), day,
+                           cut=(first, last))
+    if issued:
+        part = dict(db.compute(reading, v, copy(issued_docs()), KEYS), state="ok", reasons=[], as_of=SUMMARY_AS_OF, key="k")
+        cut = db.lay_summary(cut, db.merge(v, part), part)   # whole, as the route answers it (the review of 09.12)
+    return fd.json_safe(cut)
+
+
+def summary_view_at(today: str, reading: dict | None = None) -> dict:
+    """summary_view on another day (a month cut of the year before only, 09.12)."""
+    from datetime import date
+
+    from app.desk import view as fd
+
+    reading = reading or summary_reading()
+    v = fd.build_view(reading, date.fromisoformat(today))
+    if isinstance(v.get("summary"), dict) and v["summary"].get("state") == "ok":
+        v["summary"] = dict(v["summary"], invoices=issued_part(v, reading))
+    return fd.json_safe(fd.visible_part(v, True, True))
