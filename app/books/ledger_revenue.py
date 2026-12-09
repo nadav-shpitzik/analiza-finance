@@ -24,14 +24,25 @@ kept: a row's details, a reference, a counter-account, a cost code, or a row - t
 4. **Whole or nothing** (§5): a month is replaced whole in one transaction (LedgerStore.replace_revenue_month), and only
    when every code was read whole: every row readable (`unreadable`), inside the month and the code asked (`outside`),
    the columns read carried (`columns`), and each code's answer under SPLIT_AT rows and the report's `limit` (`cut`: one
-   code is not split further). An answer of no rows for a month the store holds rows of is doubted (`emptied`). There is
-   no balance test: these rows are one side of their transactions. Their check is the gap line against the documents.
+   code is not split further). A code that answers no row for a month the store holds rows of that code for is doubted,
+   and the month with it (`emptied`, its codes in `emptied_codes`; the review of 09.12: each code is its own call, so a
+   month of other codes would hide one lost); so is a month answering none at all, held by the same list. A code really
+   emptied (its entries moved to another code) is let through by a run without it, then a run with it again. There is no
+   balance test: these rows are one side of their transactions. Their check is the gap line against the documents. Rows
+   finer than an agora are counted (`fine_rows`), so the first live run says whether the page's sums can round apart.
 5. **Batch 9998** (the transfer at the end of a year or a quarter, which zeroes the revenue accounts) is counted apart, its
    rows and totals per month, and never enters an account's sums (ADR-0187 §5).
-6. **B3's merged line** (§6): a month B3 holds without leaving out every code of the list is refused
+6. **B3's merged line** (§6): a month B3 holds without leaving out every code of the list, by its own run, is refused
    (`ledger_month_stale`, its codes said in `stale_codes`) until B3 computes it again, checked before the month is read
    and again inside the replacing transaction; B3 leaves out the list's codes and every code this table holds for the
-   month (app/books/ledger_totals.py). Both runs take the same lock (LedgerStore.session): one runs at a time.
+   month (app/books/ledger_totals.py), and reads the latter again in its own transaction. A month refused so that holds a
+   code the list no longer names is let go of (`dropped`): kept, a code moved to the salary list would hold B3 off the
+   month and the run off it for good (the review of 09.12). Both runs take the same lock (LedgerStore.session), and each
+   replacing transaction the month's own: one writes a month at a time.
+7. **A list is listed before it is stored** (§4): a run stores nothing until a dry listing of exactly its codes ended
+   whole (`revenue_codes_not_listed`; the listing's row in the run log, its months and codes only). So a code typed into
+   the list by mistake - a salary code while LEDGER_SALARY_CODES is not set, which the overlap test cannot see - shows
+   its accounts' names to a person before any of its sums is kept (the review of 09.12).
 
 The answers are counts and closed words, and the codes (categories); no message here carries a value of a row. The sums are
 read behind the sync key (GET /api/books/revenue/accounts) and by the desk, to members of both charge boards only.
@@ -52,17 +63,19 @@ from .ledger_totals import (BATCH_CAPTION, KEY_CAPTION, MARGIN_S, MAX_REVENUE_CO
                             _best, _caller, _definition, _Reader, identity, key_text, money_of, name_of, revenue_codes,
                             salary_codes, sort_of, storable_key, whole_of)
 
+AGORA = Decimal("0.01")
 # The columns read, by caption (the live answer's keys, 26.11). The name is optional: without it an account has none.
 NAME_CAPTION = "שם חשבון"
 NEEDED = (DATE_CAPTION, KEY_CAPTION, SORT_CAPTION, DEBIT_CAPTION, CREDIT_CAPTION, BATCH_CAPTION)
 OPTIONAL = (NAME_CAPTION,)
 # The fields a row is unreadable in, as closed words. A key that cannot be read is `personal_key`, not unreadable.
 FIELDS = ("date", "sort_code", "debit", "credit", "batch")
-CODES_STATES = ("set", "missing", "bad")  # what /health says of LEDGER_REVENUE_CODES, never the list
+CODES_STATES = ("set", "missing", "bad", "salary_bad")  # what /health says of LEDGER_REVENUE_CODES, never the list
 MONTH_REASONS = ("ledger_month_stale", "personal_key", "cut", "out_of_time", "wizcloud", "bad_answer", "columns",
                  "unreadable", "outside", "emptied", "store")
 LIST_REASONS = ("revenue_codes_not_set", "revenue_codes_bad", "salary_codes_bad")
-RUN_REASONS = ("bad_request", "not_set", "bad_definition", "no_limit") + LIST_REASONS + ("crashed",) + MONTH_REASONS
+RUN_REASONS = (("bad_request", "not_set", "bad_definition", "no_limit") + LIST_REASONS + ("revenue_codes_not_listed",
+               "crashed") + MONTH_REASONS)
 LISTED_WITH = ("personal_key",)  # a month refused only so still lists the accounts it read, in the dry listing
 
 
@@ -98,6 +111,9 @@ class RevenueMonth:
     unreadable: Counter = field(default_factory=Counter)
     outside: int = 0
     stale_codes: list = field(default_factory=list)  # with ledger_month_stale: the codes B3's month did not leave out
+    dropped: bool = False  # with ledger_month_stale: the month held was let go of, a code of it no longer listed
+    emptied_codes: list = field(default_factory=list)  # with emptied: the codes held by rows that answered none
+    fine_rows: int = 0  # rows whose debit or credit is finer than an agora: counted
     accounts: list = field(default_factory=list)  # Account, sorted by code and key
     batch: Batch = field(default_factory=Batch)
     computed: bool = False
@@ -135,6 +151,12 @@ class RevenueMonth:
             out["outside"] = self.outside
         if self.stale_codes:
             out["stale_codes"] = list(self.stale_codes)
+        if self.dropped:
+            out["dropped"] = True
+        if self.emptied_codes:
+            out["emptied_codes"] = list(self.emptied_codes)
+        if self.fine_rows:
+            out["fine_rows"] = self.fine_rows
         return out
 
 
@@ -199,6 +221,8 @@ def read_month(call: Call, definition: Definition, month: str, codes: list, dead
                 result.outside += 1
                 continue
             result.rows += 1
+            if debit != debit.quantize(AGORA) or credit != credit.quantize(AGORA):
+                result.fine_rows += 1
             raw = key_text(reader.get(KEY_CAPTION, row))
             if raw is not None and raw not in storable:
                 storable[raw] = storable_key(raw)
@@ -247,9 +271,10 @@ def _reasons(words) -> list:
 
 
 def codes_state(revenue_text: Optional[str], salary_text: Optional[str]) -> str:
-    """What /health says of LEDGER_REVENUE_CODES: "set", "missing" or "bad" (a code on the salary list too is bad). Never
-    the list."""
-    return revenue_codes(revenue_text, salary_codes(salary_text)[1])[0]
+    """What /health says of LEDGER_REVENUE_CODES: "set", "missing", "bad" (a code on the salary list too is bad) or
+    "salary_bad" (a salary list that cannot be read: every run refuses then, the review of 09.12) - the desk's state, so
+    the two never differ. Never the list."""
+    return desk_codes(revenue_text, salary_text)[0]
 
 
 # what the desk calls a list a run refuses (app/desk/revenue_pl.py rule 1)
@@ -288,21 +313,27 @@ def _one_month(held, client, definition: Definition, company: str, run_id: int, 
 
     try:
         excluded = held.totals_excluded(company, month)
+        if excluded is not None and not set(codes) <= excluded:  # B3 holds the month with one of the codes in its lines
+            dropped = held.drop_unlisted_revenue(company, month, codes)
+            return RevenueMonth(month, tuple(codes)).refuse("ledger_month_stale", stale_codes=sorted(set(codes) - excluded),
+                                                            dropped=dropped)
     except LedgerStoreError:
         return RevenueMonth(month, tuple(codes)).refuse("store")
-    if excluded is not None and not set(codes) <= excluded:  # B3 holds the month with one of the codes in its lines
-        return RevenueMonth(month, tuple(codes)).refuse("ledger_month_stale", stale_codes=sorted(set(codes) - excluded))
     result = read_month(_caller(client, definition), definition, month, codes, deadline, clock)
     if result.reason is not None:
         return result
     try:
-        why = held.replace_revenue_month(company, run_id, result, budget_s=deadline - clock())
+        kept = held.replace_revenue_month(company, run_id, result, budget_s=deadline - clock())
     except LedgerStoreError:
-        why = "store"
-    if why is None:
+        kept = ("store", [])
+    if kept is None:
         result.stored = True
+    elif kept[0] == "ledger_month_stale":
+        result.refuse(kept[0], stale_codes=list(kept[1]))
+    elif kept[0] == "emptied":
+        result.refuse(kept[0], emptied_codes=list(kept[1]))
     else:
-        result.refuse(why)
+        result.refuse(kept[0])
     return result
 
 
@@ -326,6 +357,11 @@ def run(client, store, company: str, months: list, text: Optional[str], deadline
         run_id = held.start_revenue_run(company, trigger, months, codes)
         out: dict = {}
         try:
+            if not held.listed(company, codes):  # rule 7: no dry listing of exactly these codes ended whole
+                held.finish_revenue_run(run_id, False, ["revenue_codes_not_listed"])
+                return {"ok": False, "skipped": False, "reasons": ["revenue_codes_not_listed"], "run_id": run_id,
+                        "codes": codes, "months": {},
+                        "detail": "no dry listing of these codes ended whole: run it with \"dry\": true, read the names"}
             with client.connection():
                 for month in months:
                     result = _one_month(held, client, definition, company, run_id, month, codes, deadline, clock)
@@ -344,12 +380,15 @@ def run(client, store, company: str, months: list, text: Optional[str], deadline
 
 
 def listing(client, months: list, text: Optional[str], deadline: float, clock: Callable[[], float] = time.monotonic,
-            revenue_text: Optional[str] = None, salary_text: Optional[str] = None) -> dict:
-    """The dry listing (ADR-0206 §4): the revenue codes read for those months the way a run reads them, and nothing stored,
-    logged or kept. Per code: its accounts, each by its key and its name - the company's accounts, which a person checks
-    before the first run, so that no one's card is among them - and how many keys the map may not keep (counted, never
-    said). Never an amount. A month that cannot be read whole says why and lists nothing; one refused only for a key that
-    may not be kept lists the accounts it read beside that count."""
+            revenue_text: Optional[str] = None, salary_text: Optional[str] = None, store_url: Optional[str] = None,
+            company: Optional[str] = None) -> dict:
+    """The dry listing (ADR-0206 §4): the revenue codes read for those months the way a run reads them, and nothing of
+    them stored, logged or kept. Per code: its accounts, each by its key and its name - the company's accounts, which a
+    person checks before the first run, so that no one's card is among them - and how many keys the map may not keep
+    (counted, never said). Never an amount. A month that cannot be read whole says why and lists nothing; one refused only
+    for a key that may not be kept lists the accounts it read beside that count. With a database (`store_url`), its row in
+    the run log - months, codes, whether every month was listed (`whole`) - is what lets a run store this list (rule 7);
+    `recorded` says whether it was written."""
     definition, refused = _definition(text)
     if refused is not None:
         return {**refused, "dry": True}
@@ -379,4 +418,14 @@ def listing(client, months: list, text: Optional[str], deadline: float, clock: C
     seen.clear()
     masked.clear()
     reasons = _reasons(answer["reason"] for answer in out.values() if answer["reason"])
-    return {"ok": not reasons, "dry": True, "reasons": reasons, "codes": listed, "months": out}
+    whole = bool(out) and all(answer["reason"] in (None,) + LISTED_WITH for answer in out.values())
+    answer = {"ok": not reasons, "dry": True, "reasons": reasons, "whole": whole, "codes": listed, "months": out}
+    if store_url and company:
+        from .ledger_store import LedgerStoreError, record_listing
+
+        try:
+            record_listing(store_url, company, months, codes, whole, reasons)
+            answer["recorded"] = True
+        except LedgerStoreError:
+            answer["recorded"] = False
+    return answer

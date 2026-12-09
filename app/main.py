@@ -784,7 +784,9 @@ async def revenue_run(request: Request) -> JSONResponse:
     (closed: ledger_revenue.RUN_REASONS), the codes read and per month its counts - rows, accounts, keys that may not be
     kept (counted), batch 9998's rows, parts, stored and why not. A month B3 holds with a revenue code still in its lines is
     `ledger_month_stale` until B3 runs it again. `"dry": true` is the dry listing: per code its accounts, key and name,
-    never an amount, nothing stored - what a person checks before the first run. B3's run and this one share a lock."""
+    never an amount, nothing of them stored - what a person checks before the first run; its row in the run log (months
+    and codes) is what lets a run store that list (`revenue_codes_not_listed` until then). B3's run and this one share a
+    lock."""
     started = time.monotonic()
     cfg = config.load()
     refusal = _sync_key_refusal(request, cfg)
@@ -810,7 +812,8 @@ async def revenue_run(request: Request) -> JSONResponse:
                 if dry:
                     return ledger_revenue.listing(get_client(state, cfg), months, cfg.ledger_report, deadline,
                                                   revenue_text=cfg.ledger_revenue_codes,
-                                                  salary_text=cfg.ledger_salary_codes)
+                                                  salary_text=cfg.ledger_salary_codes,
+                                                  store_url=cfg.database_url or None, company=cfg.db)
                 return ledger_revenue.run(get_client(state, cfg), LedgerStore(cfg.database_url), cfg.db, months,
                                           cfg.ledger_report, deadline, revenue_text=cfg.ledger_revenue_codes,
                                           salary_text=cfg.ledger_salary_codes)

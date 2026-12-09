@@ -48,7 +48,16 @@ SAID = targets([{"key": key, "name": name, "debit": d, "credit": c}
                 for (_, key), (name, d, c, _) in {**OCTOBER_410, **OCTOBER_720}.items()])  # each amount in every form
 
 
-def revenue_run(books, url, months, codes=REVENUE, salary=SALARY, text=SECRET, box_s=60.0):
+def listed(url, codes=REVENUE, salary=SALARY, months=("2026-10",)):
+    """A dry listing of these codes, ended whole, in the run log: what lets a run store them (rule 7)."""
+    got = ledger_revenue._codes(codes, salary)[0]
+    if got is not None:
+        ledger_store.record_listing(url, DEMO, list(months), got, True, [])
+
+
+def revenue_run(books, url, months, codes=REVENUE, salary=SALARY, text=SECRET, box_s=60.0, listing=True):
+    if listing:
+        listed(url, codes, salary, months)
     return ledger_revenue.run(books.client(), LedgerStore(url), DEMO, months, text, time.monotonic() + box_s, trigger="test",
                               revenue_text=codes, salary_text=salary)
 
@@ -281,7 +290,7 @@ def test_a_run_that_cannot_run_opens_no_session_and_writes_nothing(pg):
         out = revenue_run(books, pg, ["2026-10"], **kwargs)
         assert (out["ok"], out["reasons"]) == (False, [reason]), kwargs
         assert revenue_dry(books, ["2026-10"], **kwargs)["reasons"] == [reason]
-    assert books.requests == [] and sql(pg, "SELECT count(*) FROM ledger_revenue_runs")[0][0] == 0
+    assert books.requests == [] and sql(pg, "SELECT count(*) FROM ledger_revenue_runs WHERE trigger <> 'dry'")[0][0] == 0
     assert revenue_run(books, pg, ["2026-10"], salary=None)["ok"] is True  # no salary list yet stops nothing (§2)
 
 
@@ -293,7 +302,7 @@ def test_a_crash_finishes_the_runs_row_and_says_its_class(pg, monkeypatch):
     monkeypatch.setattr(ledger_revenue, "read_month", boom)
     with pytest.raises(ValueError):
         revenue_run(Books(), pg, ["2026-10"])
-    assert sql(pg, "SELECT ok, reasons, note FROM ledger_revenue_runs") == [
+    assert sql(pg, "SELECT ok, reasons, note FROM ledger_revenue_runs WHERE trigger <> 'dry'") == [
         (False, ["crashed"], "the run stopped on ValueError")]
 
 
@@ -373,10 +382,17 @@ def test_no_month_ever_holds_a_code_by_account_and_inside_b3s_lines(pg):
                 # B3's lines, the accounts held and what B3 left out that the table does not hold: the month, whole
                 rest = code_net(month, set(left_out) - held)
                 assert net(lines(pg, month)) + net(accounts(pg, month)) + rest == 0, (kind, codes, month)
-    # where the steps left October: 720 by account since step 10, so B3 leaves it out; 410 a line of B3's again (step 11),
-    # so the last revenue run, asking 410, was refused
-    assert set(accounts(pg)) == set(OCTOBER_720) and excluded(pg) == [720] and 410 in lines(pg)
+    # where the steps left October: 720 by account since step 10, so B3 left it out; 410 a line of B3's again (step 11), so
+    # the last revenue run, asking 410, was refused - and let October go, since it held 720, which the list no longer names
+    # (the review of 09.12: kept, a code moved to the salary list would hold both runs off the month for good)
+    assert accounts(pg) == {} and excluded(pg) == [720] and 410 in lines(pg)
     assert sql(pg, "SELECT reasons FROM ledger_revenue_runs ORDER BY run_id DESC LIMIT 1") == [(["ledger_month_stale"],)]
+    # and one round of each brings it where the list says: 410 by account, 720 back in B3's merged line (two accounts)
+    without_410 = {code: line for code, line in OCTOBER_LINES.items() if code != 410}
+    b3(Books(), pg, ["2026-09", "2026-10"], revenue="410")
+    assert lines(pg) == without_410 and excluded(pg) == [410]
+    assert revenue_run(Books(), pg, ["2026-09", "2026-10"], codes="410")["ok"] is True
+    assert accounts(pg) == OCTOBER_410 and lines(pg) == without_410
 
 
 @needs_pg
@@ -434,8 +450,9 @@ def test_the_dry_listing_counts_a_key_that_may_be_a_persons_and_never_says_it(pg
 
 
 @pytest.fixture
-def rapp(app, monkeypatch):
+def rapp(app, pg, monkeypatch):
     monkeypatch.setenv("LEDGER_REVENUE_CODES", REVENUE)
+    listed(pg)  # the list was listed (rule 7): what a run needs before it stores
     return app
 
 
@@ -446,7 +463,7 @@ def test_both_routes_need_the_sync_key_before_anything(rapp, pg):
         assert client.post(RUN_URL, json={"months": ["2026-10"]}, headers=headers).status_code == 401
         assert client.post(RUN_URL, content=b"{not json", headers=headers).status_code == 401
         assert client.get(ACCOUNTS_URL + "?from=2026-10", headers=headers).status_code == 401
-    assert books.requests == [] and sql(pg, "SELECT count(*) FROM ledger_revenue_runs")[0][0] == 0
+    assert books.requests == [] and sql(pg, "SELECT count(*) FROM ledger_revenue_runs WHERE trigger <> 'dry'")[0][0] == 0
 
 
 @needs_pg
@@ -540,16 +557,17 @@ def test_the_migration_only_adds_and_creates_and_names_the_stores_columns():
     code = re.sub(r"--[^\n]*", "", (MIGRATIONS_DIR / "009_ledger_revenue.sql").read_text(encoding="utf-8"))
     assert not re.search(r"\b(DROP|DELETE|UPDATE|INSERT|TRUNCATE|GRANT|COPY|RENAME)\b", code.upper())
     statements = [s.strip() for s in code.split(";") if s.strip()]
-    assert statements[0] == ("ALTER TABLE ledger_months ADD COLUMN IF NOT EXISTS excluded_codes integer[] NOT NULL "
-                             "DEFAULT '{}'")
-    assert all(s.startswith(("CREATE TABLE IF NOT EXISTS", "CREATE INDEX IF NOT EXISTS")) for s in statements[1:])
+    assert statements[:2] == ["ALTER TABLE ledger_months ADD COLUMN IF NOT EXISTS excluded_codes integer[] NOT NULL "
+                              "DEFAULT '{}'", "ALTER TABLE ledger_months ADD COLUMN IF NOT EXISTS excluded_run bigint"]
+    assert all(s.startswith(("CREATE TABLE IF NOT EXISTS", "CREATE INDEX IF NOT EXISTS")) for s in statements[2:])
     for table, columns in REVENUE_TABLES.items():
         body = code[code.index(f"CREATE TABLE IF NOT EXISTS {table} ("):]
         body = body[: body.index(";")]
         assert [line.split()[0] for line in body.splitlines()[1:] if line.startswith("  ") and not line.startswith("  PRIMARY")
                 and not line.lstrip().startswith(("AND", "CHECK"))] == list(columns), table
         assert checked_tables()[table] == columns
-    assert checked_tables()["ledger_months"][-1] == "excluded_codes" == ledger_store.ADDED_BY_009["ledger_months"][0]
+    assert checked_tables()["ledger_months"][-2:] == ("excluded_codes", "excluded_run") == ledger_store.ADDED_BY_009[
+        "ledger_months"]
     assert "account_key !~ '([^0-9]*[0-9]){6}'" in code
 
 
@@ -572,3 +590,196 @@ def test_the_fixture_is_what_the_tests_say():
     assert sum(v[2] for v in OCTOBER_720.values()) == D("1171.26")
     assert all(ACCOUNTS[key][0] == code for code, key in {**OCTOBER_410, **OCTOBER_720})
     assert "שם חשבון" in CAPTIONS and TEST_DATABASE_URL is not None
+
+
+# ---- the review of 09.12: each finding with its test ---------------------------------------------------------------------
+
+
+def without_720(month="2026-10") -> list:
+    """ROWS without 720's rows in the month: the vendor answers that code's call nothing (each code is its own call)."""
+    return [r for r in ROWS if not (r["קוד מיון"] == 720 and r["תאריך"].startswith(month))]
+
+
+@needs_pg
+def test_review_a_code_held_by_rows_that_answers_none_refuses_the_month_though_another_code_answered(pg):
+    """S1: the emptied test saw the month's rows only, so 410's three hid 720's answer of none, and the month was stored
+    without 720's accounts. A code held by rows, named by both lists, that answers none is doubted alone."""
+    revenue_run(Books(), pg, ["2026-10"], codes="410,720")
+    out = revenue_run(Books(without_720()), pg, ["2026-10"], codes="410,720")
+    month = out["months"]["2026-10"]
+    assert (out["ok"], out["reasons"], month["stored"], month["emptied_codes"]) == (False, ["emptied"], False, [720])
+    assert accounts(pg) == {**OCTOBER_410, **OCTOBER_720}  # kept as it was
+
+
+@needs_pg
+def test_review_a_code_new_to_the_list_or_held_without_rows_that_answers_none_is_stored_never_doubted(pg):
+    """S5: only a code held by rows and named by both lists is doubted; one the list newly names, or one held with no rows,
+    answering none is a fact, and a code the list no longer names leaves the month by the list."""
+    revenue_run(Books(), pg, ["2026-10"])  # 410 only
+    out = revenue_run(Books(without_720()), pg, ["2026-10"], codes="410,720")  # 720 new to the list: none
+    assert out["ok"] and accounts(pg) == OCTOBER_410 and revenue_month(pg)[0] == [410, 720]
+    out = revenue_run(Books(without_720()), pg, ["2026-10"], codes="410,720")  # held, with no rows: none again
+    assert out["ok"] and accounts(pg) == OCTOBER_410
+    out = revenue_run(Books(without_720()), pg, ["2026-10"], codes="720")  # the list moved to 720: 410 leaves by it
+    assert out["ok"] and accounts(pg) == {} and revenue_month(pg)[:3] == ([720], 0, 0)
+
+
+@needs_pg
+def test_review_a_code_moved_to_the_salary_list_never_holds_both_runs_off_the_month(pg):
+    """S2: 720 was revenue, by account; then it moved to the salary list and 410 took its place. B3 refuses a month the
+    table holds a salary code of, and the revenue run refused the month B3 still held without 410: neither would ever
+    move. The refused run lets the month go when it holds a code the list no longer names, and one round of each lands."""
+    b3(Books(), pg, ["2026-10"], revenue="720")
+    revenue_run(Books(), pg, ["2026-10"], codes="720")
+    assert accounts(pg) == OCTOBER_720 and excluded(pg) == [720]
+    salary = SALARY + ",720"
+    assert b3(Books(), pg, ["2026-10"], revenue="410", salary=salary)["reasons"] == ["revenue_codes_bad"]
+    out = revenue_run(Books(), pg, ["2026-10"], codes="410", salary=salary)
+    assert out["months"]["2026-10"] == {"stored": False, "reason": "ledger_month_stale", "cut": False, "parts": 0,
+                                        "rows": 0, "accounts": None, "personal_keys": 0, "batch_9998_rows": 0,
+                                        "stale_codes": [410], "dropped": True}
+    assert accounts(pg) == {} and revenue_month(pg) is None
+    assert b3(Books(), pg, ["2026-10"], revenue="410", salary=salary)["ok"] is True  # 720 in the merged line, as salary
+    assert revenue_run(Books(), pg, ["2026-10"], codes="410", salary=salary)["ok"] is True
+    assert accounts(pg) == OCTOBER_410 and excluded(pg) == [410] and 410 not in lines(pg)
+    # a month refused stale that holds only codes the list names is kept: letting go is for a code it no longer names
+    b3(Books(), pg, ["2026-10"], revenue=None, salary=salary)  # the table holds 410: B3 leaves it out all the same
+    held = revenue_month(pg)
+    sql(pg, "UPDATE ledger_months SET excluded_codes = '{}'")  # as if B3 had kept 410 in a line
+    out = revenue_run(Books(), pg, ["2026-10"], codes="410", salary=salary)
+    assert out["months"]["2026-10"]["reason"] == "ledger_month_stale" and "dropped" not in out["months"]["2026-10"]
+    assert revenue_month(pg) == held and accounts(pg) == OCTOBER_410
+
+
+@needs_pg
+def test_review_the_stale_check_runs_again_inside_the_replacing_transaction(pg, monkeypatch):
+    """S3: B3 may compute the month between the run's first check and its write. The first check is passed here by hand;
+    the one inside the transaction refuses, after the read, and stores nothing."""
+    b3(Books(), pg, ["2026-10"])  # 410 a line of B3's
+    monkeypatch.setattr(LedgerStore, "totals_excluded", lambda self, company, month: frozenset({410}))
+    out = revenue_run(Books(), pg, ["2026-10"])
+    month = out["months"]["2026-10"]
+    assert (out["reasons"], month["stored"], month["stale_codes"], month["parts"]) == (
+        ["ledger_month_stale"], False, [410], 1)
+    assert accounts(pg) == {} and revenue_month(pg) is None and 410 in lines(pg)
+
+
+@needs_pg
+@pytest.mark.parametrize("write", [
+    "UPDATE ledger_months SET run_id = run_id + 1000",  # a B3 of before 009 computed the month again: the column as it was
+    "UPDATE ledger_months SET excluded_run = NULL",  # a month 009's ADD gave the column to
+])
+def test_review_what_b3_left_out_counts_only_when_its_own_run_wrote_it(pg, write):
+    """S4: a B3 of before 009 (a rollback past it) overwrites the month - 410 a line again - and leaves excluded_codes as
+    they were. Believed, the revenue run would store 410 by account beside B3's line of it."""
+    b3(Books(), pg, ["2026-10"], revenue=REVENUE)
+    sql(pg, write)
+    out = revenue_run(Books(), pg, ["2026-10"])
+    assert (out["reasons"], out["months"]["2026-10"]["stale_codes"]) == (["ledger_month_stale"], [410])
+    assert accounts(pg) == {}
+    b3(Books(), pg, ["2026-10"], revenue=REVENUE)  # this code's B3 again: believed
+    assert revenue_run(Books(), pg, ["2026-10"])["ok"] is True and accounts(pg) == OCTOBER_410
+
+
+@needs_pg
+def test_review_b3_reads_again_in_its_transaction_what_the_revenue_table_holds(pg, monkeypatch):
+    """Should the run's lock be lost, a revenue run may write the month after B3 read what the table holds. B3 reads it
+    again under the month's lock and refuses (`revenue_changed`) rather than keep 410 in a line beside its accounts."""
+    revenue_run(Books(), pg, ["2026-10"])  # B3 holds no October yet: stored by account
+    monkeypatch.setattr(LedgerStore, "revenue_held", lambda self, company, month: frozenset())  # as read before that
+    out = b3(Books(), pg, ["2026-10"])
+    assert (out["reasons"], out["months"]["2026-10"]["reason"]) == (["revenue_changed"], "revenue_changed")
+    assert lines(pg) == {} and month_row(pg) is None and accounts(pg) == OCTOBER_410
+
+
+@needs_pg
+def test_review_each_replacing_transaction_waits_for_the_months_own_lock(pg):
+    """Should the run's lock be lost, the month's own lock still keeps the two runs from writing one month at once: while
+    another transaction holds October's, neither run writes it (the box ends the wait, `store`), and both do once free."""
+    from datetime import date
+
+    with psycopg.connect(pg) as other:  # a transaction holding October's lock, as the other run's replacing one would
+        ledger_store._month_lock(other.cursor(), DEMO, date(2026, 10, 1))
+        out = revenue_run(Books(), pg, ["2026-10"], box_s=3.0)  # the wait is the box's: the statement's timeout
+        assert out["months"]["2026-10"]["reason"] == "store"
+        assert revenue_run(Books(), pg, ["2026-11"])["ok"] is True  # another month's lock is another
+        out = ledger_totals.run(Books().client(), LedgerStore(pg), DEMO, ["2026-10"], SECRET, time.monotonic() + 3.0,
+                                trigger="test", salary_text=SALARY, revenue_text=REVENUE)
+        assert out["months"]["2026-10"]["reason"] == "store"
+        assert accounts(pg) == {} and lines(pg) == {}
+    assert b3(Books(), pg, ["2026-10"], revenue=REVENUE)["ok"] is True
+    assert revenue_run(Books(), pg, ["2026-10"])["ok"] is True and accounts(pg) == OCTOBER_410
+
+
+@needs_pg
+def test_review_a_run_stores_nothing_until_a_dry_listing_of_exactly_its_codes_ended_whole(pg):
+    """A salary code typed into the list while LEDGER_SALARY_CODES is not set passes the overlap test: a run stores only a
+    list whose accounts, key and name, a dry listing has shown (rule 7)."""
+    books = Books()
+    out = revenue_run(books, pg, ["2026-10"], listing=False)
+    assert (out["ok"], out["reasons"], out["months"]) == (False, ["revenue_codes_not_listed"], {})
+    assert books.calls == [] and accounts(pg) == {}
+    assert sql(pg, "SELECT ok, reasons FROM ledger_revenue_runs WHERE trigger <> 'dry'") == [
+        (False, ["revenue_codes_not_listed"])]
+    listed(pg, codes="410,720")  # another list's listing
+    ledger_store.record_listing(pg, DEMO, ["2026-10"], [410], False, ["cut"])  # one that did not end whole
+    ledger_store.record_listing(pg, "wizdb2245n5", ["2026-10"], [410], True, [])  # another company's
+    assert revenue_run(books, pg, ["2026-10"], listing=False)["reasons"] == ["revenue_codes_not_listed"]
+    out = ledger_revenue.listing(books.client(), ["2026-10"], SECRET, time.monotonic() + 60, revenue_text=REVENUE,
+                                 salary_text=SALARY, store_url=pg, company=DEMO)
+    assert (out["whole"], out["recorded"]) == (True, True)
+    assert sql(pg, "SELECT months, codes, ok, reasons, note FROM ledger_revenue_runs WHERE trigger = 'dry' AND ok "
+                   "AND codes = '{410}' AND company = %s", (DEMO,)) == [(["2026-10"], [410], True, [], "dry listing")]
+    assert scan(every_table(pg), PRIVATE) == []  # the listing's row holds no account, key, name or amount
+    assert revenue_run(books, pg, ["2026-10"], listing=False)["ok"] is True and accounts(pg) == OCTOBER_410
+
+
+@needs_pg
+def test_review_a_listing_that_cannot_list_a_month_is_not_whole(pg):
+    books = Books(cap=3)
+    out = ledger_revenue.listing(books.client(), ["2026-09", "2026-10"], secret(limit="3"), time.monotonic() + 60,
+                                 revenue_text=REVENUE, salary_text=SALARY, store_url=pg, company=DEMO)
+    assert (out["whole"], out["reasons"], out["recorded"]) == (False, ["cut"], True)
+    assert revenue_run(Books(), pg, ["2026-10"], listing=False)["reasons"] == ["revenue_codes_not_listed"]
+    rows = with_row(the_40003_row, **{"מפתח חשבון": "039337423"})  # a month refused for a key alone still lists
+    out = ledger_revenue.listing(Books(rows).client(), ["2026-10"], SECRET, time.monotonic() + 60, revenue_text=REVENUE,
+                                 salary_text=SALARY, store_url=pg, company=DEMO)
+    assert (out["whole"], out["reasons"]) == (True, ["personal_key"])  # and the run refuses that month by itself
+    assert revenue_run(Books(rows), pg, ["2026-10"], listing=False)["reasons"] == ["personal_key"]
+
+
+@needs_pg
+def test_review_the_routes_dry_listing_is_what_lets_the_run_store_and_is_no_run(app, pg, monkeypatch):
+    from app import main
+
+    client, books = app
+    monkeypatch.setenv("LEDGER_REVENUE_CODES", REVENUE)
+    body = client.post(RUN_URL, json={"months": ["2026-10"]}, headers=AUTH).json()
+    assert body["reasons"] == ["revenue_codes_not_listed"] and accounts(pg) == {}
+    body = client.post(RUN_URL, json={"months": ["2026-10"], "dry": True}, headers=AUTH).json()
+    assert (body["whole"], body["recorded"]) == (True, True)
+    assert sql(pg, "SELECT company, months, codes, ok FROM ledger_revenue_runs WHERE trigger = 'dry'") == [
+        (DEMO, ["2026-10"], [410], True)]
+    main._store_cache.update(at=0.0, key=None, value=None)
+    assert client.get("/health").json()["books"]["revenue"]["last_run"]["reasons"] == ["revenue_codes_not_listed"]
+    body = client.post(RUN_URL, json={"months": ["2026-10"]}, headers=AUTH).json()
+    assert body["ok"] is True and accounts(pg) == OCTOBER_410
+
+
+@needs_pg
+def test_review_health_says_a_salary_list_that_cannot_be_read_as_the_desk_does(rapp, pg, monkeypatch):
+    """S6: every run refuses while LEDGER_SALARY_CODES cannot be read (`salary_codes_bad`), and /health said "set"."""
+    assert ledger_revenue.codes_state("410", "731,x") == "salary_bad" == ledger_revenue.desk_codes("410", "731,x")[0]
+    assert ledger_revenue.codes_state("", "731,x") == "salary_bad"  # read first, as a run reads it
+    client, _ = rapp
+    monkeypatch.setenv("LEDGER_SALARY_CODES", "731,x")
+    assert client.get("/health").json()["books"]["revenue"]["revenue_codes"] == "salary_bad"
+    assert set(ledger_revenue.CODES_STATES) == {"set", "missing", "bad", "salary_bad"}
+
+
+@needs_pg
+def test_review_rows_finer_than_an_agora_are_counted_and_kept_as_the_books_hold_them(pg):
+    out = revenue_run(Books(with_row(the_40003_row, **{"זכות שקל": D("1002.775")})), pg, ["2026-10"])
+    assert out["ok"] and out["months"]["2026-10"]["fine_rows"] == 1
+    assert accounts(pg)[(410, "40003")] == ("הרצאות חוץ", D("0"), D("1002.775"), 1)
+    assert "fine_rows" not in revenue_run(Books(), pg, ["2026-10"])["months"]["2026-10"]

@@ -11,13 +11,15 @@
 --   transfer) apart, never in an account's sums (ADR-0187 §5).
 -- ledger_revenue_runs: the run log, counts and closed words only.
 -- ledger_months.excluded_codes: the revenue codes B3 left out of every line of the month, the merged line too (ADR-0206
---   §6), so no month holds a code both by account here and inside B3's merged line.
+--   §6), so no month holds a code both by account here and inside B3's merged line; ledger_months.excluded_run: the B3
+--   run that wrote them, so a B3 of before 009 - which overwrites the month and keeps the column - is never believed.
 -- No column holds a row's details, a reference, a counter-account or a cost code.
 --
 -- Re-runnable: IF NOT EXISTS, and nothing here drops or rewrites anything. The development database first, from the Shell
 -- (python3 -m app.migrate), then a Republish whose SQL is read (CLAUDE.md rule 8). The deployment never runs it.
 
 ALTER TABLE ledger_months ADD COLUMN IF NOT EXISTS excluded_codes integer[] NOT NULL DEFAULT '{}';
+ALTER TABLE ledger_months ADD COLUMN IF NOT EXISTS excluded_run bigint;
 
 CREATE TABLE IF NOT EXISTS ledger_revenue_runs (
   run_id       bigserial   PRIMARY KEY,

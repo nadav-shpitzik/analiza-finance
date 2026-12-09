@@ -51,7 +51,9 @@ read: the balance needs every row. The month records what it left out (`excluded
 revenue run refuses a month held here without one of its codes (`ledger_month_stale`), so no month holds a code both by
 account there and inside the merged line here. A code left out must be the company's accounts only: one with a key the map
 may not keep refuses the month (`personal_key`), as the revenue run does, since what is left out nets to minus the kept
-lines; and a code the revenue table holds that is now a salary code refuses it too (`revenue_codes_bad`). Both runs take
+lines; a code the revenue table holds that is now a salary code refuses it too (`revenue_codes_bad`); and a code the
+revenue table came to hold for the month after the run read it, read again inside the replacing transaction, refuses it
+(`revenue_changed`; the review of 09.12, should the run's lock be lost). Both runs take
 the same lock (LedgerStore.session), so neither runs while the other does. A month's kept lines then net to minus the
 codes left out, not to zero.
 
@@ -165,7 +167,8 @@ MARGIN_S = 1.0
 SALARY_STATES = ("set", "missing", "bad")
 # Why a month was not stored. The run's reasons are the run's own, then these.
 MONTH_REASONS = ("salary_codes_not_set", "salary_codes_bad", "revenue_codes_bad", "personal_key", "cut", "out_of_time",
-                 "wizcloud", "bad_answer", "columns", "unreadable", "outside", "unbalanced", "emptied", "store")
+                 "wizcloud", "bad_answer", "columns", "unreadable", "outside", "unbalanced", "emptied", "revenue_changed",
+                 "store")
 MAX_REVENUE_CODES = MAX_PARTS  # each revenue code is one report call a month (app/books/ledger_revenue.py)
 RUN_REASONS = ("bad_request", "not_set", "bad_definition", "no_limit", "crashed") + MONTH_REASONS
 # The fields a row is unreadable in (`unreadable`), as closed words.
