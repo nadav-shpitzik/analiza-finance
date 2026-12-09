@@ -51,6 +51,10 @@ class Config:
     # dry listing and never guessed by a name. Their lines go into the month's merged line (app/books/ledger_totals.py);
     # until it is set a run stores nothing. /health says set, missing or bad, never the list.
     ledger_salary_codes: str = field(default="", repr=False)
+    # The ledger's revenue codes (ADR-0206 §1, 09.12): a comma list of sort codes, set by a person (Chava's answer) and never
+    # guessed by a name or a range. Their accounts are kept per account and month (app/books/ledger_revenue.py), and B3
+    # leaves them out of its lines. A code on the salary list too makes it bad. /health says set, missing or bad, never it.
+    ledger_revenue_codes: str = field(default="", repr=False)
 
     @property
     def ok(self) -> bool:
@@ -85,5 +89,6 @@ def load(env: Optional[Mapping[str, str]] = None) -> Config:
         monday_client_secret=(env.get("MONDAY_CLIENT_SECRET") or "").strip(),
         ledger_report=(env.get("WIZ_LEDGER_REPORT") or "").strip(),
         ledger_salary_codes=(env.get("LEDGER_SALARY_CODES") or "").strip(),
+        ledger_revenue_codes=(env.get("LEDGER_REVENUE_CODES") or "").strip(),
     )
 

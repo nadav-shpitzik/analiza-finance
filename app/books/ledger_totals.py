@@ -35,12 +35,25 @@ does not, the lines that stand are folded into it one at a time, the fewest acco
 each counted as `balance`, until it stands. When no standing line is left and it still does not stand, the month keeps no
 line at all (`merged: "withheld"`, `kept_lines` 0).
 
-**What the balance still reveals: nothing.** A month's lines net to zero: every transaction balances, the date cut takes
+**What the balance still reveals: nothing.** A month's lines net to zero (minus the revenue codes left out, above, which
+are kept by account): every transaction balances, the date cut takes
 whole transactions, and batch 9998 balances on its own and is kept apart. So a month that withheld one cell and kept the
 rest would give the withheld cell away, as minus the kept lines' nets: a merged line of one person's account, withheld,
 would be that person's monthly money again (ADR-0187's addendum: a hidden line is derived from the rest). That is why the
 merged line is never withheld while another line stands: a month keeps every line, and their nets sum to zero and reveal
 nothing that is not kept, or it keeps none, and there is nothing to derive from.
+
+**The revenue codes are in no line (ADR-0206 §6, 09.12).** The revenue accounts are kept per account and month by
+app/books/ledger_revenue.py, so they may not hide another line here either: a month's lines leave out every code of
+LEDGER_REVENUE_CODES (`revenue_codes`: a comma list like the salary list's, bad when a code is on both) and every code the
+revenue table holds for that month (`LedgerStore.revenue_held`), and the merged line stands without them. They are still
+read: the balance needs every row. The month records what it left out (`excluded`, ledger_months.excluded_codes), and the
+revenue run refuses a month held here without one of its codes (`ledger_month_stale`), so no month holds a code both by
+account there and inside the merged line here. A code left out must be the company's accounts only: one with a key the map
+may not keep refuses the month (`personal_key`), as the revenue run does, since what is left out nets to minus the kept
+lines; and a code the revenue table holds that is now a salary code refuses it too (`revenue_codes_bad`). Both runs take
+the same lock (LedgerStore.session), so neither runs while the other does. A month's kept lines then net to minus the
+codes left out, not to zero.
 
 **Batch 9998** (the income and expense transfer at the end of a year or a quarter, which zeroes the expense cards) never
 enters a line: its rows and totals are counted apart, per month (ADR-0187 §5), even though the report is defined without
@@ -151,8 +164,9 @@ MARGIN_S = 1.0
 # The salary list's states (/health says them, never the list).
 SALARY_STATES = ("set", "missing", "bad")
 # Why a month was not stored. The run's reasons are the run's own, then these.
-MONTH_REASONS = ("salary_codes_not_set", "salary_codes_bad", "cut", "out_of_time", "wizcloud", "bad_answer", "columns",
-                 "unreadable", "outside", "unbalanced", "emptied", "store")
+MONTH_REASONS = ("salary_codes_not_set", "salary_codes_bad", "revenue_codes_bad", "personal_key", "cut", "out_of_time",
+                 "wizcloud", "bad_answer", "columns", "unreadable", "outside", "unbalanced", "emptied", "store")
+MAX_REVENUE_CODES = MAX_PARTS  # each revenue code is one report call a month (app/books/ledger_revenue.py)
 RUN_REASONS = ("bad_request", "not_set", "bad_definition", "no_limit", "crashed") + MONTH_REASONS
 # The fields a row is unreadable in (`unreadable`), as closed words.
 FIELDS = ("date", "sort_code", "key", "debit", "credit", "batch")
@@ -182,6 +196,15 @@ def salary_codes(text: Optional[str]) -> tuple:
             return "bad", frozenset()
         codes.add(code)
     return ("set", frozenset(codes)) if codes else ("bad", frozenset())
+
+
+def revenue_codes(text: Optional[str], salary: frozenset = frozenset()) -> tuple:
+    """(state, codes): LEDGER_REVENUE_CODES (ADR-0206 §1) read as the salary list is, and "bad" too when it names a code
+    of `salary` (the salary list as read: a code is never both) or more than MAX_REVENUE_CODES codes."""
+    state, codes = salary_codes(text)
+    if state == "set" and (codes & salary or len(codes) > MAX_REVENUE_CODES):
+        return "bad", frozenset()
+    return state, codes
 
 
 # ---- one cell ----------------------------------------------------------------------------------------------------------
@@ -351,6 +374,7 @@ class MonthResult:
     merged_codes: Optional[int] = None
     merged: Optional[str] = None  # MERGED_STATES
     merged_by: Optional[dict] = None  # MERGE_WHY -> codes
+    excluded: list = field(default_factory=list)  # the revenue codes left out of every line (ADR-0206 §6), sorted
     key_conflicts: int = 0
     unreadable: dict = field(default_factory=dict)
     outside: int = 0
@@ -401,6 +425,8 @@ class MonthResult:
             out["outside"] = self.outside
         if self.key_conflicts:
             out["key_conflicts"] = self.key_conflicts
+        if self.excluded:
+            out["excluded_codes"] = list(self.excluded)
         if self.balance is not None:
             out["balance"] = self.balance
         return out
@@ -427,15 +453,16 @@ class _Reader:
     """The cells the totals read, out of one answer's rows: by the definition's column id, caption or place
     (app/books/ledger.py `_Table`)."""
 
-    def __init__(self, rows: list, definition: Definition):
+    def __init__(self, rows: list, definition: Definition, needed: tuple = NEEDED, optional: tuple = OPTIONAL):
         table = _Table(rows, definition)
+        self.needed = needed
         self.read: dict = {}
-        for caption in NEEDED + OPTIONAL:
+        for caption in needed + optional:
             column = table.by_caption.get(caption)
             self.read[caption] = table.reader(column) if column is not None else None
 
     def missing(self) -> list:
-        return [caption for caption in NEEDED if self.read[caption] is None]
+        return [caption for caption in self.needed if self.read[caption] is None]
 
     def get(self, caption: str, row: Any) -> Any:
         read = self.read[caption]
@@ -721,12 +748,21 @@ class _Month:
         result.batch_rows = self.batch_rows
         return result
 
-    def finish(self, result: MonthResult, salary: frozenset) -> MonthResult:
+    def finish(self, result: MonthResult, salary: frozenset, excluded: frozenset = frozenset()) -> MonthResult:
         """The lines to keep: each line that stands on its own and the merged line, or no line at all (the module's
-        docstring)."""
+        docstring) - none of them holding a code of `excluded`, the revenue codes (ADR-0206 §6). Refused when a code is
+        both excluded and a salary code (`revenue_codes_bad`), or when a code left out carries a key the map may not keep
+        (`personal_key`): what is left out nets to minus the kept lines."""
         self.counts(result)
+        result.excluded = sorted(excluded)
+        if excluded & salary:
+            return result.refuse("revenue_codes_bad")
+        if any(who in self.masked for code in excluded if code in self.lines for who in self.lines[code][1]):
+            return result.refuse("personal_key")
         standing, merged, merged_rows, why_counts = [], {}, 0, Counter()
         for code in sorted(self.lines):
+            if code in excluded:
+                continue
             rows, accounts = self.lines[code]
             why = ("salary" if code in salary else "small" if len(accounts) < MIN_ACCOUNTS
                    else "side" if _thin(accounts) else None)
@@ -865,15 +901,19 @@ def _caller(client, definition: Definition) -> Call:
 
 
 def run(client, store, company: str, months: list, text: Optional[str], deadline: float, trigger: str = "http",
-        clock: Callable[[], float] = time.monotonic, salary_text: Optional[str] = None) -> dict:
+        clock: Callable[[], float] = time.monotonic, salary_text: Optional[str] = None,
+        revenue_text: Optional[str] = None) -> dict:
     """One run: each month asked, read whole and replaced, in order, inside the box (`deadline`, time.monotonic). Always a
     dict with `ok`, `skipped`, `reasons` (RUN_REASONS) and per month its counts (MonthResult.answer). `store` is a
-    LedgerStore; a second run of the company is skipped. No session is opened for a run that cannot run. Without the
-    salary list (`salary_text`, LEDGER_SALARY_CODES) the months are read and counted, and nothing of them is stored."""
+    LedgerStore; a second run of the company is skipped, and so is a run while a revenue run holds the lock. No session is
+    opened for a run that cannot run. Without the salary list (`salary_text`, LEDGER_SALARY_CODES) the months are read and
+    counted, and nothing of them is stored. Every line leaves out the revenue codes (`revenue_text`,
+    LEDGER_REVENUE_CODES, when it reads as set) and the codes the revenue table holds for the month (ADR-0206 §6)."""
     definition, refused = _definition(text)
     if refused is not None:
         return refused
     state, salary = salary_codes(salary_text)
+    revenue = revenue_codes(revenue_text, salary)[1]
     from .ledger_store import LedgerStoreError
 
     with store.session(company) as held:
@@ -889,15 +929,23 @@ def run(client, store, company: str, months: list, text: Optional[str], deadline
                     if acc is not None and state != "set":
                         acc.counts(result).refuse(f"salary_codes_{'not_set' if state == 'missing' else 'bad'}")
                     elif acc is not None:
-                        acc.finish(result, salary)
                         try:
-                            why = held.replace_month(company, run_id, result, budget_s=deadline - clock())
+                            kept_by_account = held.revenue_held(company, month)
                         except LedgerStoreError:
-                            why = "store"
-                        if why is None:
-                            result.stored = True
+                            kept_by_account = None
+                        if kept_by_account is None:
+                            acc.counts(result).refuse("store")
                         else:
-                            result.refuse(why)
+                            acc.finish(result, salary, revenue | kept_by_account)
+                        if result.reason is None:
+                            try:
+                                why = held.replace_month(company, run_id, result, budget_s=deadline - clock())
+                            except LedgerStoreError:
+                                why = "store"
+                            if why is None:
+                                result.stored = True
+                            else:
+                                result.refuse(why)
                     del acc
                     out[month] = result.answer()
                     result.drop()
@@ -914,7 +962,7 @@ def run(client, store, company: str, months: list, text: Optional[str], deadline
 
 
 def listing(client, months: list, text: Optional[str], deadline: float, clock: Callable[[], float] = time.monotonic,
-            salary_text: Optional[str] = None) -> dict:
+            salary_text: Optional[str] = None, revenue_text: Optional[str] = None) -> dict:
     """The dry listing: the months read whole the way a run reads them, and nothing stored, logged or kept. Per sort code
     seen outside batch 9998 in those months: its name, its distinct accounts (masked keys counted too, and how many), and,
     when the salary list is set, whether it is on it - categories and counts, never an amount. A month that cannot be read
@@ -923,6 +971,7 @@ def listing(client, months: list, text: Optional[str], deadline: float, clock: C
     if refused is not None:
         return {**refused, "dry": True}
     state, salary = salary_codes(salary_text)
+    revenue_state, revenue = revenue_codes(revenue_text, salary)
     seen: dict = {}  # sort code -> [identities, masked identities, Counter of names]
     numbers: dict = {}  # month -> its transaction numbers; and the unbalanced months' own: `elsewhere`, in memory only
     unbalanced: dict = {}
@@ -957,10 +1006,14 @@ def listing(client, months: list, text: Optional[str], deadline: float, clock: C
         entry = {"sort_code": code, "name": _best(names) if names else None, "accounts": len(who), "masked_keys": len(masked)}
         if state == "set":
             entry["salary"] = code in salary
+        if revenue_state == "set":
+            entry["revenue"] = code in revenue
         codes.append(entry)
     seen.clear()
     reasons = _reasons(answer["reason"] for answer in out.values() if answer["reason"])
     answer = {"ok": not reasons, "dry": True, "reasons": reasons, "salary_codes": state, "months": out, "codes": codes}
     if state == "set":
         answer["salary_codes_unseen"] = len(salary - {entry["sort_code"] for entry in codes})
+    if revenue_state != "missing":  # said only once a list is given: set, or bad
+        answer["revenue_codes"] = revenue_state
     return answer

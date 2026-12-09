@@ -1638,8 +1638,9 @@ def test_the_migration_only_creates_and_names_the_stores_columns():
     for table, columns in LEDGER_TABLES.items():
         body = code[code.index(f"CREATE TABLE IF NOT EXISTS {table} ("):]
         body = body[: body.index(";")]
+        added = ledger_store.ADDED_BY_009.get(table, ())  # ledger_months.excluded_codes (ADR-0206 §6): an ADD of 009's
         assert [line.split()[0] for line in body.splitlines()[1:] if line.startswith("  ") and not line.startswith("  PRIMARY")
-                and not line.lstrip().startswith(("AND", "CHECK"))] == list(columns), table
+                and not line.lstrip().startswith(("AND", "CHECK"))] + list(added) == list(columns), table
         assert checked_tables()[table] == columns
     assert "account_count >= 3" in code and "007_ledger_totals.sql" in [p.name for p in MIGRATIONS_DIR.glob("*.sql")]
 

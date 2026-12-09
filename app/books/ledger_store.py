@@ -1,4 +1,5 @@
-"""What is kept of the ledger report, in Postgres (backlog 0301 B3; ADR-0187; migrations/007_ledger_totals.sql).
+"""What is kept of the ledger report, in Postgres (backlog 0301 B3; ADR-0187; migrations/007_ledger_totals.sql), and of its
+revenue accounts (ADR-0206; migrations/009_ledger_revenue.sql, which also adds ledger_months.excluded_codes).
 
 A month is replaced whole, in one transaction (ADR-0187 §4): its lines are deleted and the new ones inserted, its row in
 ledger_months is overwritten, and the sort codes' names and the account keys' sort codes it carried are upserted. So a
@@ -7,7 +8,13 @@ app/books/ledger_totals.py computed: lines of three accounts or more and the mon
 copy's cleaning keeps whole - never a row.
 
 A run of one company holds a transaction-scoped advisory lock on a connection of its own (its own lock id: a ledger run
-never waits for a tick, nor a tick for it), so a second run finds it held and is skipped. Errors become LedgerStoreError
+never waits for a tick, nor a tick for it), so a second run finds it held and is skipped. A revenue run
+(app/books/ledger_revenue.py) takes the same lock: what B3 leaves out of its lines and what the revenue table holds are
+read and written by one run at a time (ADR-0206 §6).
+
+The revenue accounts are replaced the same way, a month whole in one transaction (`replace_revenue_month`): only a key the
+copy's cleaning keeps whole (the CHECK in migrations/009 too), and never a month B3 holds without leaving out every code
+the month carries (`STALE`, checked again in the transaction). Errors become LedgerStoreError
 with the class or SQLSTATE only, never the text: psycopg's can carry the URL, and a unique violation quotes the key.
 """
 
@@ -28,14 +35,25 @@ LEDGER_TABLES = {
     "ledger_runs": ("run_id", "company", "trigger", "started_at", "finished_at", "months", "ok", "reasons", "note"),
     "ledger_months": ("company", "month", "row_count", "sort_codes", "kept_lines", "merged_codes", "merged_state",
                       "masked_keys", "batch_9998_rows", "batch_9998_debit", "batch_9998_credit", "parts", "run_id",
-                      "computed_at"),
+                      "computed_at", "excluded_codes"),  # the last one added by migrations/009
     "ledger_totals": ("company", "month", "sort_code", "debit", "credit", "row_count", "account_count", "masked_keys",
                       "run_id"),
     "ledger_sort_codes": ("company", "sort_code", "name", "run_id", "seen_at"),
     "ledger_accounts": ("company", "account_key", "sort_code", "run_id", "seen_at"),
 }
+ADDED_BY_009 = {"ledger_months": ("excluded_codes",)}
+# The revenue accounts (ADR-0206; migrations/009). app/migrate.py checks them as it checks the ledger's.
+REVENUE_TABLES = {
+    "ledger_revenue_runs": ("run_id", "company", "trigger", "started_at", "finished_at", "months", "codes", "ok", "reasons",
+                            "note"),
+    "ledger_revenue_months": ("company", "month", "codes", "row_count", "account_count", "batch_9998_rows",
+                              "batch_9998_debit", "batch_9998_credit", "parts", "run_id", "computed_at"),
+    "ledger_revenue_accounts": ("company", "month", "sort_code", "account_key", "name", "debit", "credit", "row_count",
+                                "run_id"),
+}
 # The words replace_month answers when it keeps the month as it was.
 EMPTIED = "emptied"  # the store holds rows for the month and the books answered none: never trusted as an emptied month
+STALE = "ledger_month_stale"  # B3 holds the month without leaving out one of the revenue codes (ADR-0206 §6)
 
 
 class LedgerStoreError(Exception):
@@ -153,15 +171,16 @@ class LedgerStore:
             batch = month.batch
             cur.execute(
                 "INSERT INTO ledger_months (company, month, row_count, sort_codes, kept_lines, merged_codes, merged_state, "
-                "masked_keys, batch_9998_rows, batch_9998_debit, batch_9998_credit, parts, run_id) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (company, month) DO UPDATE SET "
+                "masked_keys, batch_9998_rows, batch_9998_debit, batch_9998_credit, parts, run_id, excluded_codes) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (company, month) DO UPDATE SET "
                 "row_count = EXCLUDED.row_count, sort_codes = EXCLUDED.sort_codes, kept_lines = EXCLUDED.kept_lines, "
                 "merged_codes = EXCLUDED.merged_codes, merged_state = EXCLUDED.merged_state, "
                 "masked_keys = EXCLUDED.masked_keys, batch_9998_rows = EXCLUDED.batch_9998_rows, "
                 "batch_9998_debit = EXCLUDED.batch_9998_debit, batch_9998_credit = EXCLUDED.batch_9998_credit, "
-                "parts = EXCLUDED.parts, run_id = EXCLUDED.run_id, computed_at = now()",
+                "parts = EXCLUDED.parts, run_id = EXCLUDED.run_id, computed_at = now(), "
+                "excluded_codes = EXCLUDED.excluded_codes",
                 (company, day, month.rows, month.sort_codes, len(lines), month.merged_codes, month.merged,
-                 month.masked_keys, batch.rows, batch.debit, batch.credit, month.parts, run_id))
+                 month.masked_keys, batch.rows, batch.debit, batch.credit, month.parts, run_id, list(month.excluded)))
             if names:
                 cur.execute(
                     "INSERT INTO ledger_sort_codes (company, sort_code, name, run_id) SELECT %s, t.sort_code, t.name, %s "
@@ -175,6 +194,75 @@ class LedgerStore:
                     "ON CONFLICT (company, account_key) DO UPDATE SET sort_code = EXCLUDED.sort_code, "
                     "run_id = EXCLUDED.run_id, seen_at = now()",
                     (company, run_id, [k for k, _ in keys], [c for _, c in keys]))
+        return None
+
+
+    # ---- the revenue accounts (ADR-0206) -----------------------------------------------------------
+    def revenue_held(self, company: str, month: str) -> frozenset:
+        """The sort codes the revenue table holds accounts of for the month: B3 leaves them out of its lines."""
+        with _guard():
+            rows = self._conn.execute(
+                "SELECT DISTINCT sort_code FROM ledger_revenue_accounts WHERE company = %s AND month = %s",
+                (company, first_day(month))).fetchall()
+        return frozenset(row[0] for row in rows)
+
+    def totals_excluded(self, company: str, month: str) -> Optional[frozenset]:
+        """The codes B3's month left out of its lines, or None when B3 holds no such month."""
+        with _guard():
+            row = self._conn.execute("SELECT excluded_codes FROM ledger_months WHERE company = %s AND month = %s",
+                                     (company, first_day(month))).fetchone()
+        return None if row is None else frozenset(row[0] or ())
+
+    def start_revenue_run(self, company: str, trigger: str, months: list, codes: list) -> int:
+        with _guard():
+            return self._conn.execute(
+                "INSERT INTO ledger_revenue_runs (company, trigger, months, codes) VALUES (%s, %s, %s, %s) RETURNING run_id",
+                (company, trigger, list(months), list(codes))).fetchone()[0]
+
+    def finish_revenue_run(self, run_id: int, ok: bool, reasons: list, note: Optional[str] = None) -> None:
+        with _guard():
+            self._conn.execute(
+                "UPDATE ledger_revenue_runs SET finished_at = now(), ok = %s, reasons = %s, note = %s WHERE run_id = %s",
+                (ok, list(reasons), note, run_id))
+
+    def replace_revenue_month(self, company: str, run_id: int, month, budget_s: Optional[float] = None) -> Optional[str]:
+        """Replace one month's revenue accounts with `month` (ledger_revenue.RevenueMonth, read whole), in one transaction.
+        None when replaced; STALE when B3 holds the month without leaving out one of the codes read (its row is locked
+        first, so the check and the write are one); EMPTIED when the books answered no row for a month held with rows."""
+        day = first_day(month.month)
+        accounts = month.accounts
+        with _guard(), self._conn.transaction():
+            cur = self._conn.cursor()
+            cur.execute(f"SET LOCAL statement_timeout = {_statement_ms(budget_s)}")
+            cur.execute("SELECT excluded_codes FROM ledger_months WHERE company = %s AND month = %s FOR SHARE", (company, day))
+            totals = cur.fetchone()
+            if totals is not None and not set(month.codes) <= set(totals[0] or ()):
+                return STALE
+            cur.execute("SELECT row_count FROM ledger_revenue_months WHERE company = %s AND month = %s FOR UPDATE",
+                        (company, day))
+            held = cur.fetchone()
+            if month.rows == 0 and held is not None and held[0] > 0:
+                return EMPTIED
+            cur.execute("DELETE FROM ledger_revenue_accounts WHERE company = %s AND month = %s", (company, day))
+            if accounts:
+                cur.execute(
+                    "INSERT INTO ledger_revenue_accounts (company, month, sort_code, account_key, name, debit, credit, "
+                    "row_count, run_id) SELECT %s, %s, t.sort_code, t.account_key, t.name, t.debit, t.credit, t.row_count, %s "
+                    "FROM unnest(%s::integer[], %s::text[], %s::text[], %s::numeric[], %s::numeric[], %s::integer[]) "
+                    "AS t(sort_code, account_key, name, debit, credit, row_count)",
+                    (company, day, run_id, [a.sort_code for a in accounts], [a.key for a in accounts],
+                     [a.name for a in accounts], [a.debit for a in accounts], [a.credit for a in accounts],
+                     [a.rows for a in accounts]))
+            batch = month.batch
+            cur.execute(
+                "INSERT INTO ledger_revenue_months (company, month, codes, row_count, account_count, batch_9998_rows, "
+                "batch_9998_debit, batch_9998_credit, parts, run_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (company, month) DO UPDATE SET codes = EXCLUDED.codes, row_count = EXCLUDED.row_count, "
+                "account_count = EXCLUDED.account_count, batch_9998_rows = EXCLUDED.batch_9998_rows, "
+                "batch_9998_debit = EXCLUDED.batch_9998_debit, batch_9998_credit = EXCLUDED.batch_9998_credit, "
+                "parts = EXCLUDED.parts, run_id = EXCLUDED.run_id, computed_at = now()",
+                (company, day, list(month.codes), month.rows, len(accounts), batch.rows, batch.debit, batch.credit,
+                 month.parts, run_id))
         return None
 
 
@@ -202,8 +290,8 @@ def read_totals(url: str, company: str, first: str, last: str, connect_timeout_s
                     "ORDER BY t.month, t.sort_code", (company, first_day(first), first_day(last))).fetchall()
                 months = conn.execute(
                     "SELECT to_char(month, 'YYYY-MM'), row_count, sort_codes, kept_lines, merged_codes, merged_state, "
-                    "masked_keys, batch_9998_rows, batch_9998_debit, batch_9998_credit, parts, run_id, computed_at "
-                    "FROM ledger_months WHERE company = %s AND month BETWEEN %s AND %s ORDER BY month",
+                    "masked_keys, batch_9998_rows, batch_9998_debit, batch_9998_credit, parts, run_id, computed_at, "
+                    "excluded_codes FROM ledger_months WHERE company = %s AND month BETWEEN %s AND %s ORDER BY month",
                     (company, first_day(first), first_day(last))).fetchall()
         finally:
             conn.close()
@@ -215,9 +303,10 @@ def read_totals(url: str, company: str, first: str, last: str, connect_timeout_s
         "months": {m: {"rows": rows, "sort_codes": codes, "kept_lines": kept, "merged_codes": merged_codes,
                        "merged": merged, "masked_keys": masked, "batch_9998_rows": b_rows,
                        "batch_9998_debit": _money(b_debit), "batch_9998_credit": _money(b_credit), "parts": parts,
-                       "run_id": run_id, "computed_at": at.isoformat(timespec="seconds") if at else None}
-                   for m, rows, codes, kept, merged_codes, merged, masked, b_rows, b_debit, b_credit, parts, run_id, at
-                   in months},
+                       "run_id": run_id, "computed_at": at.isoformat(timespec="seconds") if at else None,
+                       "excluded_codes": sorted(excluded or ())}
+                   for m, rows, codes, kept, merged_codes, merged, masked, b_rows, b_debit, b_credit, parts, run_id, at,
+                   excluded in months},
     }
 
 
@@ -228,6 +317,58 @@ def glance(cur, company: str) -> dict:
                 (company,))
     row = cur.fetchone()
     cur.execute("SELECT to_char(month, 'YYYY-MM') FROM ledger_months WHERE company = %s ORDER BY month", (company,))
+    months = [r[0] for r in cur.fetchall()]
+    last = None if row is None else {
+        "started_at": row[0].isoformat(timespec="seconds") if row[0] else None,
+        "finished_at": row[1].isoformat(timespec="seconds") if row[1] else None, "ok": row[2], "reasons": list(row[3] or [])}
+    return {"last_run": last, "months": months}
+
+
+def read_revenue(url: str, company: str, first: str, last: str, connect_timeout_s: int = CONNECT_TIMEOUT_S) -> dict:
+    """The revenue accounts of the months from `first` to `last` ("YYYY-MM"), in ONE repeatable-read transaction on a
+    connection of its own: per month the codes read whole, its counts and batch 9998 apart, and per account its sort code,
+    key, name, debit, credit and rows. A month the table does not hold is absent: never read, never zero. Money as text."""
+    with _guard():
+        conn = _connect(url, autocommit=True, connect_timeout_s=connect_timeout_s)
+        try:
+            with conn.transaction():
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                conn.execute(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}")
+                held = revenue_rows(conn, company, first_day(first), first_day(last))
+        finally:
+            conn.close()
+    return held
+
+
+def revenue_rows(conn, company: str, first: date, last: date) -> dict:
+    """The revenue table's months and accounts from `first` to `last` (first days), on `conn` inside the caller's
+    transaction (the desk reads them in its own snapshot): see read_revenue."""
+    accounts = conn.execute(
+        "SELECT to_char(month, 'YYYY-MM'), sort_code, account_key, name, debit, credit, row_count FROM "
+        "ledger_revenue_accounts WHERE company = %s AND month BETWEEN %s AND %s ORDER BY month, sort_code, account_key",
+        (company, first, last)).fetchall()
+    months = conn.execute(
+        "SELECT to_char(month, 'YYYY-MM'), codes, row_count, account_count, batch_9998_rows, batch_9998_debit, "
+        "batch_9998_credit, parts, run_id, computed_at FROM ledger_revenue_months WHERE company = %s AND month BETWEEN %s "
+        "AND %s ORDER BY month", (company, first, last)).fetchall()
+    return {
+        "months": {m: {"codes": sorted(codes or ()), "rows": rows, "accounts": count, "batch_9998_rows": b_rows,
+                       "batch_9998_debit": _money(b_debit), "batch_9998_credit": _money(b_credit), "parts": parts,
+                       "run_id": run_id, "computed_at": at.isoformat(timespec="seconds") if at else None}
+                   for m, codes, rows, count, b_rows, b_debit, b_credit, parts, run_id, at in months},
+        "accounts": [{"month": m, "sort_code": code, "key": key, "name": name, "debit": _money(debit),
+                      "credit": _money(credit), "rows": rows}
+                     for m, code, key, name, debit, credit, rows in accounts],
+    }
+
+
+def revenue_glance(cur, company: str) -> dict:
+    """For the public /health, on its cursor: the last revenue run's times, whether it was ok and why not (closed words),
+    and the months held. Never a total, never an account."""
+    cur.execute("SELECT started_at, finished_at, ok, reasons FROM ledger_revenue_runs WHERE company = %s "
+                "ORDER BY run_id DESC LIMIT 1", (company,))
+    row = cur.fetchone()
+    cur.execute("SELECT to_char(month, 'YYYY-MM') FROM ledger_revenue_months WHERE company = %s ORDER BY month", (company,))
     months = [r[0] for r in cur.fetchall()]
     last = None if row is None else {
         "started_at": row[0].isoformat(timespec="seconds") if row[0] else None,

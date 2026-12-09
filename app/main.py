@@ -206,6 +206,7 @@ def health(request: Request) -> dict:
     recon = store.pop("recon_glance", None)
     desk_stored = store.pop("desk_glance", None)
     ledger = store.pop("ledger_glance", None)
+    revenue = store.pop("revenue_glance", None)
     return {
         "service": SERVICE,
         "ok": True,
@@ -223,7 +224,8 @@ def health(request: Request) -> dict:
         },
         "store": store,
         "books": {"sync_key": sync_key_state(cfg), "ledger_report": ledger_state(cfg.ledger_report), **(books or {}),
-                  "ledger": {"salary_codes": salary_state(cfg.ledger_salary_codes), **(ledger or {})}},
+                  "ledger": {"salary_codes": salary_state(cfg.ledger_salary_codes), **(ledger or {})},
+                  "revenue": {"revenue_codes": revenue_codes_state(cfg), **(revenue or {})}},
         "recon": {"monday_token_set": bool(cfg.monday_token), "last_reading": recon},
         "desk": desk_health(state, cfg, desk_stored, now),
         "last_check": None
@@ -282,7 +284,17 @@ def _read_store(cfg: config.Config) -> dict:
                     ledger = ledger_glance(cur, cfg.db)
             except Exception as exc:  # noqa: BLE001 - the class only
                 ledger = {"error": type(exc).__name__}
-    return {**state, "times": times, "books": books, "recon": recon, "desk": desk, "ledger": ledger}
+        revenue = None
+        if (state["tables"].get("ledger_revenue_runs") == "present"
+                and state["tables"].get("ledger_revenue_months") == "present" and cfg.db):
+            try:  # its own try too: the revenue run's last run and the months held (ADR-0206), never a total
+                from .books.ledger_store import revenue_glance
+
+                with conn.transaction():
+                    revenue = revenue_glance(cur, cfg.db)
+            except Exception as exc:  # noqa: BLE001 - the class only
+                revenue = {"error": type(exc).__name__}
+    return {**state, "times": times, "books": books, "recon": recon, "desk": desk, "ledger": ledger, "revenue": revenue}
 
 
 def _books_glance(cur, company: str) -> dict:
@@ -351,6 +363,7 @@ def store_health(cfg: config.Config, now: float) -> dict:
                 "recon_glance": read.get("recon"),
                 "desk_glance": read.get("desk"),
                 "ledger_glance": read.get("ledger"),
+                "revenue_glance": read.get("revenue"),
             }
     except Exception as exc:  # noqa: BLE001 - /health never raises
         out = {"configured": True, "ok": False, "error": type(exc).__name__}
@@ -671,6 +684,14 @@ def salary_state(text: str) -> str:
     return salary_codes(text)[0]
 
 
+def revenue_codes_state(cfg: config.Config) -> str:
+    """What /health says of LEDGER_REVENUE_CODES (ADR-0206 §7): "set", "missing" or "bad" (a code on the salary list too
+    is bad). Never the list."""
+    from .books.ledger_revenue import codes_state
+
+    return codes_state(cfg.ledger_revenue_codes, cfg.ledger_salary_codes)
+
+
 @app.post("/api/books/ledger/run")
 async def ledger_run(request: Request) -> JSONResponse:
     """B3 (backlog 0301; ADR-0187 §2-§5): the ledger report run for whole months, each summed by sort code, its salary codes
@@ -681,7 +702,8 @@ async def ledger_run(request: Request) -> JSONResponse:
     nothing for the previous and the current month in Israel time. Always 200 after the key, boxed like a tick
     (REQUEST_BOX_S from the request's arrival): `ok`, `skipped`, `reasons` (closed: ledger_totals.RUN_REASONS), and per
     month its counts - rows, sort_codes, kept_lines, merged_codes, merged, merged_by, masked_keys, batch_9998_rows, cut,
-    parts, stored and why not. Without LEDGER_SALARY_CODES nothing is stored (`salary_codes_not_set`). `"dry": true` is
+    parts, stored and why not, and the revenue codes it left out (`excluded_codes`: LEDGER_REVENUE_CODES and the codes the
+    revenue table holds for the month, ADR-0206 §6). Without LEDGER_SALARY_CODES nothing is stored (`salary_codes_not_set`). `"dry": true` is
     the dry listing instead: per sort code its name and its distinct accounts in those months, nothing stored - how the
     salary codes are chosen. Never a value of a row, never a total: the totals are read behind the same key
     (GET /api/books/ledger/totals). Make will call it nightly."""
@@ -709,9 +731,11 @@ async def ledger_run(request: Request) -> JSONResponse:
             try:
                 if dry:
                     return ledger_totals.listing(get_client(state, cfg), months, cfg.ledger_report, deadline,
-                                                 salary_text=cfg.ledger_salary_codes)
+                                                 salary_text=cfg.ledger_salary_codes,
+                                                 revenue_text=cfg.ledger_revenue_codes)
                 return ledger_totals.run(get_client(state, cfg), LedgerStore(cfg.database_url), cfg.db, months,
-                                         cfg.ledger_report, deadline, salary_text=cfg.ledger_salary_codes)
+                                         cfg.ledger_report, deadline, salary_text=cfg.ledger_salary_codes,
+                                         revenue_text=cfg.ledger_revenue_codes)
             except Exception as exc:  # noqa: BLE001 - by class, never the text: a message could carry what a row held
                 return {"ok": False, "skipped": False, "reasons": ["crashed"], "months": {}, "error": type(exc).__name__,
                         "detail": getattr(exc, "detail", None)}
@@ -746,6 +770,82 @@ def ledger_totals_read(request: Request) -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": type(exc).__name__, "detail": getattr(exc, "detail", None)})
     return JSONResponse({"ok": True, "company": cfg.company, "from": first, "to": last, **totals})
+
+
+# ---- the revenue accounts (ADR-0206; the summary-tab spec §12.4, slice 2): behind the sync key ---------------------------
+
+
+@app.post("/api/books/revenue/run")
+async def revenue_run(request: Request) -> JSONResponse:
+    """The revenue accounts (ADR-0206): each code of LEDGER_REVENUE_CODES read alone from the ledger report for whole months,
+    summed by account and replaced in one transaction (app/books/ledger_revenue.py). Behind the sync key, checked before
+    the body is read. The body is B3's, `{"months": ["YYYY-MM", ...], "dry": false}` (1 to 12 months), or nothing for the
+    previous and the current month in Israel time. Always 200 after the key, boxed like a tick: `ok`, `skipped`, `reasons`
+    (closed: ledger_revenue.RUN_REASONS), the codes read and per month its counts - rows, accounts, keys that may not be
+    kept (counted), batch 9998's rows, parts, stored and why not. A month B3 holds with a revenue code still in its lines is
+    `ledger_month_stale` until B3 runs it again. `"dry": true` is the dry listing: per code its accounts, key and name,
+    never an amount, nothing stored - what a person checks before the first run. B3's run and this one share a lock."""
+    started = time.monotonic()
+    cfg = config.load()
+    refusal = _sync_key_refusal(request, cfg)
+    if refusal is not None:
+        return refusal
+    state = request.app.state
+    raw = await request.body()
+    try:
+        payload = json.loads(raw) if raw.strip() else None
+    except (ValueError, RecursionError):  # not JSON, or not UTF-8
+        payload = _NOT_JSON
+    months, dry, problem = _run_input(payload, state.clock())
+    if problem is not None:
+        answer = {"ok": False, "skipped": False, "reasons": ["bad_request"], "months": {}, "detail": problem}
+    else:
+        deadline = started + REQUEST_BOX_S - FINISH_RESERVE_S
+
+        def work() -> dict:
+            from .books import ledger_revenue
+            from .books.ledger_store import LedgerStore
+
+            try:
+                if dry:
+                    return ledger_revenue.listing(get_client(state, cfg), months, cfg.ledger_report, deadline,
+                                                  revenue_text=cfg.ledger_revenue_codes,
+                                                  salary_text=cfg.ledger_salary_codes)
+                return ledger_revenue.run(get_client(state, cfg), LedgerStore(cfg.database_url), cfg.db, months,
+                                          cfg.ledger_report, deadline, revenue_text=cfg.ledger_revenue_codes,
+                                          salary_text=cfg.ledger_salary_codes)
+            except Exception as exc:  # noqa: BLE001 - by class, never the text: a message could carry what a row held
+                return {"ok": False, "skipped": False, "reasons": ["crashed"], "months": {}, "error": type(exc).__name__,
+                        "detail": getattr(exc, "detail", None)}
+
+        answer = await run_in_threadpool(work)
+    return JSONResponse({**answer, "company": cfg.company, "request_s": round(time.monotonic() - started, 1)})
+
+
+@app.get("/api/books/revenue/accounts")
+def revenue_accounts_read(request: Request) -> JSONResponse:
+    """The revenue accounts kept (ADR-0206), `?from=YYYY-MM&to=YYYY-MM` (`to` defaults to `from`, at most LEDGER_MAX_SPAN
+    months): per month the codes read whole, its counts and batch 9998 apart, and per account its sort code, key, name,
+    debit, credit and rows. A month not read is absent, never zero. Money as exact text. Behind the sync key."""
+    cfg = config.load()
+    refusal = _sync_key_refusal(request, cfg)
+    if refusal is not None:
+        return refusal
+    first = _month_text(request.query_params.get("from"))
+    last = _month_text(request.query_params.get("to") or request.query_params.get("from"))
+    span = None
+    if first and last:
+        span = (int(last[:4]) * 12 + int(last[5:])) - (int(first[:4]) * 12 + int(first[5:])) + 1
+    if span is None or not 1 <= span <= LEDGER_MAX_SPAN:
+        return JSONResponse({"ok": False, "error": "bad_request",
+                             "detail": f"from=YYYY-MM, and to=YYYY-MM at or after it, {LEDGER_MAX_SPAN} months at most"})
+    try:
+        from .books.ledger_store import read_revenue
+
+        held = read_revenue(cfg.database_url, cfg.db, first, last)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": type(exc).__name__, "detail": getattr(exc, "detail", None)})
+    return JSONResponse({"ok": True, "company": cfg.company, "from": first, "to": last, **held})
 
 
 # ---- the reconciliation's reading of monday (backlog 0301 R0): behind the sync key --------------------------------
