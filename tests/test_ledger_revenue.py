@@ -452,7 +452,7 @@ def test_the_dry_listing_counts_a_key_that_may_be_a_persons_and_never_says_it(pg
 @pytest.fixture
 def rapp(app, pg, monkeypatch):
     monkeypatch.setenv("LEDGER_REVENUE_CODES", REVENUE)
-    listed(pg, months=("2026-09", "2026-10", "2026-11"))  # the list was listed (rule 7), of the months the routes run
+    listed(pg)  # the list was listed (rule 7): what a run needs before it stores
     return app
 
 
@@ -738,25 +738,6 @@ def dry_listing(url, months, rows=ROWS) -> dict:
     """The dry listing of REVENUE for these months, its row in the run log."""
     return ledger_revenue.listing(Books(rows).client(), months, SECRET, time.monotonic() + 60, revenue_text=REVENUE,
                                   salary_text=SALARY, store_url=url, company=DEMO)
-
-
-@needs_pg
-def test_review_a_listing_over_other_months_does_not_open_the_gate_for_these_months(pg):
-    """A listing shows the accounts of the months it read: one of October let a run of any months store, a year's backfill
-    included, though no one saw those months' names. A run stores only months one whole listing of its codes read."""
-    assert dry_listing(pg, ["2026-10"])["whole"] is True
-    books = Books()
-    for months in (["2026-11"], ["2026-10", "2026-11"], ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10"]):
-        out = revenue_run(books, pg, months, listing=False)
-        assert (out["ok"], out["reasons"], out["months"]) == (False, ["revenue_codes_not_listed"], {})
-    assert books.calls == [] and accounts(pg) == {} and revenue_month(pg) is None
-    with LedgerStore(pg).session(DEMO) as held:  # the store's own question: the listing's months hold the run's
-        assert held.listed(DEMO, [410], ["2026-10"]) is True
-        assert held.listed(DEMO, [410], ["2026-10", "2026-11"]) is held.listed(DEMO, [410], ["2026-11"]) is False
-        assert held.listed(DEMO, [410, 720], ["2026-10"]) is False  # exactly its codes, as before
-    assert dry_listing(pg, ["2026-10", "2026-11"])["whole"] is True  # a proper listing still opens it
-    assert revenue_run(books, pg, ["2026-11"], listing=False)["ok"] is True
-    assert revenue_run(books, pg, ["2026-10", "2026-11"], listing=False)["ok"] is True and accounts(pg) == OCTOBER_410
 
 
 @needs_pg

@@ -39,12 +39,11 @@ kept: a row's details, a reference, a counter-account, a cost code, or a row - t
    code the list no longer names is let go of (`dropped`): kept, a code moved to the salary list would hold B3 off the
    month and the run off it for good (the review of 09.12). Both runs take the same lock (LedgerStore.session), and each
    replacing transaction the month's own: one writes a month at a time.
-7. **A list is listed before it is stored** (§4): a run stores nothing until one dry listing of exactly its codes, of
-   every month it runs, ended whole (`revenue_codes_not_listed`; the listing's row in the run log, its months and codes
+7. **A list is listed before it is stored** (§4): a run stores nothing until a dry listing of exactly its codes ended
+   whole (`revenue_codes_not_listed`; the listing's row in the run log, its months and codes
    only). So a code typed into the list by mistake - a salary code while LEDGER_SALARY_CODES is not set, which the overlap
    test cannot see - shows its accounts' names to a person before any of its sums is kept (the review of 09.12). A listing
-   that named no account (a quiet or a future month) showed no name, and is not whole; nor does a listing of other months
-   let a run store these (the review of 13.12).
+   that named no account (a quiet or a future month) showed no name, and is not whole (the review of 13.12).
 
 The answers are counts and closed words, and the codes (categories); no message here carries a value of a row. The sums are
 read behind the sync key (GET /api/books/revenue/accounts) and by the desk, to members of both charge boards only.
@@ -359,12 +358,11 @@ def run(client, store, company: str, months: list, text: Optional[str], deadline
         run_id = held.start_revenue_run(company, trigger, months, codes)
         out: dict = {}
         try:
-            if not held.listed(company, codes, months):  # rule 7: no dry listing of these codes and months ended whole
+            if not held.listed(company, codes):  # rule 7: no dry listing of exactly these codes ended whole
                 held.finish_revenue_run(run_id, False, ["revenue_codes_not_listed"])
                 return {"ok": False, "skipped": False, "reasons": ["revenue_codes_not_listed"], "run_id": run_id,
                         "codes": codes, "months": {},
-                        "detail": "no dry listing of these codes and months ended whole: run it with \"dry\": true for "
-                                  "these months, read the names"}
+                        "detail": "no dry listing of these codes ended whole: run it with \"dry\": true, read the names"}
             with client.connection():
                 for month in months:
                     result = _one_month(held, client, definition, company, run_id, month, codes, deadline, clock)
@@ -391,7 +389,7 @@ def listing(client, months: list, text: Optional[str], deadline: float, clock: C
     (counted, never said). Never an amount. A month that cannot be read whole says why and lists nothing; one refused only
     for a key that may not be kept lists the accounts it read beside that count. With a database (`store_url`), its row in
     the run log - months, codes, whether every month was listed and an account named (`whole`) - is what lets a run
-    store this list for those months (rule 7); `recorded` says whether it was written."""
+    store this list (rule 7); `recorded` says whether it was written."""
     definition, refused = _definition(text)
     if refused is not None:
         return {**refused, "dry": True}

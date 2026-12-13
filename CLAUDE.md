@@ -125,8 +125,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   with `excluded_run`; **a schema change: it ships in the order below**). The codes are the Replit Secret
   `LEDGER_REVENUE_CODES` (a comma list, never a name or a range): until it is set nothing is read (`revenue_codes_not_set`),
   a code on the salary list too makes it `revenue_codes_bad`, a salary list that cannot be read stops the run
-  (`salary_codes_bad`), one not set stops nothing. **A list is listed before it is stored:** a run stores nothing until one
-  dry listing of exactly its codes, of every month it runs, ended whole and named an account (`revenue_codes_not_listed`;
+  (`salary_codes_bad`), one not set stops nothing. **A list is listed before it is stored:** a run stores nothing until a
+  dry listing of exactly its codes ended whole and named an account (`revenue_codes_not_listed`;
   the listing is a `dry` row of the run log, its months and codes only; a quiet or a future month names none, 13.12), so a
   salary code typed in while `LEDGER_SALARY_CODES` is not set shows its accounts' names to a person before any sum is
   kept. Each code alone and each month alone, from the same report as B3; kept per month and account: its
