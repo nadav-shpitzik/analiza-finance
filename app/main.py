@@ -785,8 +785,8 @@ async def revenue_run(request: Request) -> JSONResponse:
     kept (counted), batch 9998's rows, parts, stored and why not. A month B3 holds with a revenue code still in its lines is
     `ledger_month_stale` until B3 runs it again. `"dry": true` is the dry listing: per code its accounts, key and name,
     never an amount, nothing of them stored - what a person checks before the first run; its row in the run log (months
-    and codes) is what lets a run store that list (`revenue_codes_not_listed` until then). B3's run and this one share a
-    lock."""
+    and codes) is what lets a run store that list for those months, once it named an account (`revenue_codes_not_listed`
+    until then). B3's run and this one share a lock."""
     started = time.monotonic()
     cfg = config.load()
     refusal = _sync_key_refusal(request, cfg)

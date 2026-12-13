@@ -247,14 +247,16 @@ class LedgerStore:
             cur.execute(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}")
             return _drop_unlisted(cur, company, first_day(month), codes)
 
-    def listed(self, company: str, codes: list) -> bool:
-        """Whether a dry listing of exactly these codes ended whole (ADR-0206 §4): a run stores only a list a person could
-        have read the accounts of, so a code typed into the list by mistake - a salary code, while the salary list is not
-        set - never reaches the table unlisted (the review of 09.12)."""
+    def listed(self, company: str, codes: list, months: list) -> bool:
+        """Whether one dry listing of exactly these codes, of every one of these months, ended whole (ADR-0206 §4): a run
+        stores only a list a person could have read the accounts of, in the months it stores, so a code typed into the
+        list by mistake - a salary code, while the salary list is not set - never reaches the table unlisted (the review
+        of 09.12), nor by a listing of other months."""
         with _guard():
             row = self._conn.execute(
                 "SELECT 1 FROM ledger_revenue_runs WHERE company = %s AND trigger = %s AND ok AND codes = %s::integer[] "
-                "LIMIT 1", (company, DRY, sorted(int(c) for c in codes))).fetchone()
+                "AND months @> %s::text[] LIMIT 1",
+                (company, DRY, sorted(int(c) for c in codes), list(months))).fetchone()
         return row is not None
 
     def start_revenue_run(self, company: str, trigger: str, months: list, codes: list) -> int:
@@ -350,8 +352,9 @@ def _drop_unlisted(cur, company: str, day: date, codes: list) -> bool:
 
 def record_listing(url: str, company: str, months: list, codes: list, ok: bool, reasons: list,
                    connect_timeout_s: int = CONNECT_TIMEOUT_S) -> None:
-    """A dry listing's row in the run log (`DRY`): its months and codes, whether it listed every month asked and why not -
-    never an account, a key or a name. What `LedgerStore.listed` asks before a run stores."""
+    """A dry listing's row in the run log (`DRY`): its months and codes, whether it listed every month asked and named an
+    account (`ok`, the listing's `whole`) and why not - never an account, a key or a name. What `LedgerStore.listed` asks
+    before a run stores."""
     with _guard():
         conn = _connect(url, autocommit=True, connect_timeout_s=connect_timeout_s)
         try:
