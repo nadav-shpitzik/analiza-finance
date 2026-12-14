@@ -170,8 +170,10 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   the copy's cleaning would not keep whole may be a person's: dropped, counted (`personal_keys`), never kept; the table's CHECKs
   refuse such a key and a long reference. The rule: rows of one account sharing "מספר התאמה - ניתוח כרטיסים" are one match; a
   row is an invoice, a receipt, a credit, a journal line or other (`kind_of`, nothing guessed); a match counts when it balances
-  to half an agora; one of invoices and receipts only **pays** its invoices in full; one with an invoice and no receipt
-  **closes** it, and nothing marks it paid; an invoice is judged by a match only when its number is on one row of the reading.
+  to half an agora; one of invoices and receipts only **pays** its invoices in full; one with an invoice, no receipt and a
+  row that is no journal line (a credit note) **closes** it, and nothing marks it paid; one of invoices and journal lines only
+  **moves** it (read live: to another customer's card, where a receipt mostly paid it, or to a bank), and marks nothing and
+  blocks nothing; an invoice is judged by a match only when its number is on one row of the reading.
   The route `POST /api/books/matches/run` behind the sync key (`{"dry": true}` reads and counts, stores nothing; counts only,
   `matches.counts`); `/health` `books.matches`: the report (`set`, `missing`, `bad`), the last run, the years and when read, never
   a count. **In the desk** (`app/desk/b2b_paid.py` rule 3b): FR-D3's third source, only on the document's own card, its invoice

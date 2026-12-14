@@ -93,7 +93,7 @@ KEPT_2025 = [kept(x) for x in ROWS_2025]
 KEPT_2026 = [kept(x) for x in ROWS_2026 if x["מפתח חשבון"] != PERSON]
 KEPT = KEPT_2025 + KEPT_2026
 RULE = {"rows": 20, "by_kind": {INVOICE: 9, RECEIPT: 4, CREDIT: 1, JOURNAL: 3, OTHER: 3}, "matches": 7, "balanced": 6,
-        "paying": 3, "closing": 3, "invoices_paid": 3, "invoices_on_two_rows": 1}
+        "paying": 3, "closing": 2, "moving": 1, "invoices_paid": 3, "invoices_on_two_rows": 1}
 
 
 def same(got, want) -> bool:
@@ -169,13 +169,13 @@ def test_each_row_is_one_kind_and_nothing_is_guessed():
 # ---- the rule --------------------------------------------------------------------------------------------------------------
 
 
-def test_a_balanced_match_of_invoices_and_receipts_pays_one_with_an_invoice_and_no_receipt_closes():
+def test_a_balanced_match_of_invoices_and_receipts_pays_one_with_a_credit_closes_one_with_journal_lines_only_moves():
     book = MatchBook(KEPT)
-    got = {k: (m.balanced, m.pays, m.closes) for k, m in book.matches.items()}
-    assert got == {("30001", 11): (True, True, False), ("30001", 12): (True, True, False),
-                   ("30001", 13): (True, False, True), ("30002", 14): (True, False, True),
-                   ("30002", 15): (False, False, False), ("30001", 16): (True, False, True),
-                   ("30001", 18): (True, True, False)}
+    got = {k: (m.balanced, m.pays, m.closes, m.moves) for k, m in book.matches.items()}
+    assert got == {("30001", 11): (True, True, False, False), ("30001", 12): (True, True, False, False),
+                   ("30001", 13): (True, False, True, False), ("30002", 14): (True, False, False, True),
+                   ("30002", 15): (False, False, False, False), ("30001", 16): (True, False, True, False),
+                   ("30001", 18): (True, True, False, False)}
     assert book.matches[("30001", 12)].invoices() == ["50102", "50103"]
     assert [x.day for x in book.matches[("30001", 12)].receipts()] == [date(2026, 2, 1)]
 
@@ -192,9 +192,36 @@ def test_an_invoice_is_paid_only_on_its_accounts_cards_and_only_when_one_row_car
     assert book.invoices({"30001"}) == ["50101", "50102", "50103", "50109"]
     assert book.invoices({"30002"}) == []
     # rule 4: closed whatever any other row says, and an invoice-receipt's own halves close it (nothing reads that: an
-    # invoice-receipt pays itself, app/desk/b2b_paid.py rule 2)
-    assert book.closed({"30001"}) == {"50104", "60101"} and book.closed({"30002"}) == {"50105"}
-    assert book.closed({"30001", "30002"}) == {"50104", "50105", "60101"}
+    # invoice-receipt pays itself, app/desk/b2b_paid.py rule 2); rule 4b: a journal line alone moves 50105, never closes it
+    assert book.closed({"30001"}) == {"50104", "60101"} and book.closed({"30002"}) == set()
+    assert book.closed({"30001", "30002"}) == {"50104", "60101"}
+
+
+def test_journal_lines_move_an_invoice_only_alone_and_balanced():
+    """Rule 4b, read live 14.12: a journal line that closes an invoice moved it, mostly to another customer's card where a
+    receipt paid it - so a match of invoices and journal lines only neither closes nor pays. Anything beside them that
+    is no journal line (a credit note, a negative invoice row, a type the rule does not know) closes it, as before."""
+    day = date(2026, 3, 1)
+    inv = MatchRow("30002", day, "חל", "50105", D("1180.60"), D(0), 14)
+
+    def line(debit="0", credit="0", kind="", ref=None):
+        return MatchRow("30002", day, kind, ref, D(debit), D(credit), 14)
+
+    def judged(*rows):
+        m = MatchBook([inv, *rows]).matches[("30002", 14)]
+        return m.balanced, m.pays, m.closes, m.moves
+
+    assert judged(line(credit="1180.60")) == (True, False, False, True)
+    assert judged(line(credit="1000.00"), line(credit="180.60")) == (True, False, False, True)      # two lines
+    assert judged(line(credit="1180.60"), line(debit="5", credit="5")) == (True, False, False, True)
+    assert judged(line(credit="1180.59")) == (False, False, False, False)                           # not balanced
+    assert judged(line(credit="1000.00"), line(credit="180.60", kind="חז")) == (True, False, True, False)
+    assert judged(line(credit="1280.60"), line(debit="100", kind="חל", ref="50190")) == (True, False, False, True)
+    assert judged(line(credit="1080.60"), line(credit="100", kind="חל", ref="50190")) == (True, False, True, False)
+    assert judged(line(credit="1000.00"), line(credit="180.60", kind="חס8")) == (True, False, True, False)
+    assert MatchBook([inv, line(credit="1180.60")]).closed({"30002"}) == set()
+    assert MatchBook([inv, line(credit="1180.60"), MatchRow("30002", day, "חז", "70001", D(0), D(0), 14)]).closed(
+        {"30002"}) == {"50105"}
 
 
 def test_a_match_balances_to_the_agora_and_no_further():

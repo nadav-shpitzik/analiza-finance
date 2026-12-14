@@ -29,8 +29,10 @@ WHAT IS CERTAIN (the rules' §3.3), and nothing else:
    receipts only pays each of its invoices in full, the receipts named or not. Only when the invoice's number is on one
    row of the whole reading, that row is on the document's own card (one of the customer's) and its debit is the
    document's total with VAT to the agora, and the reading is whole and fresh (app/desk/books.py, MATCHES_STALE_S). A
-   match that closes an invoice without a receipt (a credit note, a journal entry, a reversal) says the books settled it
-   another way: no receipt that names it marks it paid either.
+   match that closes an invoice without a receipt (a credit note, a negative invoice row, a row the rule does not know)
+   says the books settled it another way: no receipt that names it marks it paid either. One of invoices and journal
+   lines only moves them (to another customer's card or to a bank, read live 14.12): it marks nothing and blocks
+   nothing, so a receipt that names the invoice marks it as rule 3 says.
 4. **Paid in full, and no more:** what the receipts that pay a tax invoice paid equals its total with VAT within the
    tolerance (A1's TOLERANCE_PER_DOC per receipt). Less is a part paid (the bookkeeper's to read); more, or two receipts of one
    amount on one day (FR-A2: a payment recorded twice), is not certain.

@@ -29,8 +29,13 @@ THE RULE (`kind_of`, `Match`, `MatchBook`), FR-L9 restated:
 2. A match is used only when it **balances**: its debits and credits net to zero, to the agora. One that does not (a part
    of it before the first year read, or cut) is counted and says nothing.
 3. A balanced match of invoices and receipts only, at least one of each, **pays** each of its invoices in full.
-4. A balanced match with an invoice and no receipt (a credit note, a journal entry, a reversal) **closes** its invoices
-   without money: nothing marks them paid, whatever a receipt names (app/desk/b2b_paid.py).
+4. A balanced match with an invoice, no receipt and a row that is no journal line (a credit note, a negative invoice row,
+   an invoice-receipt's receipt half, a type the rule does not know) **closes** its invoices without money: nothing marks
+   them paid, whatever a receipt names (app/desk/b2b_paid.py).
+4b. A balanced match of invoices and journal lines only **moves** its invoices: it says neither paid nor cancelled, so it
+   marks nothing and blocks nothing (a receipt that names such an invoice reads as if the match were not there). Read live
+   14.12 (ADR-0211): of the 21 journal lines that closed an invoice from 27.11.2025, 19 moved it whole to another
+   customer's card, 13 of them matched there with a receipt, and 2 were against a bank.
 5. An invoice is judged by a match only when its number is on one row of the whole reading: a number two rows carry, of
    any type, is not certain.
 
@@ -320,7 +325,7 @@ def kind_of(row: MatchRow) -> str:
 
 @dataclass(repr=False)
 class Match:
-    """The rows of one account that share a match number (rules 2-4)."""
+    """The rows of one account that share a match number (rules 2-4b)."""
 
     key: str
     number: int
@@ -330,7 +335,8 @@ class Match:
         self.kinds = Counter(kind_of(r) for r in self.rows)
         self.balanced = abs(sum((r.debit - r.credit for r in self.rows), Decimal(0))) < HALF_AGORA
         self.pays = self.balanced and set(self.kinds) == {INVOICE, RECEIPT}
-        self.closes = self.balanced and INVOICE in self.kinds and RECEIPT not in self.kinds
+        self.moves = self.balanced and set(self.kinds) == {INVOICE, JOURNAL}
+        self.closes = self.balanced and INVOICE in self.kinds and RECEIPT not in self.kinds and not self.moves
 
     def __repr__(self) -> str:
         return f"Match(rows={len(self.rows)})"
@@ -390,13 +396,14 @@ class MatchBook:
 
 def counts(rows: list) -> dict:
     """What the rule makes of a reading, in counts only (the run's answer, for the first live read and /check): rows by
-    kind, matches, balanced, paying and closing, and the invoices a match pays, of one row (rule 5) or not."""
+    kind, matches, balanced, paying, closing and moving, and the invoices a match pays, of one row (rule 5) or not."""
     book = MatchBook(rows)
     paying = [m for m in book.matches.values() if m.pays]
     numbers = [n for m in paying for n in m.invoices()]
     return {"rows": len(rows), "by_kind": {k: v for k, v in Counter(kind_of(r) for r in rows).items()},
             "matches": len(book.matches), "balanced": sum(1 for m in book.matches.values() if m.balanced),
             "paying": len(paying), "closing": sum(1 for m in book.matches.values() if m.closes),
+            "moving": sum(1 for m in book.matches.values() if m.moves),
             "invoices_paid": sum(1 for n in numbers if len(book.by_reference.get(n) or []) == 1),
             "invoices_on_two_rows": sum(1 for n in numbers if len(book.by_reference.get(n) or []) > 1)}
 

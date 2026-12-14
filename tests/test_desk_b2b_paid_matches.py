@@ -1,7 +1,7 @@
 """FR-D3's third source (14.12; ADR-0211 in the docs repo; app/desk/b2b_paid.py rule 3b): a balanced match of invoices and
 receipts on the customer's card, read from R-B, marks a tax invoice paid, the receipts named or not; a match that closes an
-invoice without a receipt blocks every way of marking it; and none of it unless the reading is fresh. Synthetic fixtures:
-invented names and cards, no ID number."""
+invoice without a receipt (a credit note) blocks every way of marking it, and one of journal lines only moves it and blocks
+nothing; and none of it unless the reading is fresh. Synthetic fixtures: invented names and cards, no ID number."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -105,9 +105,20 @@ def test_a_match_that_closes_the_invoice_blocks_the_receipt_that_names_it():
     docs = [inv(50600), rcpt(80600, "11800", ["50600"])]
     assert list(marked(docs, ROW)) == [ID]                                         # FR-L10 alone
     assert marked(docs, ROW, [invoice(50600), credit()]) == {}                     # closed by a credit note
-    assert marked(docs, ROW, [invoice(50600), journal()]) == {}                    # closed by a journal line
+    assert marked(docs, ROW, [invoice(50600), credit("800"), journal("11000")]) == {}   # a credit and a journal line
     # a reading that is not fresh blocks nothing either
     assert list(marked(docs, ROW, [invoice(50600), credit()], state="stale")) == [ID]
+
+
+def test_a_match_of_the_invoice_and_journal_lines_only_moves_it_and_neither_marks_nor_blocks():
+    """Rule 4b (read live 14.12: 19 of the 21 journal lines that closed an invoice moved it to another customer's card,
+    13 of them paid there by a receipt, and 2 were against a bank): the receipt that names it marks it as before, and
+    the match alone marks nothing."""
+    docs = [inv(50600), rcpt(80600, "11800", ["50600"])]
+    for rows in ([invoice(50600), journal()], [invoice(50600), journal("11000"), journal("800")]):
+        m = marked(docs, ROW, rows)
+        assert list(m) == [ID] and "קבלה 80600" in m[ID]["text"] and "התאמה" not in m[ID]["text"]
+        assert marked([inv(50600)], ROW, rows) == {}
 
 
 def test_receipts_that_name_the_invoice_come_first_and_an_invoice_receipt_still_pays_itself():
@@ -133,7 +144,8 @@ def test_the_legend_says_the_third_source_and_its_freshness():
     said = {kind: text for kind, _chip, text in fd.LEGEND_FLAGS["b2b"]}[bp.KIND]
     assert "התאמה בכרטיס הלקוח בחשבשבת שמחברת אותה לקבלות בלבד ומתאזנת" in said
     assert "36 השעות האחרונות" in said and mt.STALE_S == 36 * 3600
-    assert "חשבונית שהתאמה סוגרת בזיכוי או בפקודת יומן לא מסומנת בשום דרך" in said
+    assert "חשבונית שהתאמה סוגרת בזיכוי לא מסומנת בשום דרך" in said
+    assert "והתאמה שלה לפקודת יומן בלבד לא מסמנת אותה ולא מונעת מקבלה שמציינת אותה לסמן" in said
 
 
 # ---- DeskBooks: a new reading, or one grown stale, is a new computation -------------------------------------------------
