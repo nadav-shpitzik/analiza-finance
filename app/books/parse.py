@@ -7,12 +7,15 @@ fields pass through app/books/clean.py. Money is Decimal (app/wizcloud.read_enve
 
 THE TOTAL BEFORE VAT is after the document's own discount (`_after_discount`; read live 14.12). The header's `tftalvat` is
 the lines' total before the discount the header carries in `DiscountPrc`, and `Tftal`, the total with VAT, is after it: of
-the 2,596 documents in Analiza's books, every one whose totals do not tie as they come ties once the discount is applied,
-and none the other way. 101 carry a discount above five agorot - mostly a total rounded to whole shekels - and one, of
-October 2026, a line hundreds of times its own total, discounted by 99.9%, so the month's documents stood millions over
-its ledger. The document's own total before VAT, the one its ledger lines carry, is after the discount. So it is applied only when the document's total with VAT confirms it, to five
-agorot, and with no VAT-free part (never seen beside a discount); otherwise the field stays as it came, and either case
-is counted (`stats["discount"]`). A discount of float residue (1,585 documents: -0.0000014%) moves nothing.
+the 2,273 documents with VAT in Analiza's books (all at 18%), 201 carry a discount that moves their total, and once it is
+applied every one of the 2,273 holds its total with VAT over 1.18 to the agora (the other 323 are receipts, with no total
+before VAT). 101 of the 201 stood more than five agorot off their total with VAT as they came - mostly a total rounded to
+whole shekels - and one, of October 2026, a line hundreds of times its own total, discounted by 99.9%, so the month's
+documents stood millions over its ledger. The document's own total before VAT, the one its ledger lines carry, is after
+the discount. So it is applied only when the document's total with VAT confirms it, to five agorot, and with no VAT-free
+part (never seen beside a discount); otherwise the field stays as it came, and either case is counted
+(`stats["discount"]`). A discount too small to move an agora (1,585 documents, none above a hundredth of a percent)
+moves nothing.
 """
 
 from __future__ import annotations
@@ -220,7 +223,7 @@ def _after_discount(doc: dict, header: dict, stats: dict) -> None:
         return
     net = (excl * (1 - discount / 100)).quantize(AGORA, ROUND_HALF_UP)
     if net == excl:
-        return            # float residue (-0.0000014%): nothing to apply
+        return            # too small to move an agora (none above 0.01% read live): nothing to apply
     if doc.get("total_vat_free"):
         stats["discount"] = "vat_free"
         return
