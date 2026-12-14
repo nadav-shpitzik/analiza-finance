@@ -39,6 +39,10 @@ LEDGER_SALARY_CODES = "201,204,206,207,208,220,250,820"
 # on both lists makes the revenue list bad (`revenue_codes_bad`), and a run stores nothing until a dry listing of exactly
 # these codes ended whole and named an account (`revenue_codes_not_listed`).
 LEDGER_REVENUE_CODES = "700,710,720"
+# The matches (FR-L9 restated, ADR-0211 in the docs repo): the customers' cards are sort code 106, the code Chava built
+# "התאמות לקוחות לאנליזה" for (14.12), and the reading starts in 2025 so that a match of a 2026 invoice is read whole.
+MATCHES_SORT_CODE = 106
+MATCHES_FIRST_YEAR = 2025
 
 
 @dataclass(frozen=True)
@@ -69,6 +73,10 @@ class Config:
     # The ledger's revenue codes (ADR-0206 §1, 09.12): LEDGER_REVENUE_CODES above, fixed in code since 14.12. Their accounts
     # are kept per account and month (app/books/ledger_revenue.py), and B3 leaves them out of its lines.
     ledger_revenue_codes: str = field(default="", repr=False)
+    # The matches report's External file (ADR-0211, 14.12): the whole JSON of "התאמות לקוחות לאנליזה" (R-B) as one Replit
+    # Secret, never in git - this repository is public, and the report's `datafile` is the books' own report, as B3's is
+    # (ADR-0187 §6). /health says set, missing or bad (app/books/ledger.py), never a field of it.
+    matches_report: str = field(default="", repr=False)
 
     @property
     def ok(self) -> bool:
@@ -102,6 +110,7 @@ def load(env: Optional[Mapping[str, str]] = None) -> Config:
         # trimmed: a newline pasted with a secret is a 401 on every open with nothing on screen to say why
         monday_client_secret=(env.get("MONDAY_CLIENT_SECRET") or "").strip(),
         ledger_report=(env.get("WIZ_LEDGER_REPORT") or "").strip(),
+        matches_report=(env.get("WIZ_MATCHES_REPORT") or "").strip(),
         # fixed in code, never the environment's (the docstring): read at each load, so a test may set the module's value
         ledger_salary_codes=LEDGER_SALARY_CODES,
         ledger_revenue_codes=LEDGER_REVENUE_CODES,

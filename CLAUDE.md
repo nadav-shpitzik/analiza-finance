@@ -159,6 +159,27 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   whose accounts failed is computed again after `PL_RETRY_S` (300 s), never before. Tests: `tests/test_ledger_revenue.py`,
   `tests/test_desk_revenue_pl.py`, and the part's in `test_desk_revenue_page.py` and `test_desk_revenue_export.py`; the
   hostile review of 09.12, each finding a `test_review_*`.
+- **The matches of the customers' cards (R-B, 14.12; ADR-0211 in the docs repo, FR-L9 restated), read only:**
+  `app/books/matches.py`, its docstring the rule; kept by `app/books/matches_store.py` in `migrations/010` (CREATE only:
+  `books_match_runs`, `books_match_readings`, `books_match_rows`; **a schema change: it ships in the order below**). The report
+  "התאמות לקוחות לאנליזה" is the Replit Secret `WIZ_MATCHES_REPORT` (its External file whole: this repository is public, so never
+  in git); the sort code and the first year are fixed in code (`MATCHES_SORT_CODE` 106, `MATCHES_FIRST_YEAR` 2025). Each year
+  alone, split by months like B3, read whole or nothing stored (`YEAR_REASONS`; a year held with rows that answers none is
+  `emptied`). Kept per row: the account's key, day, movement type as it came (NULL, a receipt's, apart from '', a journal's),
+  reference (six digits at most, else `#`), debit, credit, match number; never a name, a detail or a transaction number. A card
+  the copy's cleaning would not keep whole may be a person's: dropped, counted (`personal_keys`), never kept; the table's CHECKs
+  refuse such a key and a long reference. The rule: rows of one account sharing "מספר התאמה - ניתוח כרטיסים" are one match; a
+  row is an invoice, a receipt, a credit, a journal line or other (`kind_of`, nothing guessed); a match counts when it balances
+  to half an agora; one of invoices and receipts only **pays** its invoices in full; one with an invoice and no receipt
+  **closes** it, and nothing marks it paid; an invoice is judged by a match only when its number is on one row of the reading.
+  The route `POST /api/books/matches/run` behind the sync key (`{"dry": true}` reads and counts, stores nothing; counts only,
+  `matches.counts`); `/health` `books.matches`: the report (`set`, `missing`, `bad`), the last run, the years and when read, never
+  a count. **In the desk** (`app/desk/b2b_paid.py` rule 3b): FR-D3's third source, only on the document's own card, its invoice
+  row's debit the document's total with VAT to the agora, a receipt that names it first, and only while the reading is fresh
+  (`matches.STALE_S`, 36 h; `desk.books.matches` in /health: `ok`, `stale`, `error`, `absent`; a stale or failed reading marks and
+  blocks nothing); its evidence holds the match. `BooksStore.desk_snapshot` reads the rows in the desk's snapshot (a savepoint;
+  an error is `{"error"}`), and `desk_marks` the reading's mark, so a new run or a reading grown stale recomputes. Tests:
+  `tests/test_books_matches.py`, `tests/test_desk_b2b_paid_matches.py`. Make's nightly call is not wired yet.
 - **The reconciliation's reading of monday (R0):** `app/monday/client.py` reads only (a query that does not start with
   `query` is refused, and so is a job that asks for a `NEVER_READ` column: ID numbers, a sole proprietor's business number,
   bank details; moved there from `app/recon/reading.py` in D1); `app/recon/reading.py` holds the profile and `monday_side`, the

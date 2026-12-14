@@ -40,6 +40,7 @@
 | `MONDAY_TOKEN` | **כן**, ב-Secrets של ה-Repl | טוקן monday לקריאה בלבד (R0, ושולחן הכספים) |
 | `MONDAY_CLIENT_SECRET` | **כן**, ב-Secrets של ה-Repl | ה-Client Secret של אפליקציית monday: מאמת את ה-sessionToken של התצוגה "כספים" (D1) |
 | `WIZ_LEDGER_REPORT` | **כן**, ב-Secrets של ה-Repl | קובץ ה-External של דוח הכרטסת, כל ה-JSON כמחרוזת אחת (B3). ‏`/health` אומר רק `set`, ‏`missing` או `bad` |
+| `WIZ_MATCHES_REPORT` | **כן**, ב-Secrets של ה-Repl (סביבת עבודה ופריסה) | קובץ ה-External של "התאמות לקוחות לאנליזה" (R-B), כל ה-JSON כמחרוזת אחת. הריפו ציבורי, ולכן לא בגיט. ‏`/health` אומר רק `set`, ‏`missing` או `bad` |
 | `GITHUB_DEPLOY_TOKEN` | **כן**, סוד חשבון של Replit, מקושר לאפליקציה | קריאת `main` מ-GitHub בבנייה |
 | `WIZ_COMPANY` | לא | `demo` (ברירת מחדל, `wizdb2245n4`) או `analiza` (`wizdb2245n5`, אנליזה מודיעין סייבר) |
 | `WIZ_SERVER` | לא | ברירת מחדל `lb19.wizcloud.co.il` |
@@ -315,6 +316,25 @@ curl -s -X POST https://analiza-finance.replit.app/api/books/ledger/run -H "Auth
 של החודש לא נשמרה). ‏`parts` גדול מ-1 כי 902 שורות הן יותר מ-900. ‏`outside` אומר שהספק התעלם מחתך קוד המיון, ולא נשמר דבר.
 ‏`unbalanced` אומר שהחובה והזכות לא שוות: שורה אבדה בתוך תנועה, ולא נשמר דבר. ‏`cut` אומר שגם הפיצול לא הוריד חלק מתחת
 למגבלה.
+
+## ההתאמות בכרטיסי הלקוחות (R-B, ‏14.12)
+
+הכלל ב-docstring של `app/books/matches.py`, וההחלטה ב-ADR-0211 בריפו התיעוד. הדוח "התאמות לקוחות לאנליזה" נקרא לפי שנה, מ-2025
+עד השנה הנוכחית, לקוד המיון 106 בלבד, ונשמר כשורות (מיגרציה 010): מפתח, יום, סוג תנועה, אסמכתא, חובה, זכות ומספר התאמה. שם, פרטים
+ומספר תנועה לא נשמרים. התאמה מאוזנת של חשבוניות וקבלות בלבד משלמת את החשבוניות שבה, והדסק מסמן לפיה "חשבשבת: שולם" (המקור
+השלישי של FR-D3). התאמה עם חשבונית ובלי קבלה סוגרת את החשבונית, ואז שום מקור לא מסמן אותה. כל זה רק כשהקריאה נעשתה ב-36 השעות
+האחרונות.
+
+**הריצה** היא `POST /api/books/matches/run`, מאחורי `BOOKS_SYNC_KEY`. ריצה יבשה (`{"dry": true}`) קוראת וסופרת ולא שומרת דבר.
+מה-Shell של ה-Repl:
+
+```bash
+curl -s -X POST https://analiza-finance.replit.app/api/books/matches/run -H "Authorization: Bearer $BOOKS_SYNC_KEY" -H "Content-Type: application/json" -d '{"dry": true}' | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), ensure_ascii=False, indent=1))'
+```
+
+ואחריה הריצה שנשמרת, אותה פקודה עם `-d '{}'`. התשובה: ספירות בלבד. לכל שנה: נקראה או למה לא, חלקים, שורות, שורות עם התאמה,
+וכרטיסים שלא נשמרו. ולכלל: שורות לפי סוג, התאמות, מאוזנות, משלמות, סוגרות, וחשבוניות ששולמו. ‏`/health` אומר `books.matches`
+(הקובץ, הריצה האחרונה, השנים ומתי נקראו) ו-`desk.books.matches` (`ok`, ‏`stale`, ‏`error` או `absent`).
 
 ## הקריאה של ההצלבה מ-monday (R0)
 

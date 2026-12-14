@@ -217,8 +217,8 @@ def test_the_desk_snapshot_holds_the_revenue_table_and_a_run_moves_the_mark(pg):
     from app.books.store import BooksStore
 
     store = BooksStore(pg)
-    run, empty = store.desk_marks(DEMO)
-    assert run is None and empty[0] == 0                       # no month held: its count, and the digest of none
+    run, empty, matched = store.desk_marks(DEMO)
+    assert run is None and empty[0] == 0 and matched is None   # no month held: its count, and the digest of none
     assert store.desk_snapshot(DEMO)["revenue"] == {"months": {}, "accounts": []}
     books = Books()
     assert revenue_run(books, pg, ["2026-10"])["ok"]
@@ -239,7 +239,7 @@ def test_before_the_tables_are_published_the_snapshot_and_the_mark_say_none(pg):
     sql(pg, "DROP TABLE ledger_revenue_accounts, ledger_revenue_months, ledger_revenue_runs")
     store = BooksStore(pg)
     snap = store.desk_snapshot(DEMO)
-    assert snap["revenue"] is None and snap["documents"] == [] and store.desk_marks(DEMO) == (None, None)
+    assert snap["revenue"] is None and snap["documents"] == [] and store.desk_marks(DEMO) == (None, None, None)
 
 
 @needs_pg
@@ -296,7 +296,7 @@ def test_review_a_revenue_mark_that_cannot_be_read_is_its_error_and_never_the_bo
     monkeypatch.setattr(bs, "STATEMENT_TIMEOUT", "300ms")
     with psycopg.connect(pg) as other:
         other.execute("LOCK TABLE ledger_revenue_months IN ACCESS EXCLUSIVE MODE")
-        run, mark = bs.BooksStore(pg).desk_marks(DEMO)
+        run, mark, _ = bs.BooksStore(pg).desk_marks(DEMO)
     assert run is not None and mark == ("error", "57014")
     # and DeskBooks shows the part, the profit and loss as its error
     store = FakeCopy(copy(DOCS, revenue={"error": "57014"}, revenue_mark=("error", "57014")))

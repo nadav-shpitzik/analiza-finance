@@ -207,6 +207,7 @@ def health(request: Request) -> dict:
     desk_stored = store.pop("desk_glance", None)
     ledger = store.pop("ledger_glance", None)
     revenue = store.pop("revenue_glance", None)
+    matched = store.pop("matches_glance", None)
     return {
         "service": SERVICE,
         "ok": True,
@@ -225,7 +226,8 @@ def health(request: Request) -> dict:
         "store": store,
         "books": {"sync_key": sync_key_state(cfg), "ledger_report": ledger_state(cfg.ledger_report), **(books or {}),
                   "ledger": {"salary_codes": salary_state(cfg.ledger_salary_codes), **(ledger or {})},
-                  "revenue": {"revenue_codes": revenue_codes_state(cfg), **(revenue or {})}},
+                  "revenue": {"revenue_codes": revenue_codes_state(cfg), **(revenue or {})},
+                  "matches": {"report": matches_report_state(cfg), **(matched or {})}},
         "recon": {"monday_token_set": bool(cfg.monday_token), "last_reading": recon},
         "desk": desk_health(state, cfg, desk_stored, now),
         "last_check": None
@@ -294,7 +296,18 @@ def _read_store(cfg: config.Config) -> dict:
                     revenue = revenue_glance(cur, cfg.db)
             except Exception as exc:  # noqa: BLE001 - the class only
                 revenue = {"error": type(exc).__name__}
-    return {**state, "times": times, "books": books, "recon": recon, "desk": desk, "ledger": ledger, "revenue": revenue}
+        matched = None
+        if (state["tables"].get("books_match_runs") == "present"
+                and state["tables"].get("books_match_readings") == "present" and cfg.db):
+            try:  # its own try too: the matches' last run and the reading held (ADR-0211), never a count
+                from .books.matches_store import glance as matches_glance
+
+                with conn.transaction():
+                    matched = matches_glance(cur, cfg.db)
+            except Exception as exc:  # noqa: BLE001 - the class only
+                matched = {"error": type(exc).__name__}
+    return {**state, "times": times, "books": books, "recon": recon, "desk": desk, "ledger": ledger, "revenue": revenue,
+            "matches": matched}
 
 
 def _books_glance(cur, company: str) -> dict:
@@ -364,6 +377,7 @@ def store_health(cfg: config.Config, now: float) -> dict:
                 "desk_glance": read.get("desk"),
                 "ledger_glance": read.get("ledger"),
                 "revenue_glance": read.get("revenue"),
+                "matches_glance": read.get("matches"),
             }
     except Exception as exc:  # noqa: BLE001 - /health never raises
         out = {"configured": True, "ok": False, "error": type(exc).__name__}
@@ -684,6 +698,13 @@ def salary_state(text: str) -> str:
     return salary_codes(text)[0]
 
 
+def matches_report_state(cfg: config.Config) -> str:
+    """What /health says of WIZ_MATCHES_REPORT (ADR-0211): "set", "missing" or "bad". Never a field of it."""
+    from .books.matches import definition_state
+
+    return definition_state(cfg.matches_report)
+
+
 def revenue_codes_state(cfg: config.Config) -> str:
     """What /health says of LEDGER_REVENUE_CODES (ADR-0206 §7): "set", "missing" or "bad" (a code on the salary list too
     is bad). Never the list."""
@@ -849,6 +870,72 @@ def revenue_accounts_read(request: Request) -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": type(exc).__name__, "detail": getattr(exc, "detail", None)})
     return JSONResponse({"ok": True, "company": cfg.company, "from": first, "to": last, **held})
+
+
+# ---- the matches of the customers' cards (FR-L9 restated, 14.12; ADR-0211 in the docs repo): behind the sync key ----------
+
+
+def israel_today(now_ts: float):
+    """Today's date in Israel's time (LEDGER_TZ)."""
+    from zoneinfo import ZoneInfo
+
+    return datetime.fromtimestamp(now_ts, tz=ZoneInfo(LEDGER_TZ)).date()
+
+
+def _matches_input(payload: Any) -> tuple:
+    """(dry, None), or (None, a fixed detail) for a bad request: no body, or {"dry": true|false}. Any other key is refused:
+    the years are the service's (MATCHES_FIRST_YEAR to this year, Israel's time) and the card's code is fixed in code."""
+    shape = 'the body is {"dry": true|false}, optional: a run that stores'
+    if payload is None:
+        return False, None
+    if not isinstance(payload, dict) or set(payload) - {"dry"}:
+        return None, shape
+    dry = payload.get("dry", False)
+    if not isinstance(dry, bool):
+        return None, shape
+    return dry, None
+
+
+@app.post("/api/books/matches/run")
+async def matches_run(request: Request) -> JSONResponse:
+    """The matches of the customers' cards (ADR-0211; app/books/matches.py, its docstring the rule): R-B's rows of
+    MATCHES_SORT_CODE from MATCHES_FIRST_YEAR to this year, each year read whole and kept as rows in one transaction
+    (app/books/matches_store.py) - invoices, receipts, credits and journal lines with their match numbers - from which the
+    desk says an invoice a match pays. Behind the sync key, checked before the body is read. `{"dry": true}` reads and
+    counts and keeps nothing. Always 200 after the key, boxed like a tick: `ok`, `skipped`, `stored`, `reasons` (closed:
+    matches.RUN_REASONS), per year its counts and the rule's (`rule`): never a row, a key or an amount."""
+    started = time.monotonic()
+    cfg = config.load()
+    refusal = _sync_key_refusal(request, cfg)
+    if refusal is not None:
+        return refusal
+    state = request.app.state
+    raw = await request.body()
+    try:
+        payload = json.loads(raw) if raw.strip() else None
+    except (ValueError, RecursionError):  # not JSON, or not UTF-8
+        payload = _NOT_JSON
+    dry, problem = _matches_input(payload)
+    if problem is not None:
+        answer = {"ok": False, "skipped": False, "reasons": ["bad_request"], "years": {}, "detail": problem}
+    else:
+        deadline = started + REQUEST_BOX_S - FINISH_RESERVE_S
+        today = israel_today(state.clock())
+
+        def work() -> dict:
+            from .books import matches
+            from .books.matches_store import MatchStore
+
+            years = matches.years_of(today, config.MATCHES_FIRST_YEAR)
+            try:
+                return matches.run(get_client(state, cfg), None if dry else MatchStore(cfg.database_url), cfg.db,
+                                   cfg.matches_report, years, config.MATCHES_SORT_CODE, deadline, dry=dry)
+            except Exception as exc:  # noqa: BLE001 - by class, never the text: a message could carry what a row held
+                return {"ok": False, "skipped": False, "reasons": ["crashed"], "years": {}, "error": type(exc).__name__,
+                        "detail": getattr(exc, "detail", None)}
+
+        answer = await run_in_threadpool(work)
+    return JSONResponse({**answer, "company": cfg.company, "request_s": round(time.monotonic() - started, 1)})
 
 
 # ---- the reconciliation's reading of monday (backlog 0301 R0): behind the sync key --------------------------------

@@ -91,6 +91,7 @@ from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from ..books import ledger_revenue as lr
+from ..books import matches as mt
 from ..books.doctypes import DRAFT_STATUS, role
 from ..books.store import BooksStoreError, not_ready, summarize_series
 from ..monday.client import MondayError, MondayReader
@@ -760,8 +761,12 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
     # FR-D3 as a mark (30.11, app/desk/b2b_paid.py): a company charge the books say was paid in full while monday says it
     # was not. Kept with the marks, by its row's id (a B2B Charge item; monday's ids are one space), its kind its own
     # (the customer's cards are the charge's own Account's "מפתח חשבשבת", read with the desk's reading - never by a name)
+    # 14.12 (ADR-0211): and the matches of the customers' cards, a third way an invoice is paid, while their reading is
+    # fresh (DeskBooks._compute's `matches_state`); otherwise no match marks or blocks anything
+    held_matches = snapshot.get("matches") if snapshot.get("matches_state") == "ok" else None
+    book = mt.MatchBook(held_matches["rows"]) if held_matches else None
     for item_id, m in b2b_paid.marks(b2_raw, (view.get("b2b") or {}).get("rows") or [], documents,
-                                     reading.get("accounts") or []).items():
+                                     reading.get("accounts") or [], matches=book).items():
         name = next((r.get("name", "") for r in (view.get("b2b") or {}).get("rows") or [] if r["id"] == item_id), "")
         marks[item_id] = [dict(m, name=name)]
     fills = proposals(sc_raw, b2_raw, documents, keys, rows_by_id, c2)
@@ -1212,7 +1217,7 @@ class DeskBooks:
         self._pl_failed_at: Optional[float] = None  # when the last computation's profit and loss failed (PL_RETRY_S)
         self._checked_at: Optional[float] = None  # when the last finished run was last asked for
         self._computations = 0  # how many parts this instance computed: each names its own (the part's key)
-        self.trace: dict = {"computed_at": None, "seconds": None, "error": None}
+        self.trace: dict = {"computed_at": None, "seconds": None, "error": None, "matches": None}
 
     def current(self, cfg: Any = None) -> Optional[dict]:
         """The part last answered; the totals and the files take it, and never read the copy or monday. With `cfg`, the live
@@ -1317,15 +1322,16 @@ class DeskBooks:
             return self.part  # the same reading, and the copy was asked about a moment ago
         store = self.make_store(cfg.database_url)
         try:
-            run, revenue = store.desk_marks(cfg.db)
+            run, revenue, matched = store.desk_marks(cfg.db)
         except BooksStoreError as exc:
             return self._store_failed(exc)
         self._checked_at = self.clock()
         self._read_live(cfg)
         self._live_at = self._checked_at
         self._sync()
-        # the revenue table's mark (slice 2): a revenue run that replaced a month is a new computation, as a books run is
-        key = (reading.get("read_at"), run[0] if run else None, revenue)
+        # the revenue table's mark (slice 2): a revenue run that replaced a month is a new computation, as a books run is;
+        # and the matches' (14.12): a new reading, or one grown stale under the same mark, is one too
+        key = (reading.get("read_at"), run[0] if run else None, revenue, matched, mt.mark_state(matched, self.now()))
         if self._key == key and self.part is not None and not self._pl_retry_due():
             self.part = self._reshown(self.part)   # the same computation, shown by the dismissals read now
             return self.part
@@ -1371,7 +1377,8 @@ class DeskBooks:
             return self._not_ok([reason])
         # slice 2: the revenue codes as a run reads them (rule 1 of app/desk/revenue_pl.py), never the list itself in a log
         snapshot = dict(snapshot, revenue_codes=lr.desk_codes(getattr(cfg, "ledger_revenue_codes", ""),
-                                                              getattr(cfg, "ledger_salary_codes", "")))
+                                                              getattr(cfg, "ledger_salary_codes", "")),
+                        matches_state=mt.desk_state(snapshot.get("matches"), self.now()))
         keys = held if not may_read else self.keys.get(True)
         if keys is None:
             return self._not_ok(["accounts_unread"])
@@ -1388,7 +1395,8 @@ class DeskBooks:
         self._pl_failed_at = self.clock() if (pl or {}).get("state") == "error" else None
         self._raw_ok = got
         part = self.last_ok = self._shown_ok()
-        self.trace.update(computed_at=got["computed_at"], seconds=round(self.clock() - started, 2), error=None)
+        self.trace.update(computed_at=got["computed_at"], seconds=round(self.clock() - started, 2), error=None,
+                          matches=snapshot["matches_state"])
         return part
 
     # ---- R5: "לא פער" ----------------------------------------------------------------------------------------------------
@@ -1508,9 +1516,10 @@ class DeskBooks:
     def health(self) -> dict:
         """For the public /health: the state of the part last answered, as it may be shown now (a copy grown stale since
         is `copy_stale`), its copy's time and its reasons (closed codes), when it was last computed and how long it took,
-        and when the Accounts' keys were read. Never a count."""
+        and when the Accounts' keys were read; and what the last computation took of the matches (mt.DESK_STATES: `ok`,
+        or why none was taken). Never a count."""
         part = self._current(self.part)
         return {"state": part["state"] if part else None, "as_of": part.get("as_of") if part else None,
                 "reasons": list(part.get("reasons") or []) if part else [],
                 "computed_at": self.trace["computed_at"], "seconds": self.trace["seconds"], "error": self.trace["error"],
-                "accounts": self.keys.health(), "dismissals": dict(self._live_trace)}
+                "matches": self.trace["matches"], "accounts": self.keys.health(), "dismissals": dict(self._live_trace)}

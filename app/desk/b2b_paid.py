@@ -24,6 +24,13 @@ WHAT IS CERTAIN (the rules' §3.3), and nothing else:
    another customer, carried twice, cancelled, or a range too long to read (RANGE_MAX), and it pays nothing. A receipt that
    names one invoice pays it its amount; one that names several pays each in full only when its amount is theirs together
    (within the tolerance per document); otherwise how it was split is the bookkeeper's (FR-L11, חוק החוזים §50).
+3b. **A match pays the invoices in it** (FR-L9 restated, 14.12; ADR-0211 in the docs repo; app/books/matches.py, its
+   docstring the rule): the books' own pairing, read from R-B ("התאמות לקוחות לאנליזה") - a balanced match of invoices and
+   receipts only pays each of its invoices in full, the receipts named or not. Only when the invoice's number is on one
+   row of the whole reading, that row is on the document's own card (one of the customer's) and its debit is the
+   document's total with VAT to the agora, and the reading is whole and fresh (app/desk/books.py, MATCHES_STALE_S). A
+   match that closes an invoice without a receipt (a credit note, a journal entry, a reversal) says the books settled it
+   another way: no receipt that names it marks it paid either.
 4. **Paid in full, and no more:** what the receipts that pay a tax invoice paid equals its total with VAT within the
    tolerance (A1's TOLERANCE_PER_DOC per receipt). Less is a part paid (the bookkeeper's to read); more, or two receipts of one
    amount on one day (FR-A2: a payment recorded twice), is not certain.
@@ -50,6 +57,7 @@ from decimal import Decimal
 from typing import Any, Optional
 
 from ..books.doctypes import VALID_STATUS, role
+from ..books.matches import MatchBook
 from ..recon import receipt_dates as a1
 from ..recon.cards import INVOICE, INVOICE_RECEIPT, KEY_MASK, card_of, day_of, money_of, norm_key, number_of, type_name
 from . import dismissals as dz
@@ -60,6 +68,7 @@ KIND = "books_b2b_paid"
 CHIP = "חשבשבת: שולם"
 RECEIPT, CREDIT = "receipt", "credit"
 TOLERANCE = a1.TOLERANCE_PER_DOC
+AGORA = Decimal("0.01")
 RANGE_MAX = 50                       # a range a receipt names is read as its numbers, up to this many; a longer one is not
 WINDOW_FROM = date(2025, 11, 27)     # FR-7: B2B Charge starts 27.11.2025 (spec §3.5.2)
 UNPAID = ("", BP_UNPAID, BP_PARTIAL)  # the payment statuses that claim the money did not all come in
@@ -150,11 +159,14 @@ def _spans(refs: Any) -> list:
     return out
 
 
-def paid_in_full(books: Books, cards: set) -> dict:
+def paid_in_full(books: Books, cards: set, matches: Optional[MatchBook] = None) -> dict:
     """{number: how it was paid} of every invoice on these cards the books say was paid in full (rules 1-4): {"doc", "how":
-    "itself" or "receipts", "receipts": [{"number", "date", "amount", "share"}], "on": the day the last of it came in}."""
+    "itself", "receipts" or "matched", "receipts": [{"number", "date", "amount", "share"}], "on": the day the last of it
+    came in}, and with "matched" its `match` ({"key", "number", "with": the other invoices in it}). `matches`: the reading of
+    R-B when it is whole and fresh (rule 3b), else None."""
     out: dict = {}
     pays: dict = defaultdict(list)
+    closed = matches.closed(cards) if matches is not None else set()   # rule 3b: settled without money, by the books
     for r in books.receipts:
         if card_of(r) not in cards:
             continue
@@ -173,6 +185,8 @@ def paid_in_full(books: Books, cards: set) -> dict:
             for n, total in totals:
                 pays[n].append((r, amount, total))
     for n, got in pays.items():
+        if n in closed:
+            continue          # rule 3b: the books' own match closes it without a receipt
         d = books.counts(n, cards, (INVOICE,))
         total = money_of(d.get("total_incl"))
         paid = sum((share for _, _, share in got), Decimal("0"))
@@ -183,6 +197,21 @@ def paid_in_full(books: Books, cards: set) -> dict:
         out[n] = {"doc": d, "how": "receipts", "on": max((x for x in days if x), default=None),
                   "receipts": sorted(({"number": number_of(r) or "", "date": day_of(r.get("value_date")), "amount": a,
                                        "share": s} for r, a, s in got), key=lambda x: (x["date"] or date.min, x["number"]))}
+    for n in (matches.invoices(cards) if matches is not None else ()):
+        if n in out or n in closed:
+            continue
+        hit = matches.paid(n, cards)
+        d = books.counts(n, cards, (INVOICE,))
+        if hit is None or d is None:
+            continue
+        row, match = hit
+        total = money_of(d.get("total_incl"))
+        if card_of(d) != norm_key(row.key) or total is None or abs(row.debit - total) >= AGORA:
+            continue          # the row is not this document's posting: its own card, its whole total
+        got = match.receipts()
+        out[n] = {"doc": d, "how": "matched", "on": max(r.day for r in got),
+                  "receipts": [{"number": "", "date": r.day, "amount": r.credit, "share": r.credit} for r in got],
+                  "match": {"key": row.key, "number": match.number, "with": [x for x in match.invoices() if x != n]}}
     for n in books.holders:
         if n not in out:
             d = books.counts(n, cards, (INVOICE_RECEIPT,))
@@ -197,6 +226,13 @@ def _said(n: str, p: dict) -> str:
     total = _money_text(money_of(d.get("total_incl")))
     if p["how"] == "itself":
         return "%s מ-%s על %s כולל מע\"מ, שמשלמת את עצמה" % (what, _dmy(day_of(d.get("value_date"))), total)
+    if p["how"] == "matched":
+        m = p["match"]
+        others = ", יחד עם %s %s" % ("חשבונית" if len(m["with"]) == 1 else "חשבוניות", ", ".join(m["with"])) \
+            if m["with"] else ""
+        got = "; ".join("קבלה מ-%s על %s" % (_dmy(x["date"]), _money_text(x["amount"])) for x in p["receipts"])
+        return "%s על %s כולל מע\"מ, שמותאמת בחשבשבת לקבלות (התאמה %s בכרטיס %s%s): %s" % (
+            what, total, m["number"], m["key"], others, got)
     paid = "; ".join("קבלה %s מ-%s על %s%s" % (
         x["number"], _dmy(x["date"]), _money_text(x["amount"]),
         "" if x["share"] == x["amount"] else ", מתוכה %s לחשבונית הזו" % _money_text(x["share"])) for x in p["receipts"])
@@ -215,11 +251,21 @@ def evidence(item_id: str, row: dict, cited: list, paid: dict) -> dict:
     cited = _order(cited)
     return {"kind": KIND, "row": str(item_id), "cited": cited, "billing": str(row.get("billing_idx") or ""),
             "payment": str(row.get("payment_idx") or ""),
-            "invoices": [{"number": n, "total": dz.amount_text(paid[n]["doc"].get("total_incl")), "how": paid[n]["how"],
-                          "receipts": [{"number": x["number"], "date": x["date"].isoformat() if x["date"] else None,
-                                        "amount": dz.amount_text(x["amount"]), "share": dz.amount_text(x["share"])}
-                                       for x in paid[n]["receipts"]]}
-                         for n in cited]}
+            "invoices": [_invoice_evidence(n, paid[n]) for n in cited]}
+
+
+def _invoice_evidence(n: str, p: dict) -> dict:
+    """One cited invoice in the evidence: its total, how it was paid and each receipt - and, paid by a match (rule 3b),
+    the match by its card and number and the other invoices in it, so a match the bookkeeper undid and made again, or one
+    that took another invoice in, brings the mark back."""
+    out = {"number": n, "total": dz.amount_text(p["doc"].get("total_incl")), "how": p["how"],
+           "receipts": [{"number": x["number"], "date": x["date"].isoformat() if x["date"] else None,
+                         "amount": dz.amount_text(x["amount"]), "share": dz.amount_text(x["share"])}
+                        for x in p["receipts"]]}
+    if p["how"] == "matched":
+        out["match"] = "%s:%s" % (p["match"]["key"], p["match"]["number"])
+        out["with"] = list(p["match"]["with"])
+    return out
 
 
 def _groups(raw_rows: list) -> tuple:
@@ -255,9 +301,10 @@ def _groups(raw_rows: list) -> tuple:
     return {n: find("n:" + n) for refs in cites.values() for n in refs}, dict(groups), loose
 
 
-def marks(b2_raw: list, rows: list, documents: list, accounts: list) -> dict:
+def marks(b2_raw: list, rows: list, documents: list, accounts: list, matches: Optional[MatchBook] = None) -> dict:
     """{item id: the mark} of every B2B Charge row of the view (`rows`, the view's) that the books say was paid in full
-    while monday says it was not (rule "WHICH ROWS"). `accounts`: the desk's reading of the charges' Accounts."""
+    while monday says it was not (rule "WHICH ROWS"). `accounts`: the desk's reading of the charges' Accounts. `matches`:
+    R-B's reading when it is whole and fresh (rule 3b), else None."""
     books = Books(documents)
     cards_of = account_cards(accounts)
     raw_by_id = {str(r["id"]): r for r in b2_raw}
@@ -272,7 +319,7 @@ def marks(b2_raw: list, rows: list, documents: list, accounts: list) -> dict:
         if not cited or not cards:
             continue
         if cards not in paid_by_cards:
-            paid_by_cards[cards] = paid_in_full(books, set(cards))
+            paid_by_cards[cards] = paid_in_full(books, set(cards), matches)
         paid = paid_by_cards[cards]
         if not all(n in paid for n in cited):
             continue

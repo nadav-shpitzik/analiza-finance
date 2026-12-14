@@ -17,6 +17,7 @@ from typing import Iterable, Iterator, Optional
 
 from .doctypes import DRAFT_STATUS, INFERRED, VALID_STATUS, role
 from .ledger_store import revenue_rows
+from .matches_store import MATCHES_MARK_SQL, held_rows
 from .parse import DOCUMENT_COLUMNS, LINE_COLUMNS, line_key
 
 CONNECT_TIMEOUT_S = 10
@@ -479,11 +480,12 @@ class BooksStore:
         numbers when it was written, spec §3.4) and its `total_excl`; and the last finished run's id and time, which the
         desk names its copy by. On a connection of its own, outside a run's lock: the desk reads, it never waits for a
         tick. Nothing of it is logged or returned anywhere but the desk's gated answer (CLAUDE.md rule 4). Since slice 2
-        (09.12, ADR-0206), in the same transaction, the ledger's revenue accounts too (`revenue`, `_revenue_held`)."""
+        (09.12, ADR-0206), in the same transaction, the ledger's revenue accounts too (`revenue`, `_revenue_held`); since
+        14.12 (ADR-0211), the matches of the customers' cards (`matches`, `_matches_held`)."""
         with _guard():
             conn = self._connect(autocommit=True, connect_timeout_s=connect_timeout_s)
             try:
-                return _snapshot(conn, company, wide=True, revenue=True)
+                return _snapshot(conn, company, wide=True, revenue=True, matches=True)
             finally:
                 conn.close()
 
@@ -496,14 +498,16 @@ class BooksStore:
         return self.desk_marks(company, connect_timeout_s)[0]
 
     def desk_marks(self, company: str, connect_timeout_s: int = DESK_CONNECT_TIMEOUT_S) -> tuple:
-        """(last_finished_run's answer, the revenue table's mark) in one bounded transaction on a connection of its own:
+        """(last_finished_run's answer, the revenue table's mark, the matches' mark) in one bounded transaction on a
+        connection of its own:
         what the desk asks before it reads the copy again. The mark (slice 2, 09.12) changes whenever a revenue run
         replaces a month or lets one go: the months' count and a digest of each month's run and time of replacement
         (`REVENUE_MARK_SQL`; the review of 09.12: the run's id and the count stood still while one run replaced its second
         month, and the desk kept showing that month's old numbers). None while the table is not in the database (before
         migration 009 is published); ("error", SQLSTATE or class) when it cannot be read now - in a savepoint, so a lock or
         a privilege on the revenue table never takes the books part down (the review of 09.12), and the part's own read
-        says the same in its `error`."""
+        says the same in its `error`. The matches' mark (14.12, ADR-0211) is the reading's run and time
+        (matches_store.MATCHES_MARK_SQL), read the same way: None before migration 010 is published or with no reading."""
         import psycopg
 
         with _guard():
@@ -521,9 +525,17 @@ class BooksStore:
                                 mark = tuple(conn.execute(REVENUE_MARK_SQL, (company,)).fetchone())
                         except psycopg.Error as exc:
                             mark = ("error", getattr(exc, "sqlstate", None) or type(exc).__name__)
+                    matched = None
+                    if conn.execute("SELECT to_regclass('books_match_readings') IS NOT NULL").fetchone()[0]:
+                        try:
+                            with conn.transaction():   # a savepoint, as the revenue table's
+                                got = conn.execute(MATCHES_MARK_SQL, (company,)).fetchone()
+                                matched = None if got is None else tuple(got)
+                        except psycopg.Error as exc:
+                            matched = ("error", getattr(exc, "sqlstate", None) or type(exc).__name__)
             finally:
                 conn.close()
-        return (None if row is None else (row[0], row[1])), mark
+        return (None if row is None else (row[0], row[1])), mark, matched
 
     def series(self, company: str) -> list:
         """Per document type: valid documents held, first and last number, and the numbers missing
@@ -554,11 +566,12 @@ CODES_SQL = (
     ") found GROUP BY stock_id" % {"p": "'" + CODE_PATTERN + "'"})
 
 
-def _snapshot(conn, company: str, wide: bool, revenue: bool = False) -> dict:
+def _snapshot(conn, company: str, wide: bool, revenue: bool = False, matches: bool = False) -> dict:
     """matching_snapshot's one repeatable-read transaction on `conn`. `wide` (the desk, D3; FR-C2) adds each document's
     card, total before VAT and the numbers its text names (`refs_in_text`, since 30.11), and the last finished run's id
     and time; without it the answer is A1's, key for key. `revenue` (the desk's, desk_snapshot): the ledger's revenue
-    accounts as well, in the same transaction (`_revenue_held`)."""
+    accounts as well, in the same transaction (`_revenue_held`); `matches` (the desk's too) the matches of the customers'
+    cards (`_matches_held`)."""
     cols = "stock_id, doc_type, doc_number, status, value_date, total_incl, missing_since IS NOT NULL"
     if wide:
         cols += ", total_excl, account_key, account_name, refs_in_text"
@@ -577,6 +590,8 @@ def _snapshot(conn, company: str, wide: bool, revenue: bool = False) -> dict:
             "SELECT EXISTS (SELECT 1 FROM books_sync_runs WHERE company = %s AND complete)", (company,)).fetchone()[0]
         # slice 2 (09.12): the ledger's revenue accounts, in a savepoint, before the statement after it
         held = _revenue_held(conn, company) if revenue else None
+        # 14.12 (ADR-0211): the matches of the customers' cards, in a savepoint too
+        matched = _matches_held(conn, company) if matches else None
         # Nadav 02.12 (app/desk/b2b_books.py FR-D2 (5)): each document's cohort codes, "A" and three digits, as its remarks,
         # details, reference and lines name them - found here, so no text of the books (a line may name a student) leaves
         # the database for it
@@ -598,6 +613,8 @@ def _snapshot(conn, company: str, wide: bool, revenue: bool = False) -> dict:
         out.update(last_run_id=last[3] if last else None, last_run_finished_at=last[4] if last else None)
     if revenue:
         out["revenue"] = held
+    if matches:
+        out["matches"] = matched
     return out
 
 
@@ -618,6 +635,23 @@ def _revenue_held(conn, company: str) -> Optional[dict]:
     try:
         with conn.transaction():   # a savepoint inside the snapshot's transaction
             return revenue_rows(conn, company, REVENUE_FROM, REVENUE_TO)
+    except psycopg.Error as exc:
+        return {"error": getattr(exc, "sqlstate", None) or type(exc).__name__}
+
+
+def _matches_held(conn, company: str) -> Optional[dict]:
+    """The matches of the customers' cards (matches_store.held_rows; ADR-0211) inside the desk's snapshot: None when the
+    tables are not in the database (before migration 010 is published) or hold no reading, {"error": SQLSTATE or class}
+    when they could not be read - in a savepoint, so the documents of the same snapshot are shown all the same."""
+    import psycopg
+
+    present = conn.execute("SELECT to_regclass('books_match_readings') IS NOT NULL "
+                           "AND to_regclass('books_match_rows') IS NOT NULL").fetchone()[0]
+    if not present:
+        return None
+    try:
+        with conn.transaction():   # a savepoint inside the snapshot's transaction
+            return held_rows(conn, company)
     except psycopg.Error as exc:
         return {"error": getattr(exc, "sqlstate", None) or type(exc).__name__}
 

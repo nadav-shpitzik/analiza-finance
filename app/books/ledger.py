@@ -214,6 +214,14 @@ def month_parameters(definition: Definition, month: str, sort_from: Any = None, 
     the file quotes its own (`'2026-10-01'`, `'2026-10-31'`: the hypothesis); the sort codes bare, by default the whole
     range, so every sort code is included. The definition itself is never changed."""
     first, last = month_bounds(month)
+    return period_parameters(definition, first, last, sort_from, sort_to)
+
+
+def period_parameters(definition: Definition, first: date, last: date, sort_from: Any = None, sort_to: Any = None) -> list:
+    """month_parameters for any run of whole days, `first` to `last` (the matches read a year, or a part of one: app/books/
+    matches.py), in the same form."""
+    if not isinstance(first, date) or not isinstance(last, date) or first > last:
+        raise ValueError("a period is two days, the first not after the last")
     low = WHOLE_SORT[0] if sort_from is None else _sort_code(sort_from)
     high = WHOLE_SORT[1] if sort_to is None else _sort_code(sort_to)
     if low > high:

@@ -784,8 +784,10 @@ class FakeCopy:
         return self.snapshot
 
     def desk_marks(self, company, connect_timeout_s=None):
-        """BooksStore.desk_marks: the last finished run, and the revenue table's mark the test sets (`revenue_mark`)."""
-        return self.last_finished_run(company, connect_timeout_s), self.snapshot.get("revenue_mark")
+        """BooksStore.desk_marks: the last finished run, and the revenue table's and the matches' marks the test sets
+        (`revenue_mark`, `matches_mark`)."""
+        return (self.last_finished_run(company, connect_timeout_s), self.snapshot.get("revenue_mark"),
+                self.snapshot.get("matches_mark"))
 
 
 class FakeKeys:
@@ -858,6 +860,7 @@ def test_a_whole_copy_on_a_whole_reading_is_computed_once_per_reading_and_per_ru
     assert b.current() is again and b.health() == {
         "state": "ok", "as_of": "2026-11-25T08:00:00+00:00", "reasons": [], "computed_at": again["computed_at"],
         "seconds": b.trace["seconds"], "error": None, "accounts": {"read_at": None, "error": None},
+        "matches": "absent",                                                # ADR-0211: no reading of the matches held
         "dismissals": {"read_at": None, "error": None}}                     # R5: no store of dismissals given here
 
 
@@ -1307,7 +1310,9 @@ def test_health_says_the_books_state_time_and_reasons_never_a_count_or_a_documen
     text = booked.client.get("/health").text
     books = json.loads(text)["desk"]["books"]
     assert (books["state"], books["as_of"], books["reasons"]) == ("ok", "2026-11-25T08:00:00+00:00", [])
-    assert set(books) == {"state", "as_of", "reasons", "computed_at", "seconds", "error", "accounts", "dismissals"}
+    assert set(books) == {"state", "as_of", "reasons", "computed_at", "seconds", "error", "matches", "accounts",
+                          "dismissals"}
+    assert books["matches"] in ("absent", "error", "stale", "ok")           # ADR-0211: a closed word, never a count
     assert books["accounts"]["error"] is None and books["accounts"]["read_at"]
     for word in STUDENT_WORDS + COMPANY_WORDS + UNCLEAR_WORDS + ("10091", "77001", "חברה-משלמת"):
         assert word not in text, word
