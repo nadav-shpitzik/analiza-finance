@@ -164,24 +164,37 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `books_match_runs`, `books_match_readings`, `books_match_rows`; **a schema change: it ships in the order below**). The report
   "התאמות לקוחות לאנליזה" is the Replit Secret `WIZ_MATCHES_REPORT` (its External file whole: this repository is public, so never
   in git); the sort code and the first year are fixed in code (`MATCHES_SORT_CODE` 106, `MATCHES_FIRST_YEAR` 2025). Each year
-  alone, split by months like B3, read whole or nothing stored (`YEAR_REASONS`; a year held with rows that answers none is
-  `emptied`). Kept per row: the account's key, day, movement type as it came (NULL, a receipt's, apart from '', a journal's),
-  reference (six digits at most, else `#`), debit, credit, match number; never a name, a detail or a transaction number. A card
-  the copy's cleaning would not keep whole may be a person's: dropped, counted (`personal_keys`), never kept; the table's CHECKs
-  refuse such a key and a long reference. The rule: rows of one account sharing "מספר התאמה - ניתוח כרטיסים" are one match; a
+  alone, split by months like B3, read whole or nothing stored (`YEAR_REASONS`; a month held with rows that answers none is
+  `emptied`, judged by the month as B3's: a part the vendor answers "not found" is no rows). Kept per row: the account's key,
+  day, movement type as it came (NULL, a receipt's, apart from '', a journal's), reference (five digits at most, judged as they
+  came, else `#`: the copy's cleaning masks six), debit, credit, match number; never a name, a detail or a transaction number.
+  A card the copy's cleaning would not keep whole may be a person's: dropped, counted (`personal_keys`), never kept, only its
+  rows' references kept apart (`books_match_readings.dropped_refs`, for rule 5); the tables' CHECKs refuse such a key and a
+  long reference. The rule: rows of one account sharing "מספר התאמה - ניתוח כרטיסים" are one match; a
   row is an invoice, a receipt, a credit, a journal line or other (`kind_of`, nothing guessed); a match counts when it balances
   to half an agora; one of invoices and receipts only **pays** its invoices in full; one with an invoice, no receipt and a
   row that is no journal line (a credit note) **closes** it, and nothing marks it paid; one of invoices and journal lines only
   **moves** it (read live: to another customer's card, where a receipt mostly paid it, or to a bank), and marks nothing and
-  blocks nothing; an invoice is judged by a match only when its number is on one row of the reading.
+  blocks nothing (a cancellation and its refund both by journal lines would read so: none read live, a question to Chava);
+  one with a credit note, or a row not its own, **credits** an invoice-receipt in it, which then does not pay itself (its own
+  receipt half carries its number); an invoice is judged by a match only when its number is on one row of the reading, a
+  dropped card's included. A receipt sits in the reading by its card, amount and day (`receipt_rows`: no number on R-B's
+  receipt rows; its value date was its row's day 163 of 163 times, 14.12; else within `RECEIPT_NEAR_DAYS`).
   The route `POST /api/books/matches/run` behind the sync key (`{"dry": true}` reads and counts, stores nothing; counts only,
   `matches.counts`); `/health` `books.matches`: the report (`set`, `missing`, `bad`), the last run, the years and when read, never
   a count. **In the desk** (`app/desk/b2b_paid.py` rule 3b): FR-D3's third source, only on the document's own card, its invoice
-  row's debit the document's total with VAT to the agora, a receipt that names it first, and only while the reading is fresh
-  (`matches.STALE_S`, 36 h; `desk.books.matches` in /health: `ok`, `stale`, `error`, `absent`; a stale or failed reading marks and
-  blocks nothing); its evidence holds the match. `BooksStore.desk_snapshot` reads the rows in the desk's snapshot (a savepoint;
-  an error is `{"error"}`), and `desk_marks` the reading's mark, so a new run or a reading grown stale recomputes. Tests:
-  `tests/test_books_matches.py`, `tests/test_desk_b2b_paid_matches.py`. Make's nightly call is not wired yet.
+  row's debit the document's total with VAT to the agora, a receipt that names it first, its receipts held to FR-A2 (two of
+  one day and amount mark nothing), and only while the reading is fresh (`matches.STALE_S`, 36 h; `desk.books.matches` in
+  /health: `ok`, `stale`, `error`, `absent`; a stale or failed reading marks and blocks nothing); its evidence holds the match.
+  Rule 3c (`doubted`): one receipt never pays two invoices, once by its text and once by a match its row sits in - the
+  receipts of one card, amount and day take their rows one each (`_assigned`), and when they cannot without gainsaying their
+  text, nothing they name and nothing those matches hold is marked. A mark made by a match says so (`by_match`), and a part
+  shown once that reading is stale - held, or taken by the totals and the files (`current`) - leaves it out
+  (`DeskBooks._without_stale_matches`; the part's key holds `matches_read_at`). `BooksStore.desk_snapshot` reads the rows in
+  the desk's snapshot (a savepoint; an error is `{"error"}`), and `desk_marks` the reading's mark, so a new run or a reading
+  grown stale recomputes. Tests: `tests/test_books_matches.py`, `tests/test_desk_b2b_paid_matches.py`, the hostile review of
+  14.12 each finding a `test_review_*` (read live that day: none of its fixes changes a mark). Make's nightly call is not wired
+  yet.
 - **The reconciliation's reading of monday (R0):** `app/monday/client.py` reads only (a query that does not start with
   `query` is refused, and so is a job that asks for a `NEVER_READ` column: ID numbers, a sole proprietor's business number,
   bank details; moved there from `app/recon/reading.py` in D1); `app/recon/reading.py` holds the profile and `monday_side`, the

@@ -146,6 +146,8 @@ def test_the_legend_says_the_third_source_and_its_freshness():
     assert "36 השעות האחרונות" in said and mt.STALE_S == 36 * 3600
     assert "חשבונית שהתאמה סוגרת בזיכוי לא מסומנת בשום דרך" in said
     assert "והתאמה שלה לפקודת יומן בלבד לא מסמנת אותה ולא מונעת מקבלה שמציינת אותה לסמן" in said
+    # rule 3c (the review of 14.12): one receipt never pays two invoices, and the legend says what it then marks
+    assert "קבלה שמציינת חשבונית אחת, ובחשבשבת היא בהתאמה של חשבונית אחרת, לא מסמנת אף אחת מהן" in said
 
 
 # ---- DeskBooks: a new reading, or one grown stale, is a new computation -------------------------------------------------
@@ -180,3 +182,122 @@ def test_a_reading_that_cannot_be_read_marks_and_blocks_nothing_and_says_so():
     b = holder(store, keys=KEYS)
     part = b.answer(CFG, reading, view)
     assert part["state"] == "ok" and ID in part["marks"] and b.health()["matches"] == "error"   # FR-L10, unblocked
+
+
+# ---- the hostile review of 14.12 (8ecaf08 and 98550a9): each finding with its test ---------------------------------------
+
+
+def _half(number, amount="11800", match=46, kind=None) -> MatchRow:
+    """An invoice-receipt's own receipt half as R-B carries it (read live 14.12: no type, its own number, a credit)."""
+    return MatchRow("30001", DAY, kind, str(number), D(0), D(amount), match)
+
+
+def test_review_an_invoice_receipt_a_match_credits_does_not_pay_itself():
+    """Finding 1: rule 2 ("itself") never asked the matches, so an invoice-receipt the bookkeeper matched with a credit
+    note (its text names no number, so rule 1 does not see it) was still marked paid by itself."""
+    rows = [unpaid(1, "63000")]
+    docs = [inv(63000, doc_type=2), inv(70041, doc_type=3)]          # the credit note names nothing
+    by_credit = [invoice(63000, match=46), credit("11800", match=46, ref="70041")]
+    assert mt.MatchBook(by_credit).credited({"30001"}) == {"63000"}
+    assert marked(docs, rows, by_credit) == {}
+    # nor with a row that is not its own: a negative invoice row of another number settles it the same way
+    by_other = [invoice(63000, match=46), MatchRow("30001", DAY, "חל", "63500", D(0), D("11800"), 46)]
+    assert marked(docs, rows, by_other) == {}
+    # the same reading stale: no match credits anything, and it pays itself
+    assert list(marked(docs, rows, by_credit, state="stale")) == [row_id(rows, 0)]
+
+
+def test_review_an_invoice_receipt_matched_with_its_own_halves_still_pays_itself():
+    """Finding 1's other side: an invoice-receipt's own receipt half is "other" (it carries its number), so its own match
+    closes it (rule 4) - that is no credit, and it pays itself. Read live 14.12: three invoice-receipts matched with their
+    halves in one match; and the half's type as R-B gives it (none) or any other word."""
+    rows = [unpaid(1, "63000"), unpaid(2, "63001"), unpaid(3, "63002")]
+    docs = [inv(63000, doc_type=2), inv(63001, doc_type=2), inv(63002, doc_type=2)]
+    three = [invoice(n, match=46) for n in (63000, 63001, 63002)] + [_half(n) for n in (63000, 63001, 63002)]
+    book = mt.MatchBook(three)
+    assert book.closed({"30001"}) == {"63000", "63001", "63002"} and book.credited({"30001"}) == set()
+    assert sorted(marked(docs, rows, three)) == sorted(row_id(rows, i) for i in range(3))
+    one = [invoice(63000, match=46), _half(63000, kind="קב")]
+    assert list(marked(docs[:1], rows[:1], one)) == [row_id(rows, 0)]
+
+
+def test_review_two_receipts_of_one_amount_on_one_day_in_a_match_mark_nothing():
+    """Finding 2: the matched branch skipped FR-A2, so two receipt rows of one amount on one day - which rule 4 reads as one
+    payment recorded twice when the receipts name the invoice - marked it through a match."""
+    named = [inv(50600), rcpt(80600, "5900", ["50600"], day="2026-11-06"), rcpt(80601, "5900", ["50600"], day="2026-11-06")]
+    assert marked(named, ROW) == {}
+    twice = [invoice(50600), receipt("5900"), receipt("5900")]
+    assert mt.MatchBook(twice).paid("50600", {"30001"}) is not None      # the match pays: the desk refuses it
+    assert marked([inv(50600)], ROW, twice) == {}
+    apart = [invoice(50600), receipt("5900"), receipt("5900", day=date(2026, 11, 9))]
+    assert list(marked([inv(50600)], ROW, apart)) == [ID]               # two days apart: two payments
+
+
+def test_review_one_receipt_never_pays_two_invoices_once_by_its_text_and_once_by_a_match():
+    """Finding 3: a receipt of 11,800 names 50600, while the bookkeeper matched its row to 50601 (R-B's receipt rows carry
+    no number): both charges were marked paid by one payment while the card still owes 11,800. Its row is found by its
+    card, amount and day (rule 6; a receipt's value date is its row's day, 163 of 163 read live 14.12)."""
+    rows = [unpaid(1, "50600"), unpaid(2, "50601")]
+    docs = [inv(50600), inv(50601), rcpt(80600, "11800", ["50600"], day="2026-11-06")]
+    reading = [invoice(50600, match=None), invoice(50601, match=41), receipt("11800", match=41)]
+    assert sum(x.debit - x.credit for x in reading) == 11800                 # one invoice still owed
+    assert marked(docs, rows, reading) == {}
+    # its text and its match agree: the receipt marks 50600 (rule 3), as it would with no reading
+    agree = [invoice(50600, match=41), receipt("11800", match=41)]
+    assert list(marked(docs[:1] + docs[2:], rows[:1], agree)) == [row_id(rows, 0)]
+    # a receipt that names no invoice that counts (a proforma's number, say) claims none: the match marks 50601
+    proforma = [inv(50601), rcpt(80600, "11800", ["99901"], day="2026-11-06")]
+    assert list(marked(proforma, rows[1:], [invoice(50601, match=41), receipt("11800", match=41)])) == [row_id(rows, 1)]
+    # a receipt whose own row is not on its day (never seen live) is looked for near it: the same, none marked
+    near = [inv(50600), inv(50601), rcpt(80600, "11800", ["50600"], day="2026-11-20")]
+    assert marked(near, rows, reading) == {}
+    # and a receipt of another amount, or one whose own row is on its day, is another payment
+    other = [inv(50600), inv(50601), rcpt(80600, "11800", ["50600"], day="2026-11-20")]
+    own_day = reading + [receipt("11800", match=None, day=date(2026, 11, 20))]
+    assert sorted(marked(other, rows, own_day)) == sorted(row_id(rows, i) for i in range(2))
+    far = [inv(50600), inv(50601), rcpt(80600, "11800", ["50600"], day="2026-12-20")]
+    assert sorted(marked(far, rows, reading)) == sorted(row_id(rows, i) for i in range(2))
+
+
+def test_review_a_match_naming_some_of_what_a_receipt_names_marks_none_of_either():
+    """Finding 3, the receipt that names two invoices: its text pays 50600 and 50601, its row sits in a match of 50600 and
+    50602. Each of the three is said paid by one of two readings of one payment: none is marked."""
+    rows = [unpaid(1, "50600", amount="5000"), unpaid(2, "50601", amount="5000"), unpaid(3, "50602", amount="5000")]
+    docs = [inv(50600, total="5900"), inv(50601, total="5900"), inv(50602, total="5900"),
+            rcpt(80600, "11800", ["50600", "50601"], day="2026-11-06")]
+    reading = [invoice(50600, "5900"), invoice(50602, "5900"), receipt("11800")]
+    assert marked(docs, rows, reading) == {}
+
+
+def test_review_a_mark_by_a_match_leaves_a_part_shown_once_the_reading_is_stale():
+    """Finding 5: a part held (the copy's last run failed) and the part the totals and the files take (`current`) kept a
+    mark made by a match after its reading grew past STALE_S. A mark made by a receipt stays."""
+    rows = [unpaid(1, "50600"), unpaid(2, "50601")]
+    reading = reading_of(snap([], list(rows), accounts=list(ACCOUNTS)))
+    view = fd.build_view(reading, TODAY)
+    read_at = NOW - timedelta(hours=1)
+    docs = [inv(50600), inv(50601), rcpt(80601, "11800", ["50601"])]
+    on_card = [invoice(50600), receipt(), receipt(match=None, day=date(2026, 11, 20))]     # 80601's own row, on its day
+    store = FakeCopy(copy(docs, matches=held(on_card, read_at), matches_mark=(3, read_at)))
+    tick, now = Tick(), [NOW]
+    b = holder(store, keys=KEYS, clock=tick, now=lambda: now[0])
+    part = b.answer(CFG, reading, view)
+    by_match, by_receipt = row_id(rows, 0), row_id(rows, 1)
+    assert {by_match, by_receipt} <= set(part["marks"]) and part["marks"][by_match][0]["by_match"] is True
+    assert part["marks"][by_receipt][0]["by_match"] is False
+    now[0] = NOW + timedelta(hours=40)                                      # the reading is 41 hours old
+    shown = b.current(CFG)
+    assert by_match not in shown["marks"] and by_receipt in shown["marks"] and shown["key"] != part["key"]
+    assert b.current(CFG)["key"] == shown["key"]                            # one part, one key
+    store.snapshot = dict(store.snapshot, last_run_ok=False)                # the copy's last run failed meanwhile
+    tick.t += db.RUN_CHECK_S + 1
+    held_part = b.answer(CFG, reading, view)
+    assert held_part["state"] == "held" and by_match not in held_part["marks"] and by_receipt in held_part["marks"]
+    # fresh, a held part keeps it: it is the reading's age that takes it off, not the state
+    now[0] = NOW
+    b2 = holder(FakeCopy(copy(docs, matches=held(on_card, read_at), matches_mark=(3, read_at))),
+                keys=KEYS, clock=Tick(), now=lambda: now[0])
+    b2.answer(CFG, reading, view)
+    b2.make_store = lambda url: FakeCopy(dict(copy(docs), last_run_ok=False))
+    b2._checked_at = None
+    assert by_match in b2.answer(CFG, reading, view)["marks"]

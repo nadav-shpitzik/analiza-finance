@@ -1,9 +1,12 @@
 """What is kept of the matches of the customers' cards, in Postgres (ADR-0211 in the docs repo; migrations/010).
 
 A run (app/books/matches.py) replaces a company's whole reading in one transaction (`MatchStore.replace`): its rows are
-deleted and the new ones inserted, and its row in books_match_readings is overwritten. So a reading is always one run's,
-every year of it read whole. A year the reading held rows of that the new run read none of is never trusted (`EMPTIED`): the
-reading stays as it was. What is written is what the run read - never a name, a detail or a transaction number.
+deleted and the new ones inserted, and its row in books_match_readings is overwritten, with the references the rows dropped
+with their cards carried (`dropped_refs`, rule 5). So a reading is always one run's, every year of it read whole. A month of
+the years read that the reading held rows of and the new run read none of is never trusted (`EMPTIED`): the reading stays
+as it was (the review of 14.12: a year is read in parts by months, and a part the vendor answers "not found" is no rows, so
+a check by the year let a lost month through; B3's is by the month too). What is written is what the run read - never a
+name, a detail or a transaction number.
 
 A run of one company holds a transaction-scoped advisory lock on a connection of its own (its own lock id: it never waits for
 a tick or a ledger run, nor they for it), so a second run finds it held and is skipped. Errors become MatchStoreError with
@@ -22,11 +25,11 @@ MIN_STATEMENT_MS = 500
 # What the writes name, per table. app/migrate.py checks the live schema against it.
 MATCH_TABLES = {
     "books_match_runs": ("run_id", "company", "trigger", "started_at", "finished_at", "years", "ok", "reasons", "note"),
-    "books_match_readings": ("company", "run_id", "years", "sort_code", "row_count", "read_at"),
+    "books_match_readings": ("company", "run_id", "years", "sort_code", "row_count", "read_at", "dropped_refs"),
     "books_match_rows": ("company", "row_no", "account_key", "value_date", "entry_type", "reference", "debit", "credit",
                          "match_no", "run_id"),
 }
-EMPTIED = "emptied"  # a year the reading held rows of, read now with none: never trusted
+EMPTIED = "emptied"  # a month the reading held rows of, read now with none: never trusted
 
 
 class MatchStoreError(Exception):
@@ -108,20 +111,21 @@ class MatchStore:
                 (ok, list(reasons), note, run_id))
 
     def replace(self, company: str, run_id: int, years: list, sort_code: int, rows: list,
-                budget_s: Optional[float] = None) -> Optional[str]:
-        """Replace the company's reading with `rows` (matches.MatchRow, every year read whole), in one transaction. None
-        when replaced; EMPTIED, the reading kept as it was, when a year it held rows of has none now."""
-        now = {}
+                budget_s: Optional[float] = None, dropped_refs: Optional[list] = None) -> Optional[str]:
+        """Replace the company's reading with `rows` (matches.MatchRow, every year read whole) and `dropped_refs`, in one
+        transaction. None when replaced; EMPTIED, the reading kept as it was, when a month of `years` it held rows of has
+        none now."""
+        now: dict = {}
         for r in rows:
-            now[r.day.year] = now.get(r.day.year, 0) + 1
+            now[(r.day.year, r.day.month)] = now.get((r.day.year, r.day.month), 0) + 1
         with _guard(), self._conn.transaction():
             cur = self._conn.cursor()
             cur.execute(f"SET LOCAL statement_timeout = {_statement_ms(budget_s)}")
             cur.execute("SELECT run_id FROM books_match_readings WHERE company = %s FOR UPDATE", (company,))
-            cur.execute("SELECT extract(year FROM value_date)::int, count(*) FROM books_match_rows WHERE company = %s "
-                        "GROUP BY 1", (company,))
-            held = dict(cur.fetchall())
-            if any(count > 0 and int(year) in years and not now.get(int(year)) for year, count in held.items()):
+            cur.execute("SELECT extract(year FROM value_date)::int, extract(month FROM value_date)::int, count(*) "
+                        "FROM books_match_rows WHERE company = %s GROUP BY 1, 2", (company,))
+            held = {(int(y), int(m)): count for y, m, count in cur.fetchall()}
+            if any(count > 0 and year in years and not now.get((year, month)) for (year, month), count in held.items()):
                 return EMPTIED
             cur.execute("DELETE FROM books_match_rows WHERE company = %s", (company,))
             if rows:
@@ -135,10 +139,12 @@ class MatchStore:
                      [r.entry_type for r in rows], [r.reference for r in rows], [r.debit for r in rows],
                      [r.credit for r in rows], [r.match_no for r in rows]))
             cur.execute(
-                "INSERT INTO books_match_readings (company, run_id, years, sort_code, row_count) VALUES (%s, %s, %s, %s, %s) "
+                "INSERT INTO books_match_readings (company, run_id, years, sort_code, row_count, dropped_refs) "
+                "VALUES (%s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (company) DO UPDATE SET run_id = EXCLUDED.run_id, years = EXCLUDED.years, "
-                "sort_code = EXCLUDED.sort_code, row_count = EXCLUDED.row_count, read_at = now()",
-                (company, run_id, [int(y) for y in years], int(sort_code), len(rows)))
+                "sort_code = EXCLUDED.sort_code, row_count = EXCLUDED.row_count, dropped_refs = EXCLUDED.dropped_refs, "
+                "read_at = now()",
+                (company, run_id, [int(y) for y in years], int(sort_code), len(rows), sorted(set(dropped_refs or ()))))
         return None
 
 
@@ -150,17 +156,19 @@ MATCHES_MARK_SQL = "SELECT run_id, read_at FROM books_match_readings WHERE compa
 
 def held_rows(conn, company: str) -> Optional[dict]:
     """The company's reading, on `conn` inside the caller's transaction (the desk reads it in its own snapshot): None when
-    there is none; else its run, years, sort code and time, and its rows as matches.MatchRow."""
+    there is none; else its run, years, sort code and time, its rows as matches.MatchRow and the references the rows
+    dropped with their cards carried (`dropped_refs`, rule 5)."""
     from .matches import MatchRow
 
-    head = conn.execute("SELECT run_id, years, sort_code, read_at FROM books_match_readings WHERE company = %s",
-                        (company,)).fetchone()
+    head = conn.execute("SELECT run_id, years, sort_code, read_at, dropped_refs FROM books_match_readings "
+                        "WHERE company = %s", (company,)).fetchone()
     if head is None:
         return None
     rows = conn.execute(
         "SELECT account_key, value_date, entry_type, reference, debit, credit, match_no FROM books_match_rows "
         "WHERE company = %s ORDER BY row_no", (company,)).fetchall()
     return {"run_id": head[0], "years": sorted(head[1] or ()), "sort_code": head[2], "read_at": head[3],
+            "dropped_refs": list(head[4] or ()),
             "rows": [MatchRow(key, day, entry_type, reference, debit, credit, match_no)
                      for key, day, entry_type, reference, debit, credit, match_no in rows]}
 

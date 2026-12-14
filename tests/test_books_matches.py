@@ -85,7 +85,7 @@ def kept(x: dict) -> MatchRow:
     ref = x["אסמכתא 1"]
     match = x["מספר התאמה - ניתוח כרטיסים"]
     return MatchRow(x["מפתח חשבון"], date.fromisoformat(x["תאריך"][:10]), x["סוג תנועה"],
-                    None if ref is None else ("#" if ref > 999_999 else str(ref)), x["חובה שקל"], x["זכות שקל"],
+                    None if ref is None else ("#" if abs(ref) > 99_999 else str(ref)), x["חובה שקל"], x["זכות שקל"],
                     match or None)
 
 
@@ -93,7 +93,7 @@ KEPT_2025 = [kept(x) for x in ROWS_2025]
 KEPT_2026 = [kept(x) for x in ROWS_2026 if x["מפתח חשבון"] != PERSON]
 KEPT = KEPT_2025 + KEPT_2026
 RULE = {"rows": 20, "by_kind": {INVOICE: 9, RECEIPT: 4, CREDIT: 1, JOURNAL: 3, OTHER: 3}, "matches": 7, "balanced": 6,
-        "paying": 3, "closing": 2, "moving": 1, "invoices_paid": 3, "invoices_on_two_rows": 1}
+        "paying": 3, "closing": 2, "moving": 1, "crediting": 1, "invoices_paid": 3, "invoices_on_two_rows": 1}
 
 
 def same(got, want) -> bool:
@@ -140,9 +140,13 @@ def test_a_movement_type_is_kept_as_it_came_or_the_row_is_unreadable(value, got)
 
 @pytest.mark.parametrize("value, got", [
     (None, (True, None)), ("", (True, None)), (50101, (True, "50101")), ("50101", (True, "50101")), (0, (True, "0")),
-    (999999, (True, "999999")), (1000000, (True, "#")), ("123456782", (True, "#")), ("abc", (False, None)),
-    (_ABSENT, (False, None))])
-def test_a_reference_is_a_number_of_six_digits_or_the_mask_never_a_longer_one(value, got):
+    (99999, (True, "99999")), ("-50101", (True, "-50101")), (Decimal("50101"), (True, "50101")),
+    (999999, (True, "#")), ("123456", (True, "#")), ("050101", (True, "#")), (" 050101 ", (True, "#")),
+    (1000000, (True, "#")), ("123456782", (True, "#")), ("abc", (False, None)), (_ABSENT, (False, None))])
+def test_a_reference_is_a_number_of_five_digits_or_the_mask_never_a_longer_one(value, got):
+    """The review of 14.12, finding 7: a reference is kept only as the copy's cleaning would keep a number of its digits
+    (MASK_DIGITS: six or more digits are masked unless in a known shape, and a reference has none), judged by the digits as
+    they came - "050101" is six digits, never cut short into the five of 50101."""
     assert mt.reference_of(value) == got
 
 
@@ -373,13 +377,17 @@ def test_a_run_keeps_every_year_read_whole_and_the_desk_reads_it_back(pg, caplog
 
 
 @needs_pg
-def test_a_rerun_replaces_the_reading_whole_and_a_year_that_answers_nothing_is_doubted(pg):
+def test_a_rerun_replaces_the_reading_whole_and_a_month_that_answers_nothing_is_doubted(pg):
     first = run(vendor(), pg)
-    again = run(vendor(ROWS_2025 + ROWS_2026[:3]), pg)
+    fewer = ROWS_2025 + ROWS_2026[:1] + ROWS_2026[2:]     # a row of January 2026 gone; January still answers one
+    again = run(vendor(fewer), pg)
     assert again["stored"] is True and again["run_id"] > first["run_id"]
     with psycopg.connect(pg) as conn:
-        assert same(held_rows(conn, DEMO)["rows"], KEPT_2025 + KEPT_2026[:3])
-    # 2026 held with rows, now answering none: the reading is kept as it was, and the run says why
+        assert same(held_rows(conn, DEMO)["rows"], KEPT_2025 + KEPT_2026[:1] + KEPT_2026[2:])
+    # July 2026 held with a row, now answering none: the reading is kept as it was, and the run says why
+    doubted = run(vendor(fewer[:-1]), pg)
+    assert (doubted["ok"], doubted["stored"], doubted["reasons"]) == (False, False, ["emptied"])
+    # and so is a year held with rows that answers none at all
     doubted = run(vendor(ROWS_2025), pg)
     assert (doubted["ok"], doubted["stored"], doubted["reasons"]) == (False, False, ["emptied"])
     with psycopg.connect(pg) as conn:
@@ -582,3 +590,105 @@ def test_the_migration_runs_twice_and_keeps_the_reading(pg):
         conn.execute(text)
         conn.execute(text)
     assert apply_migrations(pg)["missing"] == [] and sql(pg, "SELECT count(*) FROM books_match_rows")[0][0] == 20
+
+
+# ---- the hostile review of 14.12 (8ecaf08 and 98550a9): each finding with its test ---------------------------------------
+
+
+class LosesFebruary(Books):
+    """The fake vendor, answering "not found" for February 2026 alone - a fault of the vendor's, inside a year read in
+    parts by months."""
+
+    def handler(self, request):
+        if request.url.path.endswith("ExportDataApi/exportData"):
+            body = json.loads(request.read())
+            value = {p["p_name"]: p["defVal"] for p in body["parameters"]}
+            if (value["__MUSTACH_P2__"].strip("'"), value["__MUSTACH_P3__"].strip("'")) == ("2026-02-01", "2026-02-28"):
+                return httpx.Response(200, json={"statusCode": 500, "status": {"errors": "Data not found"}})
+        return super().handler(request)
+
+
+@needs_pg
+def test_review_a_month_a_split_year_answers_none_of_is_doubted_and_nothing_is_stored(pg, monkeypatch):
+    """Finding 4: a year read in parts by months took a part the vendor answered "not found" for as a month with no rows,
+    and the store's check was by the year, so a lost February was stored as whole - and with it the match that closed 50104
+    by a credit note, so a receipt that names 50104 would mark it."""
+    first = run(vendor(), pg)
+    with psycopg.connect(pg) as conn:
+        before = held_rows(conn, DEMO)
+    assert "50104" in MatchBook(before["rows"]).closed({"30001"})
+    monkeypatch.setattr(mt, "SPLIT_AT", 5)                                  # 2026 is read in parts by months
+    again = run(LosesFebruary(rows=ROWS), pg)
+    assert (again["ok"], again["stored"], again["reasons"]) == (False, False, ["emptied"])
+    with psycopg.connect(pg) as conn:
+        after = held_rows(conn, DEMO)
+    assert after["run_id"] == first["run_id"] and same(after["rows"], before["rows"])
+    # the same split, every month answered: stored
+    assert run(vendor(), pg)["stored"] is True
+
+
+def test_review_a_number_also_on_a_card_never_kept_is_judged_by_no_match():
+    """Finding 6: rule 5 counted only the rows kept, so a number R-B also carries on a card that may be a person's (dropped
+    before rule 5 counts) was judged as if on one row. Only the references of those rows are kept, apart."""
+    rows = ROWS + [r("2025-12-15", PERSON, "", credit="11800.40", ref=50101, tn=84199)]
+    reads = read(vendor(rows))
+    kept_rows = [x for y in reads for x in y.rows]
+    dropped = sorted({n for y in reads for n in y.dropped_refs})
+    assert dropped == ["50101", "50108"]                                      # never a key, a day or an amount
+    assert MatchBook(kept_rows).paid("50101", {"30001"}) is not None            # as it was
+    assert MatchBook(kept_rows, dropped).paid("50101", {"30001"}) is None
+    assert mt.counts(kept_rows, dropped)["invoices_paid"] == RULE["invoices_paid"] - 1
+    # a long reference on such a row is never kept, as on any row
+    masked = read(vendor(ROWS + [r("2025-12-15", PERSON, "", credit="1", ref=123456782, tn=84198)]))
+    assert sorted({n for y in masked for n in y.dropped_refs}) == ["50108"]
+
+
+@needs_pg
+def test_review_the_references_of_cards_never_kept_are_stored_and_read_back_and_the_table_refuses_a_long_one(pg):
+    rows = ROWS + [r("2025-12-15", PERSON, "", credit="11800.40", ref=50101, tn=84199)]
+    assert run(vendor(rows), pg)["stored"] is True
+    with psycopg.connect(pg) as conn:
+        held = held_rows(conn, DEMO)
+    assert held["dropped_refs"] == ["50101", "50108"]
+    assert MatchBook(held["rows"], held["dropped_refs"]).paid("50101", {"30001"}) is None
+    for bad in (["123456"], ["039337423"], ["#"], ["50101", "12a"]):
+        with pytest.raises(psycopg.errors.CheckViolation):
+            sql(pg, "UPDATE books_match_readings SET dropped_refs = %s WHERE company = %s", (bad, DEMO))
+    sql(pg, "UPDATE books_match_readings SET dropped_refs = %s WHERE company = %s", (["-50101", "7"], DEMO))
+
+
+@pytest.mark.parametrize("digits", range(1, 10))
+def test_review_a_reference_is_kept_only_as_the_copys_cleaning_keeps_a_number_of_its_digits(digits):
+    """Finding 7: six-digit references were kept while the copy's cleaning masks a plain number of six digits or more."""
+    from app.books.clean import clean
+
+    for text in ("123456789"[:digits], "0" + "23456789"[:digits - 1] if digits > 1 else "0"):
+        masked_by_copy = clean(text)[0] == "#"
+        assert (mt.reference_of(text)[1] == mt.REF_MASK) is masked_by_copy, text
+        assert (mt.reference_of(int(text))[1] == mt.REF_MASK) is (len(str(int(text))) >= 6), text
+
+
+@needs_pg
+@pytest.mark.parametrize("value", ["123456", "999999", "-123456"])
+def test_review_the_table_refuses_a_reference_of_six_digits(pg, value):
+    with pytest.raises(psycopg.errors.CheckViolation):
+        sql(pg, "INSERT INTO books_match_rows (company, row_no, account_key, value_date, entry_type, reference, debit, "
+                "credit, match_no, run_id) VALUES (%s, 1, '30001', '2026-01-01', 'חל', %s, 1, 0, 3, 1)", (DEMO, value))
+
+
+@pytest.mark.parametrize("ref", [None, "0", "#", "-5"])
+def test_review_an_invoice_row_with_no_document_number_beside_journal_lines_closes_as_intended(ref):
+    """Finding 8, pinned as intended: an invoice row whose reference is no document number is "other" (rule 1: nothing is
+    guessed), so beside journal lines it makes the match close, not move - a receipt that names 50600 marks nothing. A mark
+    missed, never one made; with a document number it moves (rule 4b)."""
+    def invoice_row(n, debit="100"):
+        return MatchRow("30001", date(2026, 11, 3), "חל", n, D(debit), D(0), 41)
+
+    rows = [invoice_row("50600", "11800"), invoice_row(ref), MatchRow("30001", date(2026, 11, 6), "", None, D(0),
+                                                                        D("11900"), 41)]
+    m = MatchBook(rows).matches[("30001", 41)]
+    assert (m.balanced, m.pays, m.closes, m.moves) == (True, False, True, False)
+    assert MatchBook(rows).closed({"30001"}) == {"50600"}
+    rows[1] = invoice_row("50190")
+    m = MatchBook(rows).matches[("30001", 41)]
+    assert (m.balanced, m.pays, m.closes, m.moves) == (True, False, False, True)

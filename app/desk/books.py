@@ -764,7 +764,7 @@ def compute(reading: dict, view: dict, snapshot: dict, keys: dict) -> dict:
     # 14.12 (ADR-0211): and the matches of the customers' cards, a third way an invoice is paid, while their reading is
     # fresh (DeskBooks._compute's `matches_state`); otherwise no match marks or blocks anything
     held_matches = snapshot.get("matches") if snapshot.get("matches_state") == "ok" else None
-    book = mt.MatchBook(held_matches["rows"]) if held_matches else None
+    book = mt.MatchBook(held_matches["rows"], held_matches.get("dropped_refs") or ()) if held_matches else None
     for item_id, m in b2b_paid.marks(b2_raw, (view.get("b2b") or {}).get("rows") or [], documents,
                                      reading.get("accounts") or [], matches=book).items():
         name = next((r.get("name", "") for r in (view.get("b2b") or {}).get("rows") or [] if r["id"] == item_id), "")
@@ -1226,16 +1226,16 @@ class DeskBooks:
         instance would within RUN_CHECK_S (the review of 26.11: this instance's files kept the alert until its own desk was
         asked again). A request that cannot take the lock at once gets the part as it is."""
         if cfg is None or self.make_dismissals is None or self.part is None or not getattr(cfg, "database_url", ""):
-            return self.part
+            return self._current(self.part)
         if not self._lock.acquire(blocking=False):
-            return self.part
+            return self._current(self.part)
         try:
             t = self.clock()
             if self._live_at is None or not 0 <= t - self._live_at < RUN_CHECK_S:
                 self._read_live(cfg)
                 self._live_at = t
                 self.part = self._current(self._reshown(self.part))
-            return self.part
+            return self._current(self.part)
         finally:
             self._lock.release()
 
@@ -1275,9 +1275,28 @@ class DeskBooks:
                 state, reasons = "held", ["copy_stale"]
         if self._window_ended() and "student_window_ended" not in reasons:
             reasons.append("student_window_ended")
-        if (state, reasons) == (part["state"], list(part.get("reasons") or [])):
+        base = self._without_stale_matches(part)
+        if (state, reasons) == (part["state"], list(part.get("reasons") or [])) and base is part:
             return part
-        return self._made(state, reasons, part)
+        return self._made(state, reasons, base)
+
+    def _without_stale_matches(self, part: dict) -> dict:
+        """The part without the marks that rest on the matches' reading (b2b_paid's `by_match`) once that reading is no
+        longer fresh (matches.STALE_S): a part held, or one the totals and the files take between two answers, never marks
+        by a reading the desk would no longer take (the review of 14.12, finding 5). A mark the matches blocked when they
+        were fresh is not made again here - that is a computation's, and it errs to a mark missed."""
+        read_at = part.get("matches_read_at")
+        if not read_at:
+            return part
+        try:
+            fresh = mt.mark_state((None, datetime.fromisoformat(read_at)), self.now()) == "ok"
+        except (TypeError, ValueError):
+            fresh = False
+        if fresh:
+            return part
+        marks = {i: kept for i, ms in (part.get("marks") or {}).items()
+                 if (kept := [m for m in ms if not m.get("by_match")])}
+        return dict(part, marks=marks, matches_read_at=None)
 
     def _window_ended(self) -> bool:
         """Whether today, the desk's day (DESK_TZ), is past Student Charge's window (FR-7)."""
@@ -1302,8 +1321,10 @@ class DeskBooks:
         # part before). Bounded by construction: the reasons are a closed list (BOOKS_KEY_MAX)
         # R5: and the live dismissals it is shown by (a signature of their ids): one computation shown before and after a
         # press is two parts
-        part["key"] = "%s|%s|%s|%s|%s|%s" % (state, part.get("as_of") or "", part.get("computed_at") or "",
-                                             part.get("computation") or "", ",".join(reasons), part.get("dismissals") or "")
+        # 14.12: and the matches' reading it marks by (None once that is stale, `_without_stale_matches`)
+        part["key"] = "%s|%s|%s|%s|%s|%s|%s" % (state, part.get("as_of") or "", part.get("computed_at") or "",
+                                                part.get("computation") or "", ",".join(reasons),
+                                                part.get("dismissals") or "", part.get("matches_read_at") or "")
         return part
 
     def _not_ok(self, reasons: list) -> dict:
@@ -1390,7 +1411,8 @@ class DeskBooks:
             return self._not_ok(["store_error"])
         self._computations += 1
         got.update(as_of=_iso(snapshot.get("last_run_finished_at")), computed_at=_iso(self.now()),
-                   reading_at=reading.get("read_at"), computation=self._computations)
+                   reading_at=reading.get("read_at"), computation=self._computations,
+                   matches_read_at=_iso(snapshot["matches"].get("read_at")) if snapshot["matches_state"] == "ok" else None)
         pl = (got.get("month_report") or {}).get("pl") if isinstance(got.get("month_report"), dict) else None
         self._pl_failed_at = self.clock() if (pl or {}).get("state") == "error" else None
         self._raw_ok = got

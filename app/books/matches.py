@@ -14,11 +14,14 @@ month (`cut` past that, or past MAX_PARTS calls). A year is read whole or the ru
 (`unreadable`, by field), inside its period and sort code (`outside`), the columns carried (`columns`). What is kept per row
 (app/books/matches_store.py, migrations/010): the account's key, the day, the movement type as it came - NULL, which is how
 the report says a receipt (read live 14.12: 261 rows, every one a credit; the journal's rows come as '' and with a
-reference), kept apart from '' - the reference (a document number up to six digits; REF_MASK for a longer one, which may
-be an ID number and is never stored), the debit, the credit and the match number. A card whose key the copy's cleaning would
-not keep whole (`ledger_totals.storable_key`: masked, six digits or more, empty) may be a person's: its rows are dropped,
-counted (`personal_keys`, distinct, never said) and never kept - no match spans two accounts (read live 14.12: none of 295),
-so no match is cut by it. A year the store holds rows of that answers none is doubted (`emptied`, the store's check).
+reference), kept apart from '' - the reference (a document number up to five digits; REF_MASK for a longer one, which the
+copy's cleaning would mask too and may be an ID number: never stored; the review of 14.12), the debit, the credit and the
+match number. A card whose key the copy's cleaning would not keep whole (`ledger_totals.storable_key`: masked, six digits or
+more, empty) may be a person's: its rows are dropped, counted (`personal_keys`, distinct, never said) and never kept - no
+match spans two accounts (read live 14.12: none of 295), so no match is cut by it - and only the references they carried are
+kept, apart (`dropped_refs`), for rule 5. A month the store holds rows of that answers none is doubted (`emptied`, the
+store's check: a part of a split year answered "not found" is no rows, so a year with rows proves nothing of its months;
+the review of 14.12).
 
 THE RULE (`kind_of`, `Match`, `MatchBook`), FR-L9 restated:
 1. A row is an **invoice** when its type is "חל", it is a debit above zero and its reference is a document number; a
@@ -31,13 +34,26 @@ THE RULE (`kind_of`, `Match`, `MatchBook`), FR-L9 restated:
 3. A balanced match of invoices and receipts only, at least one of each, **pays** each of its invoices in full.
 4. A balanced match with an invoice, no receipt and a row that is no journal line (a credit note, a negative invoice row,
    an invoice-receipt's receipt half, a type the rule does not know) **closes** its invoices without money: nothing marks
-   them paid, whatever a receipt names (app/desk/b2b_paid.py).
+   them paid, whatever a receipt names (app/desk/b2b_paid.py). An invoice row whose reference is no document number is
+   such a row too, so with one a match of invoices and journal lines closes rather than moves: a mark missed, never one
+   made (the review of 14.12, finding 8; `test_review_*` pins it).
 4b. A balanced match of invoices and journal lines only **moves** its invoices: it says neither paid nor cancelled, so it
    marks nothing and blocks nothing (a receipt that names such an invoice reads as if the match were not there). Read live
    14.12 (ADR-0211): of the 21 journal lines that closed an invoice from 27.11.2025, 19 moved it whole to another
-   customer's card, 13 of them matched there with a receipt, and 2 were against a bank.
+   customer's card, 13 of them matched there with a receipt, and 2 were against a bank. A known limit: an invoice cancelled
+   by a journal line, its refund a journal line too, reads as a move, and a receipt that names it marks it; none was read
+   live (14.12), and the question is Chava's (ADR-0211).
+4c. A balanced match that holds an invoice-receipt's invoice row with a credit note, or with a row that is no invoice
+   row and carries no number of an invoice row in it, **credits** it: settled without money, so it does not pay itself
+   (`credited`; the review of 14.12, finding 1). Its own receipt half carries its number, so its own halves never credit it
+   (read live 14.12: three invoice-receipts matched with their halves in one match, which closes).
 5. An invoice is judged by a match only when its number is on one row of the whole reading: a number two rows carry, of
-   any type, is not certain.
+   any type, is not certain - a row dropped with its card included (`dropped_refs`; the review of 14.12, finding 6).
+6. A receipt is found in the reading by its card, its amount to the agora and its day (`receipt_rows`): R-B's receipt
+   rows carry no number, and a receipt's value date is the day of its row (read live 14.12: 163 of 163 receipts whose
+   card holds a receipt row of their amount); with no row of it on its day, any of its card and amount within
+   RECEIPT_NEAR_DAYS. app/desk/b2b_paid.py rule 3c uses it so that one receipt never pays two invoices, once by its text
+   and once by a match.
 
 Nothing here keeps or says a value of a row: the run's answers are counts and closed words (and the years); the rows are
 read by the desk (app/desk/b2b_paid.py, to B2B Charge's members only) and by nothing else.
@@ -53,7 +69,7 @@ from decimal import Decimal
 from typing import Any, Callable, Iterable, Optional
 
 from ..wizcloud import MIN_CALL_S, DeadlineReached, WizError
-from .clean import clean
+from .clean import MASK_DIGITS, clean
 from .ledger import (_ABSENT, CREDIT_CAPTION, DATE_CAPTION, DATE_FORMS, DEBIT_CAPTION, SORT_CAPTION, Definition,
                      DefinitionError, _empty, _vendor_in, find_rows, load_definition, period_parameters, vendor_word)
 from .ledger_totals import (KEY_CAPTION, MARGIN_S, MAX_PARTS, SPLIT_AT, _Reader, identity, key_text, money_of, sort_of,
@@ -67,8 +83,15 @@ MATCH_CAPTION = "מספר התאמה - ניתוח כרטיסים"
 NEEDED = (DATE_CAPTION, KEY_CAPTION, SORT_CAPTION, TYPE_CAPTION, DEBIT_CAPTION, CREDIT_CAPTION, REF_CAPTION, MATCH_CAPTION)
 # The fields a row is unreadable in, as closed words
 FIELDS = ("date", "sort_code", "key", "type", "debit", "credit", "reference", "match")
-REF_MAX = 999_999        # a reference of more digits may be an ID number: never kept (REF_MASK)
+# A reference of more digits is never kept (REF_MASK): the copy's cleaning keeps a number of six digits or more only in a
+# known shape, and a reference has none to judge (the review of 14.12: R-B carries references of six to nine digits on
+# rows of other sort codes, and of eight and nine on journal rows of the customers' cards). Judged by the digits as they
+# came, so a reference that leads with a zero is not cut short into one that fits.
+REF_DIGITS_MAX = MASK_DIGITS - 1
 REF_MASK = "#"
+AGORA = Decimal("0.01")
+# Rule 6: a receipt whose own row is not on its day is looked for this many days either side of it
+RECEIPT_NEAR_DAYS = 31
 TYPE_MAX = 16
 HALF_AGORA = Decimal("0.005")
 
@@ -144,8 +167,9 @@ def type_of(value: Any) -> tuple:
 
 
 def reference_of(value: Any) -> tuple:
-    """(readable, the reference): None when there is none (empty), the number's digits up to REF_MAX, REF_MASK for a
-    longer one (never kept: it may be an ID number); unreadable when the row lacks the column or it is not a number."""
+    """(readable, the reference): None when there is none (empty), the number of up to REF_DIGITS_MAX digits as they came,
+    REF_MASK for a longer one (never kept: it may be an ID number); unreadable when the row lacks the column or it is not
+    a number."""
     if value is _ABSENT:
         return False, None
     if _empty(value):
@@ -153,7 +177,8 @@ def reference_of(value: Any) -> tuple:
     number = whole_of(value)
     if number is None:
         return False, None
-    return True, (str(number) if abs(number) <= REF_MAX else REF_MASK)
+    digits = value.strip().lstrip("-") if isinstance(value, str) else str(abs(number))
+    return True, (str(number) if len(digits) <= REF_DIGITS_MAX else REF_MASK)
 
 
 def match_of(value: Any) -> tuple:
@@ -184,6 +209,7 @@ class YearRead:
     parts: int = 0
     rows: list = field(default_factory=list)
     personal: set = field(default_factory=set)  # identities of the cards that may not be kept: counted, never said
+    dropped_refs: set = field(default_factory=set)  # the references their rows carried (rule 5), each as a row keeps one
     unreadable: Counter = field(default_factory=Counter)
     outside: int = 0
 
@@ -291,15 +317,17 @@ def read_year(call: Call, definition: Definition, year: int, sort_code: int, dea
             if raw_key not in storable:
                 storable[raw_key] = storable_key(raw_key)
             kept = storable[raw_key]
-            if kept is None:  # may be a person's card: counted, never kept or said
+            if kept is None:  # may be a person's card: counted, never kept or said - only its row's reference, for rule 5
                 result.personal.add(identity(raw_key))
+                if reference not in (None, REF_MASK):
+                    result.dropped_refs.add(reference)
                 continue
             result.rows.append(MatchRow(kept, day, entry_type, reference, debit, credit, match_no))
         del rows, reader
     if result.unreadable:
-        return result.refuse("unreadable", rows=[])
+        return result.refuse("unreadable", rows=[], dropped_refs=set())
     if result.outside:
-        return result.refuse("outside", rows=[])
+        return result.refuse("outside", rows=[], dropped_refs=set())
     return result
 
 
@@ -325,7 +353,7 @@ def kind_of(row: MatchRow) -> str:
 
 @dataclass(repr=False)
 class Match:
-    """The rows of one account that share a match number (rules 2-4b)."""
+    """The rows of one account that share a match number (rules 2-4c)."""
 
     key: str
     number: int
@@ -347,18 +375,33 @@ class Match:
     def receipts(self) -> list:
         return sorted((r for r in self.rows if kind_of(r) == RECEIPT), key=lambda r: (r.day, r.credit))
 
+    def credits(self) -> bool:
+        """Rule 4c: whether it settles an invoice row in it without money - balanced, with a credit note's row, or a row that
+        is no invoice row and carries no number of one of its invoice rows (an invoice-receipt's own half carries its)."""
+        if not self.balanced:
+            return False
+        own = set(self.invoices())
+        return any(kind_of(r) == CREDIT or (kind_of(r) not in (INVOICE, RECEIPT, JOURNAL) and r.reference not in own)
+                   for r in self.rows)
+
 
 class MatchBook:
-    """The reading as the rule reads it, once per computation: every match, and every row by its reference (rule 5)."""
+    """The reading as the rule reads it, once per computation: every match, every row by its reference (rule 5) - with the
+    references the rows dropped with their cards carried (`dropped_refs`) - and every receipt row in a match by its card,
+    amount and day (rule 6)."""
 
-    def __init__(self, rows: Iterable[MatchRow]):
+    def __init__(self, rows: Iterable[MatchRow], dropped_refs: Iterable[str] = ()):
         self.by_reference: dict = defaultdict(list)
+        self.dropped_refs = frozenset(dropped_refs or ())
+        self._receipt_rows: dict = defaultdict(list)
         groups: dict = defaultdict(list)
         for r in rows:
             if r.reference is not None and r.reference != REF_MASK:
                 self.by_reference[r.reference].append(r)
             if r.match_no is not None:
                 groups[(r.key, r.match_no)].append(r)
+            if kind_of(r) == RECEIPT:
+                self._receipt_rows[(identity(r.key), r.credit.quantize(AGORA))].append(r)
         self.matches = {k: Match(k[0], k[1], v) for k, v in groups.items()}
 
     def __repr__(self) -> str:
@@ -367,7 +410,7 @@ class MatchBook:
     def _invoice_row(self, number: str, cards: set) -> Optional[MatchRow]:
         """The one row carrying `number` (rule 5), when it is an invoice row in a match on one of these cards."""
         held = self.by_reference.get(number) or []
-        if len(held) != 1:
+        if len(held) != 1 or number in self.dropped_refs:
             return None
         row = held[0]
         if kind_of(row) != INVOICE or row.match_no is None or identity(row.key) not in cards:
@@ -388,24 +431,46 @@ class MatchBook:
         return {r.reference for m in self.matches.values() if m.closes and identity(m.key) in cards
                 for r in m.rows if kind_of(r) == INVOICE}
 
+    def credited(self, cards: set) -> set:
+        """The numbers of every invoice row on these cards whose match credits it (rule 4c) - any row, as `closed`. What an
+        invoice-receipt in it may not say: that it paid itself (app/desk/b2b_paid.py rule 2)."""
+        return {r.reference for m in self.matches.values() if identity(m.key) in cards and m.credits()
+                for r in m.rows if kind_of(r) == INVOICE}
+
     def invoices(self, cards: set) -> list:
         """The numbers of the invoice rows on these cards that a match may pay."""
         return sorted({r.reference for (key, _), m in self.matches.items() if m.pays and identity(key) in cards
                        for r in m.rows if kind_of(r) == INVOICE}, key=lambda n: (len(n), n))
 
+    def receipt_rows(self, card: Optional[str], amount: Any, day: Any) -> list:
+        """Rule 6: the receipt rows on `card` of this amount, to the agora, on this day - where receipts of the books with
+        them sit in the reading - in a match or not; and when none is on that day, every one within RECEIPT_NEAR_DAYS of it
+        (never seen live: a receipt's own row was on its day 163 times of 163, 14.12 - a value date and an entry's day may
+        yet differ, and a payment is never counted twice for it)."""
+        if card is None or not isinstance(amount, Decimal) or not amount.is_finite() or not isinstance(day, date):
+            return []
+        rows = self._receipt_rows.get((card, amount.quantize(AGORA))) or []
+        return [r for r in rows if r.day == day] or [r for r in rows if abs((r.day - day).days) <= RECEIPT_NEAR_DAYS]
 
-def counts(rows: list) -> dict:
+    def match_of(self, row: MatchRow) -> Optional[Match]:
+        """The match a row is in, or None."""
+        return None if row.match_no is None else self.matches.get((row.key, row.match_no))
+
+
+def counts(rows: list, dropped_refs: Iterable[str] = ()) -> dict:
     """What the rule makes of a reading, in counts only (the run's answer, for the first live read and /check): rows by
-    kind, matches, balanced, paying, closing and moving, and the invoices a match pays, of one row (rule 5) or not."""
-    book = MatchBook(rows)
+    kind, matches, balanced, paying, closing, moving and crediting, and the invoices a match pays, of one row (rule 5) or
+    not."""
+    book = MatchBook(rows, dropped_refs)
     paying = [m for m in book.matches.values() if m.pays]
     numbers = [n for m in paying for n in m.invoices()]
+    one = [n for n in numbers if len(book.by_reference.get(n) or []) == 1 and n not in book.dropped_refs]
     return {"rows": len(rows), "by_kind": {k: v for k, v in Counter(kind_of(r) for r in rows).items()},
             "matches": len(book.matches), "balanced": sum(1 for m in book.matches.values() if m.balanced),
             "paying": len(paying), "closing": sum(1 for m in book.matches.values() if m.closes),
             "moving": sum(1 for m in book.matches.values() if m.moves),
-            "invoices_paid": sum(1 for n in numbers if len(book.by_reference.get(n) or []) == 1),
-            "invoices_on_two_rows": sum(1 for n in numbers if len(book.by_reference.get(n) or []) > 1)}
+            "crediting": sum(1 for m in book.matches.values() if m.credits()),
+            "invoices_paid": len(one), "invoices_on_two_rows": len(numbers) - len(one)}
 
 
 # ---- the run -------------------------------------------------------------------------------------------------------------
@@ -500,9 +565,10 @@ def run(client, store, company: str, text: Optional[str], years: list, sort_code
     if dry:
         reads = read(client, definition, years, sort_code, deadline, clock)
         rows = [r for y in reads for r in y.rows]
+        dropped = sorted({n for y in reads for n in y.dropped_refs})
         reasons = _reasons(y.reason for y in reads if y.reason)
         return {"ok": not reasons, "skipped": False, "dry": True, "stored": False, "reasons": reasons,
-                "years": {str(y.year): y.answer() for y in reads}, "rule": counts(rows)}
+                "years": {str(y.year): y.answer() for y in reads}, "rule": counts(rows, dropped)}
     from .matches_store import MatchStoreError
 
     run_id, stored, rule, reads = None, False, None, []
@@ -517,9 +583,11 @@ def run(client, store, company: str, text: Optional[str], years: list, sort_code
                 reasons = _reasons(y.reason for y in reads if y.reason)
                 if not reasons:
                     rows = [r for y in reads for r in y.rows]
-                    rule = counts(rows)
+                    dropped = sorted({n for y in reads for n in y.dropped_refs})
+                    rule = counts(rows, dropped)
                     try:
-                        kept = held.replace(company, run_id, years, sort_code, rows, budget_s=deadline - clock())
+                        kept = held.replace(company, run_id, years, sort_code, rows, budget_s=deadline - clock(),
+                                            dropped_refs=dropped)
                     except MatchStoreError:
                         kept = "store"
                     if kept is None:
