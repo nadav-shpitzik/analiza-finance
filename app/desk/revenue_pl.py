@@ -19,7 +19,8 @@ THE RULES:
    line, its code beside its name, as hers says "(קבוצה 710)"; a code of the list with no account in the month is its
    total, zero. Then the month's total ("סה"כ הכנסות <month>", 100%), the documents' total before VAT (the report's
    `total_excl`: every side, after credits, revenue.py rule 6), and "הפרש מול המסמכים": the documents less the profit
-   and loss, above zero when the documents hold more (November's, the spec's §12.2: 1,271.19). No amount moves to a
+   and loss, above zero when the documents hold more (November's: 1,270.01, the spec's §12.2; hers says 1,271.19, as
+   she divides each document's total with VAT by 1.18: revenue.py rule 6). No amount moves to a
    customer's line (ADR-0206 §7): the gap is a line of its own.
 5. Every number is computed here, once: the page (finance.js `sumRevPl`) and the file (revenue_export.py part א) draw the
    lines as they are, never adding.
