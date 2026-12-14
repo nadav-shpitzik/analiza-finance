@@ -10,8 +10,8 @@ What a run keeps, per company, month (by "תאריך", as B3) and account of a r
 kept: a row's details, a reference, a counter-account, a cost code, or a row - the rows live in the run's memory only
 (ADR-0187 §3), read, summed and dropped.
 
-1. **Which codes** (§1): LEDGER_REVENUE_CODES, an explicit comma list (a Replit Secret), never a name or a range
-   (`ledger_totals.revenue_codes`). Until it is set nothing is read (`revenue_codes_not_set`). A code on the salary list
+1. **Which codes** (§1): LEDGER_REVENUE_CODES, an explicit comma list (app/config.py, fixed in code since 14.12), never
+   a name or a range (`ledger_totals.revenue_codes`). An empty list reads nothing (`revenue_codes_not_set`). A code on the salary list
    too, or more than MAX_REVENUE_CODES of them, makes it bad (`revenue_codes_bad`), and a salary list that cannot be read
    stops the run too (`salary_codes_bad`): the overlap could not be checked. A salary list not set yet stops nothing (§2).
 2. **How** (§2): each code alone (the report's sort-code cut from and to the same code, verified live on 29.11) and each
@@ -300,7 +300,7 @@ def _codes(revenue_text: Optional[str], salary_text: Optional[str]) -> tuple:
     state, codes = revenue_codes(revenue_text, salary)
     if state == "missing":
         return None, {"ok": False, "skipped": False, "reasons": ["revenue_codes_not_set"], "months": {},
-                      "detail": "LEDGER_REVENUE_CODES is not set (a Replit Secret: the revenue sort codes, a comma list)"}
+                      "detail": "LEDGER_REVENUE_CODES is empty (app/config.py: the revenue sort codes, a comma list)"}
     if state == "bad":
         return None, {"ok": False, "skipped": False, "reasons": ["revenue_codes_bad"], "months": {},
                       "detail": f"LEDGER_REVENUE_CODES is not a list of sort codes, names more than {MAX_REVENUE_CODES}, "

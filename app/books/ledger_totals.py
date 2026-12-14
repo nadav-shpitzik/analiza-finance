@@ -16,8 +16,9 @@ Never kept: an account's name, details, a reference, a counter-account, a cost c
 
 **The merge (the owner's decision, 26.11): salaries, and every line few accounts fill, are one line a month.** A month's
 line goes into the merged line when
-1. its sort code is a salary code: listed explicitly in LEDGER_SALARY_CODES (a Replit Secret, chosen from the dry
-   listing), never guessed by a name. Until the list is set, a run stores nothing (`salary_codes_not_set`);
+1. its sort code is a salary code: listed explicitly in LEDGER_SALARY_CODES (app/config.py, fixed in code since 14.12,
+   chosen from the dry listing and the account index), never guessed by a name. An empty list stores nothing
+   (`salary_codes_not_set`);
 2. it has fewer than MIN_ACCOUNTS (3) distinct accounts (`small`): a code that holds one person's account exposes their
    monthly amount (ADR-0187 "שארית ידועה");
 3. its debit or its credit is thin (`side`, `_thin`), and the whole line moves. A side is filled by the accounts whose sum

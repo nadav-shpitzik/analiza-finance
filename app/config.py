@@ -6,6 +6,10 @@ starts on Demo and moves to the real company by changing WIZ_COMPANY, a
 deliberate one-line act. DATABASE_URL comes with the Repl's Postgres (the
 workspace and the deployment each have their own); it carries a password, so
 it is only ever reported as set or not.
+
+The ledger's two lists of sort codes are not secrets and are fixed here, in code (Nadav 14.12: "יותר קל לשנות קוד ולפרוס
+מאשר ידנית סודות"; the docs repo's norm of 10.12: only a secret goes to Secrets). A change to either is a commit and a
+Republish. The environment is never read for them, so a Secret of the same name left in Replit changes nothing.
 """
 
 from __future__ import annotations
@@ -24,6 +28,17 @@ COMPANIES = {
 DEFAULT_SERVER = "lb19.wizcloud.co.il"
 DEFAULT_COMPANY = "demo"
 _SERVER_RE = re.compile(r"^lb\d+\.wizcloud\.co\.il$")
+
+# The ledger's sort codes (the docs repo's runbook hashavshevet-ledger-report-for-the-api.md §6, read 14.12 off the account
+# index Chava sent; every code is a number, never a name or a range). Comma lists, read by app/books/ledger_totals.py
+# `salary_codes` / `revenue_codes`; /health says set, missing or bad of each, never the list.
+# The salary codes (B3, ADR-0187 §3): salaries and their liabilities, employees, loans to employees, lecturers. Their lines
+# go into the month's merged line, whatever their size.
+LEDGER_SALARY_CODES = "201,204,206,207,208,220,250,820"
+# The revenue codes (ADR-0206 §1; Chava's answer of 14.12): kept per account and month, and left out of B3's lines. A code
+# on both lists makes the revenue list bad (`revenue_codes_bad`), and a run stores nothing until a dry listing of exactly
+# these codes ended whole and named an account (`revenue_codes_not_listed`).
+LEDGER_REVENUE_CODES = "700,710,720"
 
 
 @dataclass(frozen=True)
@@ -47,13 +62,12 @@ class Config:
     # The ledger report's External file (B3, ADR-0187 §6): the whole JSON of "כרטסת לאנליזה" as one Replit Secret, never in
     # git. Its `datafile` is the report itself. /health says set, missing or bad (app/books/ledger.py), never a field of it.
     ledger_report: str = field(default="", repr=False)
-    # The ledger's salary codes (B3, the owner's decision of 26.11): a comma list of sort codes, chosen by a person from the
-    # dry listing and never guessed by a name. Their lines go into the month's merged line (app/books/ledger_totals.py);
-    # until it is set a run stores nothing. /health says set, missing or bad, never the list.
+    # The ledger's salary codes (B3, the owner's decision of 26.11): LEDGER_SALARY_CODES above, fixed in code since 14.12.
+    # Their lines go into the month's merged line (app/books/ledger_totals.py); an empty list stores nothing. The default
+    # here is only a Config built by hand (a test); `load` always gives the list.
     ledger_salary_codes: str = field(default="", repr=False)
-    # The ledger's revenue codes (ADR-0206 §1, 09.12): a comma list of sort codes, set by a person (Chava's answer) and never
-    # guessed by a name or a range. Their accounts are kept per account and month (app/books/ledger_revenue.py), and B3
-    # leaves them out of its lines. A code on the salary list too makes it bad. /health says set, missing or bad, never it.
+    # The ledger's revenue codes (ADR-0206 §1, 09.12): LEDGER_REVENUE_CODES above, fixed in code since 14.12. Their accounts
+    # are kept per account and month (app/books/ledger_revenue.py), and B3 leaves them out of its lines.
     ledger_revenue_codes: str = field(default="", repr=False)
 
     @property
@@ -88,7 +102,8 @@ def load(env: Optional[Mapping[str, str]] = None) -> Config:
         # trimmed: a newline pasted with a secret is a 401 on every open with nothing on screen to say why
         monday_client_secret=(env.get("MONDAY_CLIENT_SECRET") or "").strip(),
         ledger_report=(env.get("WIZ_LEDGER_REPORT") or "").strip(),
-        ledger_salary_codes=(env.get("LEDGER_SALARY_CODES") or "").strip(),
-        ledger_revenue_codes=(env.get("LEDGER_REVENUE_CODES") or "").strip(),
+        # fixed in code, never the environment's (the docstring): read at each load, so a test may set the module's value
+        ledger_salary_codes=LEDGER_SALARY_CODES,
+        ledger_revenue_codes=LEDGER_REVENUE_CODES,
     )
 

@@ -40,12 +40,15 @@
 | `MONDAY_TOKEN` | **כן**, ב-Secrets של ה-Repl | טוקן monday לקריאה בלבד (R0, ושולחן הכספים) |
 | `MONDAY_CLIENT_SECRET` | **כן**, ב-Secrets של ה-Repl | ה-Client Secret של אפליקציית monday: מאמת את ה-sessionToken של התצוגה "כספים" (D1) |
 | `WIZ_LEDGER_REPORT` | **כן**, ב-Secrets של ה-Repl | קובץ ה-External של דוח הכרטסת, כל ה-JSON כמחרוזת אחת (B3). ‏`/health` אומר רק `set`, ‏`missing` או `bad` |
-| `LEDGER_SALARY_CODES` | **כן**, ב-Secrets של ה-Repl | קודי המיון של השכר, רשימה מופרדת בפסיקים (`731,610`), שנבחרת מתוך הרשימה היבשה (B3). בלעדיה ריצה לא שומרת דבר. ‏`/health` אומר רק `set`, ‏`missing` או `bad`, אף פעם לא את הרשימה |
 | `GITHUB_DEPLOY_TOKEN` | **כן**, סוד חשבון של Replit, מקושר לאפליקציה | קריאת `main` מ-GitHub בבנייה |
 | `WIZ_COMPANY` | לא | `demo` (ברירת מחדל, `wizdb2245n4`) או `analiza` (`wizdb2245n5`, אנליזה מודיעין סייבר) |
 | `WIZ_SERVER` | לא | ברירת מחדל `lb19.wizcloud.co.il` |
 
 מתחילים מ-Demo. המעבר לחברה האמיתית הוא שינוי משתנה אחד, במכוון.
+
+קודי המיון של השכר ושל ההכנסות אינם סודות ואינם משתני סביבה: הם קבועים בקוד, `LEDGER_SALARY_CODES` ו-`LEDGER_REVENUE_CODES`
+ב-`app/config.py` (נדב, 14.12: "יותר קל לשנות קוד ולפרוס מאשר ידנית סודות"). שינוי ברשימה הוא קומיט ו-Republish, וסוד באותו שם
+שנשאר ב-Replit אינו משנה דבר. ‏`/health` אומר על כל אחת רק `set`, ‏`missing` או `bad`.
 
 איך מתחברים (מתיעוד הספק): `GET /createSession/<טוקן>/<wizdb>` מחזיר מחרוזת התחברות ל-24 שעות, וכל קריאה
 אחרת היא POST עם `Authorization: Bearer <מחרוזת>`. **הטוקן נוסע בתוך ה-URL**, ולכן השירות לא רושם ולא מחזיר
@@ -206,7 +209,7 @@ curl -s -X POST https://analiza-finance.replit.app/api/books/ledger/probe -H "Au
 1. `ledger_totals`: לכל חודש (לפי "תאריך", תאריך האסמכתא) ולכל קוד מיון, שורה: סך החובה, סך הזכות, מספר השורות, מספר החשבונות השונים,
    וכמה מהם במפתח שאסור לשמור (`masked_keys`). **אבל רק שורה שעומדת בפני עצמה.** לפי ההכרעה של 26.11, כל השאר נכנס לשורה אחת מאוחדת
    לחודש, בקוד מיון `-1` ובשם "שכר ונלווים וקודים קטנים":
-   - (א) כל קוד ב-`LEDGER_SALARY_CODES`. הקודים נבחרים במפורש, אף פעם לא מנחשים לפי שם;
+   - (א) כל קוד ב-`LEDGER_SALARY_CODES` (ב-`app/config.py`). הקודים נבחרים במפורש, אף פעם לא מנחשים לפי שם;
    - (ב) כל שורה שיש בה פחות משלושה חשבונות שונים: קוד כזה חושף את הסכום של אדם אחד (ADR-0187, "שארית ידועה");
    - (ג) כל שורה שצד אחד שלה, חובה או זכות, דל. השורה עוברת כולה. צד ממולא בחשבונות שהסכום שלהם בו אינו אפס, והוא דל כש:
      (1) אחד או שניים ממלאים אותו; או (2) הסכום שלו אינו אפס, והסכום של חשבון אחד, או של שני חשבונות, קרוב אליו בפחות מעשירית שלו
@@ -272,7 +275,7 @@ curl -s -X POST https://analiza-finance.replit.app/api/books/ledger/probe -H "Au
 `company`) נדחה. התשובה תמיד 200, בקופסה של הסבב: `ok`, ‏`skipped`, ‏`reasons` מרשימה סגורה (`RUN_REASONS`), ולכל חודש `rows`,
 ‏`sort_codes`, ‏`kept_lines`, ‏`merged_codes`, ‏`merged`, ‏`merged_by` (כמה קודים נכנסו בגלל שכר, `salary`, בגלל מעט חשבונות, `small`,
 בגלל צד דל, `side`, ובגלל המאזן, `balance`), ‏`masked_keys`, ‏`batch_9998_rows`, ‏`cut`, ‏`parts`, ‏`stored` ולמה לא. ספירות בלבד, אף
-סכום. **בלי `LEDGER_SALARY_CODES` ריצה קוראת וסופרת, ולא שומרת דבר** (`salary_codes_not_set`; רשימה שאינה רשימה של מספרים היא
+סכום. **כש-`LEDGER_SALARY_CODES` ריקה ריצה קוראת וסופרת, ולא שומרת דבר** (`salary_codes_not_set`; רשימה שאינה רשימה של מספרים היא
 ‏`salary_codes_bad`). מייק יקרא לה כל לילה (עוד לא מחובר).
 
 **הרשימה היבשה** היא אותה קריאה עם `"dry": true`: `{"months": ["2026-09", "2026-10"], "dry": true}`. היא קוראת את החודשים באותה דרך ולא
@@ -300,8 +303,8 @@ curl -s -X POST https://analiza-finance.replit.app/api/books/ledger/probe -H "Au
 curl -s -X POST https://analiza-finance.replit.app/api/books/ledger/run -H "Authorization: Bearer $BOOKS_SYNC_KEY" -H "Content-Type: application/json" -d '{"months": ["2026-08", "2026-09", "2026-10"], "dry": true}' | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), ensure_ascii=False, indent=1))'
 ```
 
-6. בוחרים מתוכה את קודי השכר (ההוצאה, וגם ההתחייבויות שלה), ומגדירים את `LEDGER_SALARY_CODES` ב-Secrets של ה-Repl, לסביבת העבודה
-   ולפריסה, ואז Republish (שינוי קוד בלבד). ‏`/health`: ‏`books.ledger.salary_codes` הוא `set`.
+6. בוחרים מתוכה את קודי השכר (ההוצאה, וגם ההתחייבויות שלה), כותבים אותם ב-`LEDGER_SALARY_CODES` ב-`app/config.py`, נוחתים
+   ב-`main` ו-Republish (שינוי קוד בלבד). נבחרו ב-14.12 מאינדקס החשבונות שחווה שלחה. ‏`/health`: ‏`books.ledger.salary_codes` הוא `set`.
 7. ריצה ראשונה:
 
 ```bash

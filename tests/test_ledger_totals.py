@@ -20,6 +20,7 @@ import httpx
 import psycopg
 import pytest
 
+from app import config
 from app.books import ledger, ledger_store, ledger_totals
 from app.books.ledger_store import LEDGER_TABLES, LedgerStore
 from app.books.ledger_totals import MERGED_CODE, MERGED_NAME, money_of, salary_codes, sort_of, storable_key, whole_of
@@ -1438,7 +1439,8 @@ def app(monkeypatch, clock):
     monkeypatch.setenv("BOOKS_SYNC_KEY", SYNC_KEY)
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
     monkeypatch.setenv("WIZ_LEDGER_REPORT", SECRET)
-    monkeypatch.setenv("LEDGER_SALARY_CODES", SALARY)
+    monkeypatch.setattr(config, "LEDGER_SALARY_CODES", SALARY)
+    monkeypatch.setattr(config, "LEDGER_REVENUE_CODES", "")  # B3 alone, as before the lists moved into the code
     monkeypatch.delenv("WIZ_COMPANY", raising=False)
     monkeypatch.delenv("WIZ_SERVER", raising=False)
     main._cache.update(at=0.0, result=None)
@@ -1607,7 +1609,7 @@ def test_health_says_the_last_run_the_months_held_and_the_salary_list_set_never_
     assert ledger_block["last_run"]["reasons"] == ["unbalanced"] and ledger_block["last_run"]["finished_at"]
     assert scan(r.text, PRIVATE) == [] and [t for t in TOTALS if t in r.text] == []
     for value, state in (("", "missing"), ("731,x", "bad"), ("731", "set")):
-        monkeypatch.setenv("LEDGER_SALARY_CODES", value)
+        monkeypatch.setattr(config, "LEDGER_SALARY_CODES", value)
         assert client.get("/health").json()["books"]["ledger"]["salary_codes"] == state
 
 

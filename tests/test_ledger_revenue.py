@@ -15,6 +15,7 @@ import httpx
 import psycopg
 import pytest
 
+from app import config
 from app.books import ledger_revenue, ledger_store, ledger_totals
 from app.books.ledger_store import LEDGER_TABLES, REVENUE_TABLES, LedgerStore
 from app.books.ledger_totals import MERGED_CODE, revenue_codes
@@ -131,6 +132,20 @@ def test_the_list_state_for_health_reads_the_salary_list_too():
     assert ledger_revenue.codes_state("410,731", SALARY) == "bad"
     assert ledger_revenue.codes_state("410,731", "") == "set"  # no salary list yet: nothing to overlap
     assert ledger_revenue.codes_state("", SALARY) == "missing"
+
+
+def test_both_lists_are_the_codes_never_the_environments_and_ship_set_and_apart(monkeypatch):
+    """Nadav 14.12: the two lists are fixed in app/config.py, not Replit Secrets. A Secret of the same name left behind
+    changes nothing, and the lists the code ships read as set, never share a code, and leave the merged line's alone."""
+    monkeypatch.setenv("LEDGER_SALARY_CODES", "731")
+    monkeypatch.setenv("LEDGER_REVENUE_CODES", "731,410")  # would be bad, and a salary code, if it were read
+    cfg = config.load({"WIZ_PRIVATE_KEY": KEY, "LEDGER_SALARY_CODES": "731", "LEDGER_REVENUE_CODES": "731,410"})
+    assert (cfg.ledger_salary_codes, cfg.ledger_revenue_codes) == (config.LEDGER_SALARY_CODES, config.LEDGER_REVENUE_CODES)
+    assert config.load().ledger_revenue_codes == config.LEDGER_REVENUE_CODES  # os.environ is not read for them either
+    state, salary = ledger_totals.salary_codes(config.LEDGER_SALARY_CODES)
+    assert state == "set" and MERGED_CODE not in salary
+    assert ledger_revenue.desk_codes(config.LEDGER_REVENUE_CODES, config.LEDGER_SALARY_CODES)[0] == "set"
+    assert not salary & revenue_codes(config.LEDGER_REVENUE_CODES)[1]
 
 
 # ---- a month, by account -------------------------------------------------------------------------------------------------
@@ -451,7 +466,7 @@ def test_the_dry_listing_counts_a_key_that_may_be_a_persons_and_never_says_it(pg
 
 @pytest.fixture
 def rapp(app, pg, monkeypatch):
-    monkeypatch.setenv("LEDGER_REVENUE_CODES", REVENUE)
+    monkeypatch.setattr(config, "LEDGER_REVENUE_CODES", REVENUE)
     listed(pg)  # the list was listed (rule 7): what a run needs before it stores
     return app
 
@@ -531,7 +546,7 @@ def test_health_says_the_list_set_the_last_run_and_the_months_never_a_total(rapp
     assert block["months"] == ["2026-10"] and block["last_run"]["ok"] is True and block["last_run"]["finished_at"]
     assert scan(r.text, PRIVATE) == [] and "3003.23" not in r.text and "6506.99" not in r.text
     for value, state in (("", "missing"), ("41x", "bad"), ("410,731", "bad"), ("410", "set")):
-        monkeypatch.setenv("LEDGER_REVENUE_CODES", value)
+        monkeypatch.setattr(config, "LEDGER_REVENUE_CODES", value)
         assert client.get("/health").json()["books"]["revenue"]["revenue_codes"] == state
 
 
@@ -779,7 +794,7 @@ def test_review_the_routes_dry_listing_is_what_lets_the_run_store_and_is_no_run(
     from app import main
 
     client, books = app
-    monkeypatch.setenv("LEDGER_REVENUE_CODES", REVENUE)
+    monkeypatch.setattr(config, "LEDGER_REVENUE_CODES", REVENUE)
     body = client.post(RUN_URL, json={"months": ["2026-10"]}, headers=AUTH).json()
     assert body["reasons"] == ["revenue_codes_not_listed"] and accounts(pg) == {}
     body = client.post(RUN_URL, json={"months": ["2026-10"], "dry": True}, headers=AUTH).json()
@@ -798,7 +813,7 @@ def test_review_health_says_a_salary_list_that_cannot_be_read_as_the_desk_does(r
     assert ledger_revenue.codes_state("410", "731,x") == "salary_bad" == ledger_revenue.desk_codes("410", "731,x")[0]
     assert ledger_revenue.codes_state("", "731,x") == "salary_bad"  # read first, as a run reads it
     client, _ = rapp
-    monkeypatch.setenv("LEDGER_SALARY_CODES", "731,x")
+    monkeypatch.setattr(config, "LEDGER_SALARY_CODES", "731,x")
     assert client.get("/health").json()["books"]["revenue"]["revenue_codes"] == "salary_bad"
     assert set(ledger_revenue.CODES_STATES) == {"set", "missing", "bad", "salary_bad"}
 

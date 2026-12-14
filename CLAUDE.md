@@ -84,9 +84,9 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   "תאריך") and sort code a line's debit, credit, rows, accounts and `masked_keys`; (b) each code's name, cleaned; (c) each
   account key's code, **only a key the copy's cleaning keeps whole with at most five digits** (`storable_key`): student cards
   are keyed by ID numbers (ADR-0173 §1), so such a key is never stored, hashed or kept, only counted. **One merged line a
-  month** (sort code `MERGED_CODE` -1, "שכר ונלווים וקודים קטנים") takes (1) the salary codes, listed explicitly in the
-  Replit Secret `LEDGER_SALARY_CODES` (a comma list, never guessed by a name; until it is set a run reads and counts and
-  stores nothing, `salary_codes_not_set`), (2) every line of fewer than three accounts, and (3) every line with a thin
+  month** (sort code `MERGED_CODE` -1, "שכר ונלווים וקודים קטנים") takes (1) the salary codes, listed explicitly in
+  `LEDGER_SALARY_CODES` in `app/config.py` (a comma list fixed in code since 14.12, never a Secret and never guessed by a
+  name; an empty list reads and counts and stores nothing, `salary_codes_not_set`), (2) every line of fewer than three accounts, and (3) every line with a thin
   side, whole: a side one or two accounts fill, or whose total (not zero) one account's sum, or two accounts' sum, holds to
   within a tenth (`REST_SHARE`: the (2, 90%) dominance rule, searched over every one and every two accounts, since two
   that cancel, +X and -X, fill a side and leave it one account's own; the review of 26.11). It stands on the same terms.
@@ -122,13 +122,14 @@ the deployment's `/health` and `/check` (0301 says where it stands).
 - **The ledger's revenue accounts (slice 2, 09.12; ADR-0206 in the docs repo, the summary-tab spec §12.4), read only:**
   `app/books/ledger_revenue.py`, its docstring the rules, kept by `app/books/ledger_store.py` in `migrations/009` (CREATE and
   ADD only: `ledger_revenue_runs`, `ledger_revenue_months`, `ledger_revenue_accounts`, and `ledger_months.excluded_codes`
-  with `excluded_run`; **a schema change: it ships in the order below**). The codes are the Replit Secret
-  `LEDGER_REVENUE_CODES` (a comma list, never a name or a range): until it is set nothing is read (`revenue_codes_not_set`),
+  with `excluded_run`; **a schema change: it ships in the order below**). The codes are `LEDGER_REVENUE_CODES`
+  in `app/config.py` (a comma list fixed in code since 14.12, never a Secret, a name or a range; Nadav: "יותר קל לשנות קוד
+  ולפרוס מאשר ידנית סודות"): an empty list reads nothing (`revenue_codes_not_set`),
   a code on the salary list too makes it `revenue_codes_bad`, a salary list that cannot be read stops the run
   (`salary_codes_bad`), one not set stops nothing. **A list is listed before it is stored:** a run stores nothing until a
   dry listing of exactly its codes ended whole and named an account (`revenue_codes_not_listed`;
   the listing is a `dry` row of the run log, its months and codes only; a quiet or a future month names none, 13.12), so a
-  salary code typed in while `LEDGER_SALARY_CODES` is not set shows its accounts' names to a person before any sum is
+  salary code put in the list while `LEDGER_SALARY_CODES` is empty shows its accounts' names to a person before any sum is
   kept. Each code alone and each month alone, from the same report as B3; kept per month and account: its
   key, cleaned name, code, debit, credit and rows, never a row. A key the copy's cleaning would not keep whole (masked, six
   digits or more, empty) refuses the month (`personal_key`, counted, never said); a month is whole or nothing (`outside`,
