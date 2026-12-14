@@ -35,9 +35,10 @@ THE RULES.
    net before VAT; its share of the side's net. The largest first.
 6. THE SPLIT (her ב): each side's net before VAT and its share of the three together. The students' net here is before
    VAT, the books' own `total_excl`, never their with-VAT net divided. Her file does divide: each document's total with
-   VAT by 1.18, rounded to the agora, so her students' sum may stand an agora a document above or below this one (read
-   live 14.12: November 2026, 23 students' documents, 1.18 above this one in all; the companies' are equal). Nadav
-   14.12: the books' own figure stands, so the month's gap is 1,270.01 where hers says 1,271.19.
+   VAT by 1.18, rounded to the agora. The two agree, since `total_excl` is after the document's own discount
+   (app/books/parse.py `_after_discount`): read live 14.12, every document with VAT holds its total with VAT over 1.18 to
+   the agora. Until that fix 23 of November 2026's students' documents stood 1.18 apart in all, which read as a method
+   (Nadav 14.12: the books' own figure stands); it was the discount, so the month's gap is 1,271.19, as hers.
 7. A SHARE is a percent to one decimal, half up, of a total above zero; else None (a month of credits alone has no
    shares). Each is rounded alone, so the shares of a whole may sum to 99.9 or 100.1.
 8. A CREDIT'S MARK (`credit_marks`; the spec's §12.4), by evidence only - never by what is missing (the norm "היעדר

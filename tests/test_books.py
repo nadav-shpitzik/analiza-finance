@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
+from app.books import parse as pr
 from app.books import store as books_store
 from app.books import sync
 from app.books.parse import NEVER_STORED, ParseError, document_rows
@@ -574,6 +575,72 @@ def test_what_masking_cost_is_counted_by_field_and_reason(pg, clock, monkeypatch
     summary = run(Vendor({100: document(100, 50100, remarks="עח 50347 2026")}), pg, clock)
     assert summary["masked_fields"] == {"account_name": 1, "remarks": 1}
     assert summary["clean"] == {"numbers_masked": 2, "refs_lost": {"plain": 1}}
+
+
+# ---- the total before VAT after the document's own discount (app/books/parse.py; read live 14.12) ---------------------------
+
+
+def _raw_discounted(total, excl, discount, vat_free=0, stock_id=7, number=50007):
+    """A document as the books answer one with a header discount: the line's own total and `excl` before the discount,
+    the total with VAT after it (the shapes read live 14.12; the values are made up, never a document of the books)."""
+    body = document(stock_id, number, doc_type=2, total=total, tftalvat=excl, tftalvatfree=vat_free, DiscountPrc=discount)
+    body["DocumentDetails"][1][0].update(Price=excl, Tftal=excl)
+    return body
+
+
+def _discounted(*args, **kwargs):
+    return json.loads(json.dumps(_raw_discounted(*args, **kwargs)), parse_float=Decimal)
+
+
+@pytest.mark.parametrize("total, excl, discount, want", [
+    (3540, 2542000, 99.88198269079464, "3000.00"),        # a line hundreds of times the total, discounted by 99.9%
+    (1410, 1200, 0.4237288135593098, "1194.92"),            # a total rounded down to whole shekels
+    (7000, 5932.84, 0.010730277059400883, "5932.20"),       # the same, by a hundredth of a percent
+    # a surcharge (a negative discount) rounding up an agora: as it came it ties too, and the discount is the document's
+    (2500, 2118.64, -0.00047, "2118.65"),
+])
+def test_the_total_before_vat_is_after_the_documents_own_discount(total, excl, discount, want):
+    doc, lines, stats = document_rows(_discounted(total, excl, discount))
+    assert doc["total_excl"] == Decimal(want) and stats["discount"] == "applied"
+    assert abs(doc["total_excl"] * Decimal("1.18") - doc["total_incl"]) <= Decimal("0.05")
+    assert lines[0]["total_excl"] == Decimal(str(excl))    # a line is its own amount, before the header's discount
+
+
+def test_a_discount_of_float_residue_moves_nothing_and_is_not_counted():
+    doc, _, stats = document_rows(_discounted(650.0, round(650 / 1.18, 2), -0.0000013947))
+    assert doc["total_excl"] == Decimal(str(round(650 / 1.18, 2))) and "discount" not in stats
+    plain, _, stats = document_rows(json.loads(json.dumps(document(7, 50007)), parse_float=Decimal))
+    assert plain["total_excl"] == Decimal(str(round(650 / 1.18, 2))) and "discount" not in stats
+
+
+def test_a_discount_the_total_does_not_confirm_or_beside_a_vat_free_part_keeps_the_field_as_it_came():
+    # the total with VAT ties the field as it came: a discount it does not show is not applied
+    doc, _, stats = document_rows(_discounted(3540, 3000, 10))
+    assert doc["total_excl"] == Decimal("3000") and stats["discount"] == "untied"
+    # a VAT-free part beside a discount was never seen live: kept, and counted
+    doc, _, stats = document_rows(_discounted(1410, 1200, 0.4237288135593098, vat_free=100))
+    assert doc["total_excl"] == Decimal("1200") and doc["total_vat_free"] == Decimal("100") and stats["discount"] == "vat_free"
+
+
+def test_the_discount_is_in_what_the_copy_holds_so_a_document_read_again_is_rewritten():
+    """A copy read before the fix holds the total before the discount: the hash is over what is held, so the next read
+    (the weekly sweep) finds it changed and rewrites it - no alert, a document changed is no reason (sync.REASONS)."""
+    fixed, lines, _ = document_rows(_discounted(3540, 2542000, 99.88198269079464))
+    held = dict(fixed, total_excl=Decimal("2542000"))
+    assert pr.content_hash(held, lines) != fixed["content_hash"] == pr.content_hash(fixed, lines)
+    assert "changed" not in sync.REASONS and "discount" not in sync.REASONS
+
+
+@needs_pg
+def test_a_run_counts_what_it_did_with_each_discount(pg, clock, monkeypatch):
+    monkeypatch.setitem(sync.FIRST_ID, DEMO, 100)
+    docs = {100: _raw_discounted(3540, 2542000, 99.88198269079464, stock_id=100, number=50100),
+            101: _raw_discounted(3540, 3000, 10, stock_id=101, number=50101), 102: document(102, 50102)}
+    summary = run(Vendor(docs), pg, clock)
+    assert summary["added"] == 3 and summary["discount"] == {"applied": 1, "untied": 1}
+    with psycopg.connect(pg) as conn:
+        held = dict(conn.execute("SELECT stock_id, total_excl FROM books_documents").fetchall())
+    assert held[100] == Decimal("3000.00") and held[101] == Decimal("3000")
 
 
 def test_a_number_out_of_range_or_not_finite_is_not_a_document():

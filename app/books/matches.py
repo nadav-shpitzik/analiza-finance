@@ -42,7 +42,7 @@ THE RULE (`kind_of`, `Match`, `MatchBook`), FR-L9 restated:
    14.12 (ADR-0211): of the 21 journal lines that closed an invoice from 27.11.2025, 19 moved it whole to another
    customer's card, 13 of them matched there with a receipt, and 2 were against a bank. A known limit: an invoice cancelled
    by a journal line, its refund a journal line too, reads as a move, and a receipt that names it marks it; none was read
-   live (14.12), and the question is Chava's (ADR-0211).
+   live (14.12); one read would be a question for Chava, not yet asked (ADR-0211).
 4c. A balanced match that holds an invoice-receipt's invoice row with a credit note, or with a row that is no invoice
    row and carries no number of an invoice row in it, **credits** it: settled without money, so it does not pay itself
    (`credited`; the review of 14.12, finding 1). Its own receipt half carries its number, so its own halves never credit it

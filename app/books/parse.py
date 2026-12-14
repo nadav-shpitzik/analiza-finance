@@ -4,6 +4,15 @@ getDoc answers `{"DocumentDetails": [[header], [lines]]}` (seen live 18.11). Eve
 allowlist, case-insensitively: a field the vendor adds is recorded by name in `fields_seen` and never stored
 until it is mapped here. `Address`, `City`, `Phone` and the full `email` are never stored (spec §3.2); text
 fields pass through app/books/clean.py. Money is Decimal (app/wizcloud.read_envelope parses it that way).
+
+THE TOTAL BEFORE VAT is after the document's own discount (`_after_discount`; read live 14.12). The header's `tftalvat` is
+the lines' total before the discount the header carries in `DiscountPrc`, and `Tftal`, the total with VAT, is after it: of
+the 2,596 documents in Analiza's books, every one whose totals do not tie as they come ties once the discount is applied,
+and none the other way. 101 carry a discount above five agorot - mostly a total rounded to whole shekels - and one, of
+October 2026, a line hundreds of times its own total, discounted by 99.9%, so the month's documents stood millions over
+its ledger. The document's own total before VAT, the one its ledger lines carry, is after the discount. So it is applied only when the document's total with VAT confirms it, to five
+agorot, and with no VAT-free part (never seen beside a discount); otherwise the field stays as it came, and either case
+is counted (`stats["discount"]`). A discount of float residue (1,585 documents: -0.0000014%) moves nothing.
 """
 
 from __future__ import annotations
@@ -12,7 +21,7 @@ import hashlib
 import json
 import re
 from datetime import date
-from decimal import Context, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Context, Decimal, InvalidOperation
 from typing import Any, Optional
 
 from .clean import clean, email_domain, extract_refs
@@ -60,6 +69,13 @@ LINE = {
 # Never stored, whatever they hold (spec §3.2). Listed so a test can prove it.
 NEVER_STORED = ("address", "city", "phone", "email")
 DOCUMENT_COLUMNS = tuple(col for col, _ in HEADER.values()) + ("refs_in_text",)
+# The header's discount, in percent (the module's docstring): read to set the total before VAT, never stored.
+DISCOUNT_FIELD = "discountprc"
+# How close the total with VAT must come once the discount is applied (the module's docstring): five agorot.
+DISCOUNT_TIE = Decimal("0.05")
+AGORA = Decimal("0.01")
+# What `_after_discount` did with a document's discount (stats["discount"]), counted by the run.
+DISCOUNT_OUTCOMES = ("applied", "untied", "vat_free")
 LINE_COLUMNS = tuple(col for col, _ in LINE.values())
 
 
@@ -193,12 +209,35 @@ def _map(src: dict, table: dict, stats: dict, prefix: str = "") -> dict:
     return {col: _read(lower.get(name), how, stats, prefix + col) for name, (col, how) in table.items()}
 
 
+def _after_discount(doc: dict, header: dict, stats: dict) -> None:
+    """The total before VAT after the header's discount (the module's docstring), only when the total with VAT confirms
+    it: the discount applied to `total_excl`, rounded to the agora half up, gives `total_incl` with `vat_pct` to five
+    agorot. A document with a VAT-free part and a discount is kept as it came (never seen live), and so is one the
+    discount does not tie; both are counted."""
+    discount = _number({str(k).lower(): v for k, v in header.items()}.get(DISCOUNT_FIELD))
+    excl, incl, pct = doc.get("total_excl"), doc.get("total_incl"), doc.get("vat_pct")
+    if not discount or excl is None or incl is None or pct is None:
+        return
+    net = (excl * (1 - discount / 100)).quantize(AGORA, ROUND_HALF_UP)
+    if net == excl:
+        return            # float residue (-0.0000014%): nothing to apply
+    if doc.get("total_vat_free"):
+        stats["discount"] = "vat_free"
+        return
+    if abs(net * (1 + pct / 100) - incl) > DISCOUNT_TIE:
+        stats["discount"] = "untied"
+        return
+    doc["total_excl"] = net
+    stats["discount"] = "applied"
+
+
 def document_rows(body: Any) -> tuple:
     """(document row, line rows, stats) for one getDoc answer. stats: masked (fields masked), masked_fields
     (by column), clean (what masking cost: numbers_masked, refs_lost by reason), fields_unnamed."""
     header, lines = split(body)
     stats: dict = {}
     doc = _map(header, HEADER, stats)
+    _after_discount(doc, header, stats)
     # Document numbers cited in the document's remarks and details and in its lines' details, read
     # before masking (spec §3.4 step 1): how a credit names the invoice it cancels.
     lower = {str(k).lower(): v for k, v in header.items()}

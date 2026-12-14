@@ -116,7 +116,7 @@ class _Run:
             "masked": 0, "far_hits": [], "retried": 0, "reread": 0, "held_absent": 0, "queued": 0, "stuck": 0,
             "canary": None, "drafts": 0, "rechecked": 0, "recent": 0, "swept": 0, "sweep": None, "missing": 0, "gone": 0,
             "complete": False, "failing": False, "catching_up": False, "holes": None, "missing_valid": 0, "stuck_day": 0,
-            "ok": True, "reasons": [], "alert": False, "note": None, "masked_fields": {}, "clean": {},
+            "ok": True, "reasons": [], "alert": False, "note": None, "masked_fields": {}, "clean": {}, "discount": {},
             "abandoned": self.abandoned,
         }
         self.notes: list = []
@@ -234,6 +234,8 @@ class _Run:
         s["masked"] += stats["masked"]
         _merge(s["masked_fields"], stats.get("masked_fields", {}))
         _merge(s["clean"], stats.get("clean", {}))
+        if stats.get("discount"):   # the total before VAT after the document's discount (app/books/parse.py)
+            _merge(s["discount"], {stats["discount"]: 1})
         return "doc"
 
     def _missed(self, sid: int) -> None:

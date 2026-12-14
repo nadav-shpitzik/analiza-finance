@@ -65,7 +65,10 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `box_s`) runs a copy, a full re-read and a steady tick into a throwaway Postgres inside the job and prints counts
   only (`scripts/books_check.py`): series, what the cleaning cost, id gaps, what a tick reads in its box.
   **Demo holds no documents** (every id probed, 22.11). The cleaning judges a number whole (`app/books/clean.py`'s
-  docstring is the rule); a new text field goes through it, and a new number shape comes with its test.
+  docstring is the rule); a new text field goes through it, and a new number shape comes with its test. A document's
+  `total_excl` is after its own header discount (`DiscountPrc`, a percent; `tftalvat` is before it, `Tftal` after), when
+  `Tftal` confirms it to five agorot (`parse.py` `_after_discount`; read live 14.12: one document of October 2026 stood
+  millions above its own total, and the revenue report's month with it); it is in the content hash, so a re-read rewrites.
 - **The ledger report (B3, 26.11; ADR-0187):** `app/books/ledger.py`. The definition is the External file of "כרטסת
   לאנליזה", the whole JSON as the Replit Secret `WIZ_LEDGER_REPORT`, never in git; `load_definition` finds its four parameters
   by name and `opOrigin`, never by position, and refuses in a closed word (`REASONS`). `month_parameters` sends the file's
@@ -175,7 +178,7 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   to half an agora; one of invoices and receipts only **pays** its invoices in full; one with an invoice, no receipt and a
   row that is no journal line (a credit note) **closes** it, and nothing marks it paid; one of invoices and journal lines only
   **moves** it (read live: to another customer's card, where a receipt mostly paid it, or to a bank), and marks nothing and
-  blocks nothing (a cancellation and its refund both by journal lines would read so: none read live, a question to Chava);
+  blocks nothing (a cancellation and its refund both by journal lines would read so: none read live; one read would be a question for Chava);
   one with a credit note, or a row not its own, **credits** an invoice-receipt in it, which then does not pay itself (its own
   receipt half carries its number); an invoice is judged by a match only when its number is on one row of the reading, a
   dropped card's included. A receipt sits in the reading by its card, amount and day (`receipt_rows`: no number on R-B's
