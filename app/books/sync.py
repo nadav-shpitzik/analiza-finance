@@ -18,9 +18,15 @@ A run, inside its time box, reads in this order:
 7. Of the RECENT_HELD highest ids held, the RECENT_PER_TICK read longest ago: each is read again every few ticks.
    The spec's "the last 300 ids every tick" does not fit: a read takes about 0.19 s from Replit (22.11), so 300
    would take 57 of the 60 seconds.
-8. The weekly sweep (spec §4.2.3), from its saved position, in what is left of the box: every id from the first to
+8. Of the REPARSE_HELD highest ids held, those an older rule read (last read before PARSE_SINCE), the highest id
+   first, in what is left of the box: a change to what the copy stores reaches the months the desk shows within a
+   few ticks (15.12: the discount fix reached the documents of October only with the weekly sweep). A change takes
+   at most REPARSE_HELD - RECENT_HELD reads from the sweep, which a pass can spare (REPARSE_HELD says why).
+9. The weekly sweep (spec §4.2.3), from its saved position, in what is left of the box: every id from the first to
    the high-water mark, held or not, so a document the frontier missed is found and an edit is seen. A pass that
    ends waits until a week from its start before the next one begins.
+10. The other documents an older rule read, the highest id first, in what the sweep left: once its pass is done for
+    the week, or ended in this tick.
 
 A held document that answers "not found" is missing: its first and latest miss are kept. Missed twice at least
 MISSING_CONFIRM_S apart, a draft is gone at once (at most GONE_PER_TICK a tick), and a valid document stays in every
@@ -61,6 +67,7 @@ after a crash the code saw.
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from typing import Callable, Iterable, Optional
 
 from ..wizcloud import MIN_CALL_S, NOT_FOUND, DeadlineReached, WizError
@@ -82,6 +89,19 @@ JUMPED = "jumped"  # the kind of a books_retry row for an id never read: a far p
 CANARIES = 5  # read in turn until one answers (fourth review 22.11: two deleted ones blinded every tick)
 RECENT_HELD = 300
 RECENT_PER_TICK = 100
+# A held document last read before PARSE_SINCE was read by an older rule of app/books/parse.py and clean.py, so what the
+# copy holds of it may not be what a read stores now; phases 8 and 10 read it again. 15.12: the total before VAT after
+# the document's own discount (bbfe4b3), published 07:17 UTC; its first tick began at 08:01 UTC, and none ran between.
+# PARSE_RULE is the sha256 of the two files under that rule: a test fails when they change, and a change to what the copy
+# stores then moves PARSE_SINCE to a time after its publish - its first tick costs the fewest reads; a later time reads
+# again the documents read in between, and an earlier one leaves those the old rule read in between to the weekly sweep.
+# A time still to come reads nothing until it comes.
+PARSE_SINCE = datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc)
+PARSE_RULE = "86c71cef95a0513d3a9b4ad01639c775d734525060638e04e45b3c82f79b6080"
+# Phase 8's window. A pass of the weekly sweep took about 48 ticks of a week's 70 (Make's tick durations, 7-10.12 and
+# 14.12), so the sweep can spare the at most REPARSE_HELD - RECENT_HELD reads a change of rule takes from it before its
+# pass is late; the rest is read in the time the sweep leaves (phase 10).
+REPARSE_HELD = 1000
 MISSING_CONFIRM_S = 3600  # two misses at least an hour apart (spec §4.2.5)
 MISSING_PER_TICK = 20
 GONE_PER_TICK = 5
@@ -114,7 +134,8 @@ class _Run:
             "run_id": self.run_id, "company": company, "trigger": trigger, "from_id": None, "to_id": None,
             "probed": 0, "found": 0, "added": 0, "changed": 0, "unchanged": 0, "absent": 0, "failed": {},
             "masked": 0, "far_hits": [], "retried": 0, "reread": 0, "held_absent": 0, "queued": 0, "stuck": 0,
-            "canary": None, "drafts": 0, "rechecked": 0, "recent": 0, "swept": 0, "sweep": None, "missing": 0, "gone": 0,
+            "canary": None, "drafts": 0, "rechecked": 0, "recent": 0, "reparsed": 0, "swept": 0, "sweep": None,
+            "missing": 0, "gone": 0,
             "complete": False, "failing": False, "catching_up": False, "holes": None, "missing_valid": 0, "stuck_day": 0,
             "ok": True, "reasons": [], "alert": False, "note": None, "masked_fields": {}, "clean": {}, "discount": {},
             "abandoned": self.abandoned,
@@ -472,8 +493,12 @@ class _Run:
             self.sweep(self.store.missing_due(self.company, MISSING_CONFIRM_S, MISSING_PER_TICK), "rechecked")
         if tick and not self.stopped():  # 7. the recent documents, a slice a tick
             self.sweep(self.store.recent_ids(self.company, RECENT_HELD, RECENT_PER_TICK), "recent")
-        if tick:  # 8. the weekly sweep, in what is left - with nothing left its pass still begins, so it has an age
+        if tick and not self.stopped():  # 8. the newest documents an older rule read, before the sweep
+            self.sweep(self.store.stale_ids(self.company, PARSE_SINCE, REPARSE_HELD), "reparsed")
+        if tick:  # 9. the weekly sweep, in what is left - with nothing left its pass still begins, so it has an age
             self.weekly_sweep()
+        if tick and not self.stopped():  # 10. the other documents an older rule read, in what the sweep left
+            self.sweep(self.store.stale_ids(self.company, PARSE_SINCE), "reparsed")
         self.conclude(reached)
 
     def finish(self, quiet: bool = False) -> dict:

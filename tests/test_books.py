@@ -1,7 +1,10 @@
 """The books copy (backlog 0301 B1): parsing, the run, the store, the routes."""
 
+import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import psycopg
@@ -1453,8 +1456,8 @@ def test_a_steady_tick_saves_its_unchanged_documents_in_one_message_each(pg, clo
 
 @needs_pg
 def test_a_tick_with_no_time_left_for_the_sweep_still_begins_its_pass(pg, clock, monkeypatch):
-    """When the box closed before phase 8 no row was written, so a pass that never began had no age and could never be
-    late (22.11 on the deployment: sweep null after every tick, and no reason said so)."""
+    """When the box closed before the weekly sweep (phase 8 then, 9 since 15.12) no row was written, so a pass that never
+    began had no age and could never be late (22.11 on the deployment: sweep null after every tick, and no reason said so)."""
     monkeypatch.setitem(sync.FIRST_ID, DEMO, 100)
     vendor = Vendor(books(*[(sid, 1) for sid in range(100, 140)]))
     run(vendor, pg, clock)  # the copy alone: no sweep
@@ -1489,3 +1492,156 @@ def test_a_pass_of_the_sweep_open_for_more_than_a_week_is_a_reason(pg, clock, mo
         conn.execute("UPDATE books_sweep SET pass_started_at = now() - interval '8 days'")
     again = tick(vendor, pg, clock, box_s=3.0, monotonic=one_second_a_read)
     assert again["sweep"]["new_pass"] is True and again["reasons"] == []  # an ended pass is never late: one begins
+
+
+# ---- phases 8 and 10 (15.12): the documents an older rule of the parse read, read again --------------------------------
+
+
+def older_rule(url, ids):
+    """As if the rule before PARSE_SINCE had read these documents last: two days ago."""
+    with psycopg.connect(url) as conn:
+        conn.execute("UPDATE books_documents SET last_read_at = now() - interval '2 days' WHERE stock_id = ANY(%s)",
+                     (list(ids),))
+
+
+def rule_changed(monkeypatch, days=-1):
+    monkeypatch.setattr(sync, "PARSE_SINCE", datetime.now(timezone.utc) + timedelta(days=days))
+
+
+def held(reads, low=100, high=140):
+    """The held documents a tick read, in order - not the canary (100), the frontier's misses or its probes."""
+    return [sid for sid in reads if low < sid < high]
+
+
+@needs_pg
+def test_documents_an_older_rule_read_are_read_again_the_newest_first_and_once(pg, clock, monkeypatch):
+    monkeypatch.setitem(sync.FIRST_ID, DEMO, 100)
+    monkeypatch.setattr(sync, "RECENT_PER_TICK", 0)
+    monkeypatch.setattr(sync, "REPARSE_HELD", 10)
+    vendor = Vendor(books(*[(sid, 1) for sid in range(100, 140)]))
+    first = tick(vendor, pg, clock)
+    assert first["reparsed"] == 0 and first["sweep"]["ended"] is True  # all read now; the sweep's week is done
+    older_rule(pg, range(100, 140))
+    rule_changed(monkeypatch)
+    vendor.reads.clear()
+    second = tick(vendor, pg, clock)
+    # the window (130-139) before the sweep, the rest after it, which has nothing to read this week: one order
+    assert held(vendor.reads) == list(range(139, 100, -1)) and vendor.reads[0] == 100  # the canary was one of them
+    assert second["reparsed"] == 39 and second["swept"] == 0 and second["sweep"] is None and second["ok"] is True
+    vendor.reads.clear()
+    third = tick(vendor, pg, clock)
+    assert third["reparsed"] == 0 and held(vendor.reads) == []  # each read once: none is read every tick
+
+
+@needs_pg
+def test_the_window_is_read_before_the_weekly_sweep_and_the_rest_in_what_the_sweep_leaves(pg, clock, monkeypatch):
+    monkeypatch.setitem(sync.FIRST_ID, DEMO, 100)
+    monkeypatch.setattr(sync, "RECENT_PER_TICK", 0)
+    monkeypatch.setattr(sync, "REPARSE_HELD", 10)
+    vendor = Vendor(books(*[(sid, 1) for sid in range(100, 140)]))
+    tick(vendor, pg, clock)
+    older_rule(pg, range(100, 140))
+    rule_changed(monkeypatch)
+    with psycopg.connect(pg) as conn:
+        conn.execute("UPDATE books_sweep SET pass_started_at = now() - interval '8 days'")  # a pass begins
+    vendor.reads.clear()
+    # one second a read: the canary, 50 misses and 5 probes, the window's 10, then the sweep until the box closes
+    cut = tick(vendor, pg, clock, box_s=86.0, monotonic=lambda: float(len(vendor.reads)))
+    start = cut["sweep"]["next_id"]
+    assert cut["reparsed"] == 10 and cut["sweep"]["new_pass"] is True and cut["sweep"]["ended"] is False
+    assert held(vendor.reads) == list(range(139, 129, -1)) + list(range(101, start)) and start > 111
+    older_rule(pg, range(101, 111))  # below where the pass stands: it reads them again only next week
+    vendor.reads.clear()
+    rest = tick(vendor, pg, clock)
+    # the sweep goes on from its place and ends; then, in what it left, what an older rule read below it, newest first
+    assert held(vendor.reads) == list(range(start, 140)) + list(range(110, 100, -1))
+    assert rest["sweep"] == {"next_id": 140, "ended": True, "new_pass": False} and rest["reparsed"] == 10
+    assert rest["reasons"] == []
+
+
+@needs_pg
+def test_the_window_taking_the_whole_box_still_lets_the_sweep_begin_its_pass(pg, clock, monkeypatch):
+    monkeypatch.setitem(sync.FIRST_ID, DEMO, 100)
+    monkeypatch.setattr(sync, "RECENT_PER_TICK", 0)
+    vendor = Vendor(books(*[(sid, 1) for sid in range(100, 140)]))
+    run(vendor, pg, clock)  # the copy alone: no pass yet
+    older_rule(pg, range(100, 140))
+    rule_changed(monkeypatch)
+    vendor.reads.clear()
+    cut = tick(vendor, pg, clock, box_s=66.0, monotonic=lambda: float(len(vendor.reads)))
+    assert cut["swept"] == 0 and 0 < cut["reparsed"] < 39 and cut["reasons"] == []
+    assert cut["sweep"]["new_pass"] is True and sweep_row(pg) is not None  # the pass has an age, so it can be late
+
+
+@needs_pg
+def test_a_document_missing_or_gone_is_not_read_again_every_tick(pg, clock, monkeypatch):
+    monkeypatch.setitem(sync.FIRST_ID, DEMO, 100)
+    monkeypatch.setattr(sync, "RECENT_PER_TICK", 0)
+    vendor = Vendor(books(*[(sid, 1) for sid in range(100, 140)]))
+    tick(vendor, pg, clock)
+    older_rule(pg, [135, 136, 137])
+    with psycopg.connect(pg) as conn:
+        conn.execute("UPDATE books_documents SET gone_at = now() WHERE stock_id = 137")
+    rule_changed(monkeypatch)
+    del vendor.docs[135]  # gone from the books: it answers "not found"
+    vendor.reads.clear()
+    second = tick(vendor, pg, clock)
+    assert held(vendor.reads) == [136, 135] and second["missing"] == 1 and second["reparsed"] == 2  # never 137
+    vendor.reads.clear()
+    third = tick(vendor, pg, clock)
+    # missing: its miss does not move last_read_at, so it is left to the re-check of the missing, an hour on
+    assert held(vendor.reads) == [] and third["reparsed"] == 0
+
+
+@needs_pg
+def test_a_rule_time_still_to_come_reads_nothing_until_it_comes(pg, clock, monkeypatch):
+    monkeypatch.setitem(sync.FIRST_ID, DEMO, 100)
+    monkeypatch.setattr(sync, "RECENT_PER_TICK", 0)
+    vendor = Vendor(books(*[(sid, 1) for sid in range(100, 140)]))
+    tick(vendor, pg, clock)
+    rule_changed(monkeypatch, days=1)  # set ahead of its publish: every document was read before it
+    vendor.reads.clear()
+    waiting = tick(vendor, pg, clock)
+    assert waiting["reparsed"] == 0 and held(vendor.reads) == []  # never every document, every tick
+
+
+@needs_pg
+def test_health_says_the_re_read_in_a_word_and_the_status_route_counts_it(books_app, monkeypatch):
+    client, vendor = books_app
+    auth = {"Authorization": f"Bearer {SYNC_KEY}"}
+    monkeypatch.setattr(sync, "RECENT_PER_TICK", 0)  # else the recent documents' slice reads all ten first
+
+    def glance():
+        main._cache.update(at=0.0, result=None)
+        main._store_cache.update(at=0.0, key=None, value=None)
+        return client.get("/health").json()["books"]["reparse"]
+
+    def status():
+        return client.get("/api/books/status", headers=auth).json()["reparse"]
+
+    assert client.post("/api/books/tick", headers=auth).json()["ok"] is True
+    since = sync.PARSE_SINCE.isoformat(timespec="seconds")
+    assert glance() == {"since": since, "state": "done"}  # a word, never a count: the deployment is public
+    assert status() == {"since": since, "waiting": False, "left": 0}
+    older_rule(TEST_DATABASE_URL, range(100, 110))
+    rule_changed(monkeypatch)
+    assert glance()["state"] == "pending" and status()["left"] == 10
+    rule_changed(monkeypatch, days=1)
+    assert glance()["state"] == "waiting" and status()["waiting"] is True
+    rule_changed(monkeypatch)
+    after = client.post("/api/books/tick", headers=auth).json()
+    assert after["reparsed"] == 9 and after["ok"] is True  # 100 was the canary
+    assert glance()["state"] == "done" and status()["left"] == 0
+
+
+def test_parse_since_belongs_to_the_rule_in_the_code():
+    """PARSE_RULE pins the rule PARSE_SINCE is the time of. A change to parse.py or clean.py fails here once, so the one
+    who makes it decides whether what the copy stores changed - and if it did, moves PARSE_SINCE past its publish."""
+    rule = hashlib.sha256()
+    for name in ("parse.py", "clean.py"):
+        rule.update((Path(__file__).resolve().parents[1] / "app" / "books" / name).read_bytes())
+    assert rule.hexdigest() == sync.PARSE_RULE, (
+        "app/books/parse.py or clean.py changed. If a document read again would be stored differently, set PARSE_SINCE "
+        "in app/books/sync.py to a time after this change's publish (its first tick reads the fewest again); either way "
+        f"set PARSE_RULE to {rule.hexdigest()}.")
+

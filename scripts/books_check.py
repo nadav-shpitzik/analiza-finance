@@ -28,8 +28,8 @@ from app.wizcloud import WizClient  # noqa: E402
 
 RUN_KEYS = ("from_id", "to_id", "probed", "found", "added", "changed", "unchanged", "absent", "failed", "masked",
             "far_hits", "retried", "reread", "held_absent", "queued", "stuck", "canary", "drafts", "rechecked", "recent",
-            "swept", "sweep", "missing", "gone", "complete", "catching_up", "holes", "missing_valid", "stuck_day", "ok",
-            "reasons", "note", "elapsed_s", "masked_fields", "clean")
+            "reparsed", "swept", "sweep", "missing", "gone", "complete", "catching_up", "holes", "missing_valid",
+            "stuck_day", "ok", "reasons", "note", "elapsed_s", "masked_fields", "clean")
 TEXT_COLUMNS = ("account_name", "account_key", "reference", "remarks", "details", "currency", "batch")
 
 

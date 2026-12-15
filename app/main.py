@@ -314,7 +314,8 @@ def _books_glance(cur, company: str) -> dict:
     """For the public /health: whether the last run worked and why not (a closed vocabulary), and how many numbers
     are missing - no count of documents and no number (Nadav 19.11: the deployment is public; the detail is behind
     the sync key)."""
-    from .books.store import summarize_series
+    from .books.store import reparse_glance, summarize_series
+    from .books.sync import PARSE_SINCE
 
     cur.execute(
         "SELECT finished_at, ok, complete, reasons FROM books_sync_runs WHERE company = %s ORDER BY run_id DESC LIMIT 1",
@@ -326,7 +327,9 @@ def _books_glance(cur, company: str) -> dict:
     last = None if row is None else {
         "finished_at": row[0].isoformat(timespec="seconds") if row[0] else None, "ok": row[1], "complete": row[2],
         "reasons": list(row[3] or [])}
-    return {"last_run": last, "holes": sum(x["holes"] for x in series), "series": len(series)}
+    # whether the documents an older rule of the parse read were all read again (the tick's phases 8 and 10), in a word
+    reparse = {"since": PARSE_SINCE.isoformat(timespec="seconds"), "state": reparse_glance(cur, company, PARSE_SINCE)}
+    return {"last_run": last, "holes": sum(x["holes"] for x in series), "series": len(series), "reparse": reparse}
 
 
 def store_health(cfg: config.Config, now: float) -> dict:
@@ -551,9 +554,9 @@ def books_tick(request: Request) -> JSONResponse:
 
 @app.get("/api/books/status")
 def books_status(request: Request) -> JSONResponse:
-    """The last run, the series - documents held, first and last number, holes - and books_retry - how many ids
-    wait, by kind, and the ids that keep failing - behind the sync key: document numbers and counts are no one's
-    business on a public URL."""
+    """The last run, the series - documents held, first and last number, holes - books_retry - how many ids wait, by
+    kind, and the ids that keep failing - and how many documents an older rule of the parse read wait to be read again,
+    behind the sync key: document numbers and counts are no one's business on a public URL."""
     cfg = config.load()
     refusal = _sync_key_refusal(request, cfg)
     if refusal is not None:
@@ -563,11 +566,11 @@ def books_status(request: Request) -> JSONResponse:
         with store.session(cfg.db + ":status") as s:  # its own lock id: reading never waits for a run
             if s is None:
                 return JSONResponse({"ok": False, "error": "busy"})
-            from .books.sync import MISSING_CONFIRM_S
+            from .books.sync import MISSING_CONFIRM_S, PARSE_SINCE
 
             return JSONResponse({"ok": True, "company": cfg.company, "last_run": s.last_run(cfg.db), "series": s.series(cfg.db),
                                  "retry": s.retry_summary(cfg.db), "missing": s.missing_summary(cfg.db, MISSING_CONFIRM_S),
-                                 "sweep": s.sweep_summary(cfg.db)})
+                                 "sweep": s.sweep_summary(cfg.db), "reparse": s.reparse_summary(cfg.db, PARSE_SINCE)})
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": type(exc).__name__, "detail": getattr(exc, "detail", None)})
 
