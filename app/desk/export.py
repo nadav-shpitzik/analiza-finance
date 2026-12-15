@@ -83,9 +83,17 @@ def _refund_day(field: str) -> Callable[[dict], Any]:
 
 
 def _counted_paid(r: dict) -> Decimal | None:
-    """"סכום ששולם" where it counts: a status that brought money in, with the amount typed. Elsewhere blank, so no
-    total counts it - as a cancelled company charge is (the page shows such an amount struck through)."""
+    """"סכום ששולם" where it counts: a status that brought money in, with the amount typed, and in a period's file only
+    when it came in in that period (`period_in`, view.filter_b2c: a refund of the period on a payment of another). Elsewhere
+    blank, so no total counts it - as a cancelled company charge is (the page shows such an amount struck through)."""
+    if not r.get("period_in", True):
+        return None
     return r["money_in"] if r["status_idx"] in MONEY_IN and r["paid_typed"] is not None else None
+
+
+def _counted_refund(r: dict) -> Decimal | None:
+    """"הוחזרו", in a period's file only when it went back in that period (`period_out`)."""
+    return _money_or_blank(r["refunded"]) if r.get("period_out", True) else None
 
 
 def _label(field: str) -> Callable[[dict], str]:
@@ -139,7 +147,7 @@ B2C_COLUMNS: list[tuple[str, Callable[[dict], Any], str, int]] = [
     # monday's "סכום החזר" as typed, 0 too (QA 24.11: the file wrote the counted refund under monday's name); what the
     # desk counts of it is the next column, under the page's word for it, and the total is that one's
     ("סכום החזר", lambda r: r["refund_typed"], "amount", 13),
-    (REFUNDED_WORD, lambda r: _money_or_blank(r["refunded"]), "money", 13),
+    (REFUNDED_WORD, _counted_refund, "money", 13),
     ("תאריך החזר", lambda r: day(r["refund_date"]), "date", 12),
     ("אופן החזר", _label("refund_method"), "text", 12),
     ("אסמכתת זיכוי", lambda r: r["credit_ref"], "text", 14),
@@ -314,9 +322,16 @@ def b2c_table(rows: list[dict], about: dict[str, Any], sheets: list | None = Non
     return out
 
 
+# a period's file (view.filter_b2c marks its rows): which date each amount is counted by, and why a cell may be empty
+PERIOD_SAID = ("בתקופה שנבחרה", "סכום ששולם לפי תאריך תקבול, ו%s לפי תאריך החזר. תקבול שהתקבל בתקופה אחרת "
+                                "או הוחזר בתקופה אחרת נמצא בקובץ, והסכום של התקופה האחרת ריק בו ולא נספר."
+               % REFUNDED_WORD)
+
+
 def b2c_book(rows: list[dict], about: dict[str, Any], sheets: list | None = None, with_id: bool = False) -> dict:
     """The students' file as data (`book`): its rows, "פרטים" and the books' lists; `with_id` its "ת.ז" column, empty."""
     return book("תקבולים", b2c_columns(with_id), rows, about, "תקבולי סטודנטים מתוך \"פיננסים\"",
+                     ([PERIOD_SAID] if any("period_in" in r for r in rows) else []) +
                      [("הסכומים", "כפי שהם בלוח Student Charge, כולל מע\"מ"),
                       ("תאריך תקבול", "כפי שהוקלד בלוח; כשלא הוקלד, היום שבו נוצרה השורה במאנדיי, ואז במקור "
                                       "התאריך כתוב \"תאריך יצירה\""),

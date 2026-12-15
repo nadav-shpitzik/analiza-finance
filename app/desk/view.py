@@ -437,7 +437,8 @@ LEGEND = {
                   "תקבול בשיבוץ אחד בלבד, הראשון שמתאים בסדר השיבוצים, ולכן שום תקבול לא נספר פעמיים. השיבוצים "
                   "מוסברים כאן למטה, וכל אחד גם מעל הרשימה שלו."),
         ("לטיפול", TASKS_ABOUT["b2c"]),
-        ("הכל", "כל התקבולים של התקופה שנבחרה, בכל השיבוצים, גם %s: סכום השיבוצים. הרשימה שלו מהחדש לישן."
+        ("הכל", "כל התקבולים של התקופה שנבחרה, בכל השיבוצים, גם %s: סכום השיבוצים. בתקופה: התקבולים שהתקבלו "
+                "בה, וגם תקבולים שהוחזרו בה. הרשימה שלו מהחדש לישן."
                 % _q(B2C_STATES["no_money"]["label"])),
         ("תאריך יצירה", "ליד תאריך תקבול: תאריך תקבול לא הוקלד, ולכן מוצג היום (בשעון ישראל) שבו נוצרה השורה במאנדיי. "
                        "לפיו נקבעים גם החודש והתקופה של התקבול."),
@@ -451,8 +452,12 @@ LEGEND = {
         _RELATIVE_DAYS,
         ("%s · %s" % (RECEIVED_WORD, REFUNDED_WORD),
          "סכום ששולם בתקבולים שנכנס בהם כסף (סטטוס תשלום %s), וסכום החזר מתוכם. %s בלי סכום "
-         "החזר, או עם 0, נספר כהחזר של כל סכום ששולם, והחזר לא נספר מעבר לסכום ששולם."
-         % (_quoted([PAY[k] for k in (P_PAID, P_ASKED, P_REFUNDED, P_PART)]), _q(PAY[P_REFUNDED]))),
+         "החזר, או עם 0, נספר כהחזר של כל סכום ששולם, והחזר לא נספר מעבר לסכום ששולם. בתקופה: %s לפי "
+         "תאריך תקבול, ו%s לפי תאריך החזר. החזר בלי תאריך החזר (כמו החזרים שסומנו לפני ספטמבר 2026) נספר בחודש "
+         "של התקבול. "
+         "תקבול שהתקבל בתקופה אחת והוחזר באחרת מופיע בשתיהן, ובכל אחת הסכום של התקופה האחרת באפור ולא נספר בה."
+         % (_quoted([PAY[k] for k in (P_PAID, P_ASKED, P_REFUNDED, P_PART)]), _q(PAY[P_REFUNDED]), RECEIVED_WORD,
+            REFUNDED_WORD)),
         ("מחזור", "המחזור שההרשמה מקושרת אליו; כשבהרשמה אין מחזור, המחזור של הליד מקור. יותר ממחזור אחד, או אף "
                   "אחד: בלי מחזור, ופרטי התקבול אומרים למה."),
         # QA 24.11: "...שאינה מקלידה באישור ההחזר" (Inna types them as she approves) read as "which is not typing"
@@ -1219,11 +1224,18 @@ def _b2c_row(r: dict, today: date, labels: Counter, asked: date | None = None) -
     created = local_day(r.get("created_at"))
     paid_on = day(r.get(SC["paid_date"]))
     on = paid_on or created
+    # Chava 15.12 ("החזרים בדצמבר ע"ס 3900 בלבד ... זה צריך להיות תואם ברגע שאני מעדכנת שהכסף הוחזר"): a refund is in the
+    # month it went out, its "תאריך החזר" - stamped by monday's two automations the day the status turns "תשלום הוחזר" or
+    # "הוחזר חלקי" (MON-81, the month the credit note in Hashavshevet carries) - while what came in stays in the month it
+    # came in (`month`). A refund marked before that column existed (01.09.2026) has none: it stays in its payment's
+    # month. "" on a row whose status says no money went back, whose `refunded` is 0
+    refund_month = (refund_date or on).isoformat()[:7] if s_idx in REFUNDED and (refund_date or on) else ""
     return {
         "id": str(r["id"]), "board": "sc", "name": r.get("name", ""), "created": created.isoformat() if created else "",
         # the date the desk files a payment under: "תאריך תקבול" when typed, else the day the row was created
         "paid_date": paid_on.isoformat() if paid_on else "", "date": on.isoformat() if on else "",
         "date_from": "paid" if paid_on else "created", "month": on.isoformat()[:7] if on else "",
+        "refund_month": refund_month,
         "status": s_label, "status_idx": s_idx, "type": r.get(SC["ctype"], "") or "", "channel": r.get(SC["channel"], "") or "",
         "invoice": invoice, "receipt": r_label, "receipt_idx": r_idx,
         "money_in": money_in, "refunded": refunded, "net": money_in - refunded,
@@ -1363,25 +1375,56 @@ def build_b2c(sc_rows: list[dict], cohort_rows: list[dict], enrollments: list[di
     return rows, notes
 
 
-def _state_numbers(rows: list[dict]) -> dict[str, dict]:
+# A payment's money has two dates (Chava 15.12): what came in is in the month of its "תאריך תקבול" (`month`), what went
+# back in the month of its "תאריך החזר" (`refund_month`, _b2c_row). A period holds every payment one of the two falls in -
+# so the list of a month holds its payments and its refunds, each payment once, in its one state, and the states still
+# add up to "הכל" - and counts in it only the money of its own months: "התקבלו" by the first date, "הוחזרו" by the second.
+# The list's totals, its Excel file and the page (finance.js scFilter, `periodHolds`) read a period by these three.
+def in_period(row: dict, months) -> bool:
+    return not months or row["month"] in months or bool(row["refund_month"]) and row["refund_month"] in months
+
+
+def counts_in(row: dict, months) -> bool:
+    """Whether what came in on the payment ("התקבלו", `money_in`) is the period's."""
+    return not months or row["month"] in months
+
+
+def counts_out(row: dict, months) -> bool:
+    """Whether what went back on the payment ("הוחזרו", `refunded`) is the period's."""
+    return not months or row["refund_month"] in months
+
+
+def period_money(row: dict, field: str, months) -> Decimal:
+    """A payment's amount of `field` as a period counts it: `money_in` by its month, `refunded` by its refund's; any other
+    (`credit_approved`, an approval rather than money that moved) wherever the payment is listed."""
+    if field == "money_in" and not counts_in(row, months) or field == "refunded" and not counts_out(row, months):
+        return ZERO
+    return row[field]
+
+
+def _state_numbers(rows: list[dict], months=()) -> dict[str, dict]:
     out = {}
     for key, spec in B2C_STATES.items():
         rs = [x for x in rows if x["state"] == key]
-        out[key] = {"count": len(rs), "money": _dsum(x[spec["money"]] for x in rs),
-                    "money_in": _dsum(x["money_in"] for x in rs), "refunded": _dsum(x["refunded"] for x in rs)}
+        out[key] = {"count": len(rs), "money": _dsum(period_money(x, spec["money"], months) for x in rs),
+                    "money_in": _dsum(period_money(x, "money_in", months) for x in rs),
+                    "refunded": _dsum(period_money(x, "refunded", months) for x in rs)}
     return out
 
 
 def b2c_periods(rows: list[dict]) -> list[dict]:
     """The periods a bookkeeper reads by: everything, each month, and the two-month VAT periods (Jan-Feb ...).
-    Each carries its state counts and money, computed here once - the page only shows them."""
-    months = sorted({x["month"] for x in rows if x["month"]}, reverse=True)
+    Each carries its state counts and money, computed here once - the page only shows them. A month is listed when
+    something came in or went back in it (`in_period`)."""
+    months = sorted({x["month"] for x in rows if x["month"]} | {x["refund_month"] for x in rows if x["refund_month"]},
+                    reverse=True)
 
     def period(key: str, label: str, kind: str, ms: list[str]) -> dict:
-        rs = [x for x in rows if not ms or x["month"] in ms]
+        rs = [x for x in rows if in_period(x, ms)]
         return {"key": key, "label": label, "kind": kind, "months": ms, "count": len(rs), "students": len({x["person"] for x in rs}),
-                "money_in": _dsum(x["money_in"] for x in rs), "refunded": _dsum(x["refunded"] for x in rs),
-                "states": _state_numbers(rs)}
+                "money_in": _dsum(period_money(x, "money_in", ms) for x in rs),
+                "refunded": _dsum(period_money(x, "refunded", ms) for x in rs),
+                "states": _state_numbers(rs, ms)}
 
     out = [period("", "כל התקופה", "all", [])]
     for m in months:
@@ -1465,13 +1508,16 @@ def sort_b2c(rows: list[dict], state: str) -> list[dict]:
 def filter_b2c(b2c: dict, state: str, period: str, q: str) -> list[dict]:
     """The list as the page shows it, in its order: a state ('' all, 'tasks' every task state and every row the books
     mark from 25.10.2026 on - `books_task`, D3 - or one key), a period key, and the search box. The Excel file is built
-    from this."""
+    from this. In a period, each payment carries whether its money in and its refund are the period's (`period_in`,
+    `period_out`: `in_period`), which the totals and the file count by, as the page does."""
     months = period_months(period)
     if state and state != "tasks" and state not in B2C_STATES:
         raise ValueError("unknown state")
     keep = set(TASK_STATES) if state == "tasks" else ({state} if state else set(B2C_STATES))
     rows = [x for x in b2c["rows"] if (x["state"] in keep or (state == "tasks" and x.get("books_task")))
-            and (not months or x["month"] in months) and b2c_matches(x, q)]
+            and in_period(x, months) and b2c_matches(x, q)]
+    if months:
+        rows = [dict(x, period_in=counts_in(x, months), period_out=counts_out(x, months)) for x in rows]
     return sort_b2c(rows, state if state in B2C_STATES else "")
 
 
@@ -1741,13 +1787,15 @@ def b2b_by_customer(rows: list[dict], billing: dict[str, dict] | None = None) ->
 
 
 # the list's totals, for whatever the page filtered (Nadav 10.11 "תעשה את 6"): summed here, never in the page
-B2C_TOTALS = ("money_in", "refunded", "credit_approved")
+B2C_TOTALS = ("money_in", "refunded", "credit_approved")   # list_totals("b2c"), each counted by its period
 B2B_TOTALS = ("amount", "open_money", "paid_so_far", "balance")
 
 
 def list_totals(tab: str, rows: list[dict]) -> dict[str, Decimal]:
-    if tab == "b2c":
-        return {f: _dsum(x[f] for x in rows) for f in B2C_TOTALS}
+    if tab == "b2c":   # a period's list (filter_b2c) counts only the money of its months
+        return {"money_in": _dsum(x["money_in"] for x in rows if x.get("period_in", True)),
+                "refunded": _dsum(x["refunded"] for x in rows if x.get("period_out", True)),
+                "credit_approved": _dsum(x["credit_approved"] for x in rows)}
     if tab == "b2b":
         live = [x for x in rows if x["state"] != "cancelled"]
         part = [x for x in live if x["state"] == "partial"]

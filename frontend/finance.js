@@ -246,6 +246,11 @@
  *      figure it qualifies (`notes_said` by part, a company's its own), how much of the past due and of each box is dated
  *      by the demand day for want of terms (`no_terms`), the year before in the table with its own total (`last_year`), and
  *      how many receipts have waited a week or more (`receipts.late`).
+ * A period's two dates (15.12; Chava: "החזרים בדצמבר ע"ס 3900 בלבד ... זה צריך להיות תואם ברגע שאני מעדכנת שהכסף הוחזר"):
+ *      a refund is in the month of its "תאריך החזר", what came in stays in the month of its "תאריך תקבול". A payment is in a
+ *      period by either (scFilter, the server's in_period), and an amount of another period is drawn grey with when it
+ *      counted (`PERIOD_SHOWN`, otherPeriod); a period's list that holds a refund of the period shows "הוחזרו" beside
+ *      "סכום ששולם" (`period_refunded`). The figures, the tiles and the totals row are the server's, by the same rule.
  *
  * Drawn by desk.js on the board view, into #fin-root, from /api/desk - which answers a tab only to
  * the members of the board it reads. This file adds no money up: every amount comes from the server's one
@@ -501,6 +506,7 @@
        why, when it is pointed at (QA 26.11, F: the title named the status and not the reason) */
     received: { h: "סכום ששולם", n: 1, t: "money_in", c: function (r) {
       if (r.paid_typed == null) { return NOT_SET; }
+      if (r.counted && !periodHolds(r.month)) { return otherPeriod(money2(r.money_in), "התקבל", r.month); }
       return r.counted ? money2(r.money_in) : "<s class=\"fin-subtle\" title=\"" + esc(uncountedWhy(r)) + "\">" + money2(r.paid_typed) + "</s>";
     } },
     channel: { h: "ערוץ תשלום", xs: 1, c: function (r) { return lbl(r, "channel"); } },
@@ -527,9 +533,19 @@
        it, said by the asterisk under the list. Its word is the desk's "הוחזרו", as the tab's figure and the Excel file
        call it (QA 24.11): under "סכום החזר" it read as monday's column, which the details show as it is */
     refunded: { h: "הוחזרו", n: 1, t: "refunded", c: function (r) {
+      var back = r.refund_month || r.month;   /* a view of before 15.12 has no refund month: its payment's, as it was */
+      if (num(r.refunded) && !periodHolds(back)) {
+        return otherPeriod(money2(r.refunded) + (refundGuessed(r) ? "*" : ""), "הוחזר", back);
+      }
       return refundGuessed(r) ? "<span class=\"fin-subtle\" title=\"סכום החזר ריק או 0: מוצג כל סכום ששולם\">" + money2(r.refunded) + "*</span>"
         : money2(r.refunded);
     } },
+    /* 15.12: in a period's list that holds a refund of the period, the refund beside what came in, so a payment listed for
+       its refund alone shows why it is there (its "סכום ששולם" grey, of another period). Every other list keeps its
+       columns: no period chosen, a search, or no refund of the period among its rows */
+    period_refunded: { h: "הוחזרו", n: 1, t: "refunded",
+      opt: function (r) { return !!PERIOD_SHOWN && num(r.refunded) > 0 && periodHolds(r.refund_month || r.month); },
+      c: function (r) { return num(r.refunded) ? COLS.refunded.c(r) : NOT_SET; } },
     account: { h: "חברה", c: function (r) { return r.ctx.account ? esc(r.ctx.account) : NOT_SET; } },
     deal: { h: "עסקה", xs: 1, c: function (r) { return r.ctx.deal ? esc(r.ctx.deal) : NOT_SET; } },
     /* FR-D3 as a mark (30.11): under the charge's name, what the books say of its payment - red, in the server's words. The
@@ -594,8 +610,9 @@
   var B2_SORT = { overdue: "-days_late", open: "due", "": "-demand", paid: "-demand", cancelled: "-demand", pending: "-demand" };
   /* the students list's columns, by the state chosen: a refund is read by its refund fields */
   var SC_COLS = {
-    "": ["date", "student", "rep", "cohort", "received", "channel", "invoice", "receipt", "state", "open"],
-    exception: ["date", "student", "rep", "cohort", "received", "to_refund", "channel", "invoice", "receipt", "notes", "open"],
+    "": ["date", "student", "rep", "cohort", "received", "period_refunded", "channel", "invoice", "receipt", "state", "open"],
+    exception: ["date", "student", "rep", "cohort", "received", "period_refunded", "to_refund", "channel", "invoice", "receipt",
+      "notes", "open"],
     refund_to_execute: ["asked", "last_day", "planned", "student", "cohort", "to_refund", "method", "received", "invoice", "open"],
     refunded: ["refund_date", "last_day", "planned", "student", "cohort", "refunded", "method", "invoice", "credit_ref", "open"]
   };
@@ -831,7 +848,8 @@
     var out = rows.filter(function (r) {
       /* D3: "לטיפול" holds a row the books mark from 25.10.2026 on, in its own state (`books_task`) */
       var keep = st === "tasks" ? !!tasks[r.state] || !!r.books_task : (!st || st === r.state);
-      return keep && (!periodKey || !!months[r.month]) && scMatch(r, q);
+      /* 15.12: in a period by either of its dates, what came in or what went back (app/desk/view.py in_period) */
+      return keep && (!periodKey || !!months[r.month] || (!!r.refund_month && !!months[r.refund_month])) && scMatch(r, q);
     });
     var one = st && st !== "tasks" ? st : "";
     if (one === "refund_to_execute") { return out.slice().sort(byRefundKey); }
@@ -853,6 +871,21 @@
   function idsOf(rows) { var out = {}; rows.forEach(function (r) { out[r.id] = true; }); return out; }
   /* while a searched list is drawn: its rows outside the open list, by id (null when no search is drawn) */
   var OUTSIDE = null;
+  /* 15.12 (Chava: "החזרים בדצמבר ע\"ס 3900 בלבד"): while a period's list is drawn, its months (null otherwise, and under a
+     search, which goes over every period). A payment is in a period by either of its two dates (app/desk/view.py
+     in_period), and its money counts only in its own month: what came in by "תאריך תקבול" (`month`), what went back by
+     "תאריך החזר" (`refund_month`). An amount of another period is drawn grey, saying when it was counted, and the totals
+     row - the server's, list_totals - leaves it out, as the period's figures do */
+  var PERIOD_SHOWN = null;
+  function periodHolds(month) { return !PERIOD_SHOWN || !!PERIOD_SHOWN[month]; }
+  function monthLabel(month) {
+    var p = (VIEW.b2c.periods || []).filter(function (x) { return x.key === month; })[0];
+    return p ? p.label : month;
+  }
+  function otherPeriod(html, verb, month) {
+    return "<span class=\"fin-subtle fin-otherp\" title=\"" + esc(verb + " ב" + monthLabel(month) + ": נספר שם, לא בתקופה שנבחרה") +
+      "\">" + html + "</span>";
+  }
   function whereMark(r) {
     if (!OUTSIDE || !OUTSIDE[r.id]) { return ""; }
     return " <span class=\"fin-where\" title=\"" + esc("מחוץ לרשימה הפתוחה") + "\">" +
@@ -1162,10 +1195,12 @@
     var figures = scFigures(v, p);
     /* an asterisk is explained under the list that shows it, and only when it does */
     var guessed = cols.indexOf("refunded") !== -1 && rows.some(refundGuessed);
+    PERIOD_SHOWN = null;
+    if (!q && state.sc.period) { PERIOD_SHOWN = {}; state.sc.period.split("+").forEach(function (m) { PERIOD_SHOWN[m] = 1; }); }
     var list = rows.length ? table(rows, cols, detailHtml, null, exportable() ? tot : null) + listNotes([
       guessed && "* בסטטוס תשלום \"תשלום הוחזר\", כאשר סכום החזר ריק או 0, כל סכום ששולם נספר כהחזר."])
       : empty(q ? "אין תקבולים שמתאימים לחיפוש." : key === "tasks" ? "אין תקבולים לטיפול." : "אין כאן תקבולים.");
-    OUTSIDE = null;
+    OUTSIDE = null; PERIOD_SHOWN = null;
     /* the books' list first: a batch pressed there floats in its panel, and the list's own box then draws none (D4) */
     POP_IN_BOOKS = false;
     var books = key === "tasks" && !q ? booksHtml("b2c") : "";
@@ -3834,6 +3869,8 @@
          month the period it is listed under (D4's review: it stayed under the old period until that reading) */
       if (w.fields.paid_date && row.paid_date === w.fields.paid_date) {
         row.date = row.paid_date; row.date_from = "paid"; row.month = row.paid_date.slice(0, 7);
+        /* a refund with no "תאריך החזר" is in its payment's month (app/desk/view.py _b2c_row `refund_month`) */
+        if (row.refund_month && !row.refund_date) { row.refund_month = row.month; }
       }
       row.written = true;
     });

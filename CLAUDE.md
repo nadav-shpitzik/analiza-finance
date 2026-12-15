@@ -236,6 +236,16 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   memory, `desk_readings`, the page and the Excel file agree (Nadav 24.11). The SDK is analiza-metrics' copy (its sha256 is pinned by a test). uvicorn's access line never carries a query string (`NoQueryInAccessLog`: a sessionToken, a search, a signed link). Every answer of
   1,000 bytes or more goes gzipped to a client that asks (`gzip_answers`, inside `security_headers`; QA 26.11: the desk's
   answer is about 1 MB), never the Excel file (an xlsx is a zip); the browser tests' stub serves it the same way.
+- **A payment's two dates (15.12; Chava: "החזרים בדצמבר ע"ס 3900 בלבד ... זה צריך להיות תואם ברגע שאני מעדכנת שהכסף
+  הוחזר"):** what came in is in the month of its "תאריך תקבול" (`month`, else the day it was made), what went back in the
+  month of its "תאריך החזר" (`refund_month`, monday's automations stamp it with the status, MON-81; none, as on every refund
+  marked before 01.09.2026: its payment's month). A period holds every payment one of the two falls in, once and in its one
+  state, and counts only its own months' money (view.py `in_period`, `counts_in`, `counts_out`, `period_money`): the
+  periods' figures and tiles, `filter_b2c`'s `period_in`/`period_out`, `list_totals`, the file (an amount of another period
+  is an empty cell, `PERIOD_SAID` in "פרטים"), "לטיפול" (`books._tasks_of`), the summary's months and cut, and the page
+  (`scFilter`; an amount of another period grey, its title where it counts, `PERIOD_SHOWN`, `otherPeriod`; a period's list
+  holding a refund of the period shows "הוחזרו" beside "סכום ששולם", `period_refunded`). Under a search
+  there is no period. Tests: `tests/test_desk_refund_month.py` (Chava's December in small, every tie, the page by node).
 - **The desk's page (D2):** `frontend/finance.js` and `finance.css` are analiza-metrics' (da671b2), ported faithfully (what
   changed is listed at the top of `finance.js`); `frontend/desk.js` mounts them (the SDK, the sessionToken, `monday` whenever
   monday supplied a context, `board` only for the two charge boards), and `/desk/?check=1` draws D1's self-check
@@ -606,7 +616,7 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   months) build the whole part again over those months on the server, `GET /api/desk/summary?first=&last=&taken=&books=`
   (app/desk/routes.py: both charge boards' gate, 400 `bad_filter`, `other_reading` when the reading or the books' key is
   not the server's, a crash `not_built`): a charge is in by its rule-2 month (one of no month in no cut), the students'
-  money by "תאריך תקבול" (said under the revenue), the vouchers and the small cards out. The page (finance.js
+  money in by "תאריך תקבול" and their refunds by "תאריך החזר" (said under the revenue), the vouchers and the small cards out. The page (finance.js
   `sumForecast`, `sumCut`) asks it once per [months, reading, books key] (`SUM_CUT`), says it while on its way and when it
   failed ("לנסות שוב"), reloads the desk once per cut on `other_reading` (`SUM_CUT_AGAIN`), and on a refresh keeps the last
   cut of the same months until its own lands (`SUM_CUT_LAST`); the lists at the top are the whole part's, so a company or

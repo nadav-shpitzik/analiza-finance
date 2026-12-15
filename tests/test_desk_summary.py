@@ -385,7 +385,10 @@ def test_every_figure_ties_to_the_tabs_and_to_its_parts_on_the_readings_every_ed
     s = v["summary"]
     # the numbers of this reading, by hand (before VAT)
     assert s["months"][9]["b2b"] == D("2000") + D("10000") + D("3000") + D("600") + D("350")   # October: 3, 2, 4, 18, 19
-    assert s["months"][9]["students"] == ex(D("3540") + D("118") - D("2360"))               # 3, 4 and 9
+    # 3, 4 and 9 came in in October; 4's refund has no "תאריך החזר", so it is October's too, and 3's went back on 05.11:
+    # November's (Chava 15.12, a refund in the month it went out), beside 2 and 6 that came in then
+    assert s["months"][9]["students"] == ex(D("3540") + D("118") - D("1180"))
+    assert s["months"][10]["students"] == ex(D("2360") + D("590") - D("1180"))
     assert s["debts"]["money"] == D(
         "1000") + D("5000.00") + D("2000") + D("4000") + D("250") + D("300") + D("400") + D("250.00") + D("1500") + D(
         "600") + D("200")
@@ -512,7 +515,8 @@ def test_revenue_is_billed_charges_in_their_demand_month_and_the_students_net_pe
     assert s["revenue"]["students"] == sum((m["students"] for m in s["months"]), D(0))
     # a charge not billed is no revenue, its demand day come or not; a payment label unknown is billed all the same
     assert s["months"][9]["b2b"] == D("15950") and s["months"][10]["b2b"] == D("4000") + D("200")
-    assert s["revenue"]["month"] == s["months"][10]["total"] == D("4200") + ex(D("2360") + D("590"))
+    # November: 2 and 6 came in, and 3's refund went out on 05.11 (15.12: a refund in the month of its "תאריך החזר")
+    assert s["revenue"]["month"] == s["months"][10]["total"] == D("4200") + ex(D("2360") + D("590") - D("1180"))
 
 
 def test_rows_of_an_earlier_year_and_of_a_later_month_are_said_apart_and_their_debts_are_still_debts():

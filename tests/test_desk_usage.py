@@ -89,7 +89,7 @@ def test_every_period_and_word_with_digits_the_page_can_send_passes():
     from app.desk import view as fd
 
     months = ["%d-%02d" % (y, m) for y in (2025, 2026) for m in range(1, 13)]
-    keys = [p["key"] for p in fd.b2c_periods([{"month": m, "person": "p", "money_in": 0, "refunded": 0, "state": ""}
+    keys = [p["key"] for p in fd.b2c_periods([{"month": m, "refund_month": "", "person": "p", "money_in": 0, "refunded": 0, "state": ""}
                                                for m in months])]
     assert "" in keys and "2026-11+2026-12" in keys and "2025-01+2025-02" in keys and len(keys) == 1 + 24 + 12
     for key in keys:

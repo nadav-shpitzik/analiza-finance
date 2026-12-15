@@ -120,7 +120,7 @@ from .view import (B2B_TASK_STATES, BOOKS_FILL_BUTTON, BOOKS_LIST_TITLE, BOOKS_U
                    P_PROBLEM, P_UNPAID,
                    RECEIPT_HOW_SAID, RECEIPT_ISSUED_SAID, RECEIPT_ISSUED_TODO, RECEIPT_LATER_SAID, RECEIPT_UNSEEN_SAID,
                    RECEIPT_UNSEEN_WHY,
-                   TASK_STATES, status_word)
+                   TASK_STATES, in_period, status_word)
 
 logger = logging.getLogger("analiza_finance.desk")
 
@@ -878,9 +878,9 @@ def public(part: dict) -> dict:
 
 
 def _tasks_of(rows: list, months: list) -> int:
+    """"לטיפול" of a period: its rows as view.in_period holds them (a refund in its month too, 15.12)."""
     keep = set(TASK_STATES)
-    return sum(1 for r in rows if (not months or r.get("month") in months)
-               and (r["state"] in keep or r.get("books_task")))
+    return sum(1 for r in rows if in_period(r, months) and (r["state"] in keep or r.get("books_task")))
 
 
 # what a row's `books` says of each mark and proposal: its words, its documents, and since R5 its evidence (what a press of

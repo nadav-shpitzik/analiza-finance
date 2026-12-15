@@ -26,7 +26,8 @@ that conversion.
 2. A CHARGE'S MONTH is the month of its "מועד דרישת תשלום"; without one, its "B2B2C Month" when that is a month
    (b2b_books.MONTH); with neither, none. That is b2b_books.row_month's fallback without its first choice: the month of the
    invoice a charge cites needs the books, and answers another question (the companies' "חשבוניות לפי חודש", ADR-0197). A
-   payment's month is the one the students' tab files it under (`month`: its "תאריך תקבול", else the day it was made).
+   payment's money is in the months the students' tab counts it in (view.in_period, 15.12): what came in by its "תאריך
+   תקבול" (`month`, else the day it was made), what went back by its "תאריך החזר" (`refund_month`, else its `month`).
 3. REVENUE ("הכנסות"): a charge whose "מצב חיוב" is "חויב" by index (view.B_BILLED), with "סכום לחיוב (ללא מע"מ)" typed,
    whatever its payment status, in its month: its amount. A charge not billed yet is no revenue, its demand day come or not
    (it is "עוד יידרש"). And the students: each month's "התקבלו" less "הוחזרו" - its period of the students' tab, the same
@@ -207,7 +208,7 @@ CUT_WORD = "חודש החשבונית"
 CUT_ALL_WORD = "כל החודשים"
 CUT_REVENUE_WORD = "הכנסות בחודשים שנבחרו"
 CUT_TOTAL_WORD = "בחודשים שנבחרו"   # after a year's total line in a cut (year_total_label)
-CUT_STUDENTS_SAID = "סטודנטים: לפי תאריך התקבול של כל תשלום, כי אין להם תאריך חשבונית במאנדיי."
+CUT_STUDENTS_SAID = "סטודנטים: התקבולים לפי תאריך התקבול וההחזרים לפי תאריך ההחזר, כי אין להם תאריך חשבונית במאנדיי."
 VOUCHERS_CUT_SAID = "השוברים לא נכללים כשנבחר %s: אין להם תאריך חשבונית." % CUT_WORD
 LATE_BOX, LATER_BOX, NO_DATE_BOX = "כבר עבר", "מאוחר יותר", "ללא מועד"
 NO_MONTH_WORD = "ללא חודש"
@@ -632,13 +633,18 @@ def build_summary(srows: list[dict], periods: list[dict], brows: list[dict], coh
     counted: dict[str, int] = defaultdict(int)
     apart_students = {k: ZERO for k in OUTSIDE}   # rule 15: nothing outside the table in a cut
     if cut is None:
-        for r in srows:
-            if r.get("counted"):
-                counted[where_of(r.get("month") or "", months)] += 1
-        undated = [r for r in srows if not r.get("month")]
+        for r in srows:   # a payment once in each place its money is (15.12: a refund by its own month)
+            where = {where_of(r.get("month") or "", months)} if r.get("counted") else set()
+            if r.get("refunded"):
+                where.add(where_of(r.get("refund_month") or "", months))
+            for w in where:
+                counted[w] += 1
+        # what came in with no month less what went back with no month (a refund's month is its payment's without a
+        # "תאריך החזר", so the two are the same rows in practice: a row is never without its day of making)
         apart_students = {"earlier": _dsum(v for k, v in student_money.items() if k < months[0]),
                           "later": _dsum(v for k, v in student_money.items() if k > months[-1]),
-                          "no_month": ex_vat(_dsum(r["money_in"] - r["refunded"] for r in undated))}
+                          "no_month": ex_vat(_dsum(r["money_in"] for r in srows if not r.get("month"))
+                                             - _dsum(r["refunded"] for r in srows if not r.get("refund_month")))}
     month_rows = []
     for m in whole["months"]:
         students = student_money.get(m["key"], ZERO)
@@ -1078,7 +1084,7 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
          + " לקוחות עסקיים: סכום לחיוב (ללא מע\"מ) של כל חיוב במצב חיוב %s, בכל סטטוס תשלום, "
          "בחודש של מועד דרישת התשלום שלו (ובלעדיו, בחודש שב-B2B2C Month). חיוב שחויב בלי סכום לא נספר, ונאמר מתחת "
          "להכנסות. חיוב שעוד לא חויב אינו הכנסה: הוא ב%s, חוץ מחיוב ב%s, שלא נספר כאן ונאמר מתחת ל%s. "
-         "סטודנטים: %s פחות %s של כל חודש בלשונית הסטודנטים, מחולק ב-%s פעם אחת לכל חודש. הסכום של השנה הוא סכום "
+         "סטודנטים: %s (לפי תאריך תקבול) פחות %s (לפי תאריך החזר) של כל חודש בלשונית הסטודנטים, מחולק ב-%s פעם אחת לכל חודש. הסכום של השנה הוא סכום "
          "החודשים שלה בטבלה. החודש עד כה: החודש הנוכחי. זה לא תזרים: חיוב נספר בחודש שבו נדרש התשלום, שולם או לא."
          % (billed, _q(TO_BE_WORD), exception, _q(EXPECTED_WORD), _q("התקבלו"), _q("הוחזרו"), vat)),
         ("חשבונית · %s" % w["invoices"],
@@ -1134,7 +1140,8 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
         (term("cut", "cut_all"),
          "הבחירה בראש הלשונית, ליד %s: חודש אחד או טווח של חודשים, לפי החודש של מועד דרישת התשלום של החיוב (ובלעדיו "
          "החודש שב-B2B2C Month). כשנבחרו חודשים, ההכנסות, חובות לקוחות, %s, %s, %s ו%s הם של החיובים של החודשים "
-         "האלה בלבד. ההכנסות של הסטודנטים לפי תאריך התקבול של כל תשלום, כי אין להם תאריך חשבונית במאנדיי. השוברים לא "
+         "האלה בלבד. ההכנסות של הסטודנטים: התקבולים לפי תאריך התקבול וההחזרים לפי תאריך ההחזר, כי אין להם תאריך חשבונית "
+         "במאנדיי. השוברים לא "
          "נכללים, כי אין להם תאריך חשבונית. החיתוך מחושב בשרת לכל בחירה."
          % (_q(w["company"]), _q(TO_BE_WORD), _q(EXPECTED_WORD), _q(FORECAST_WORD), _q(INV_TITLE))),
         (" · ".join([w["boxes"]] + [boxes[k] for k in BUCKETS]),
