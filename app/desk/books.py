@@ -1042,7 +1042,9 @@ def lay_summary(summary: dict, merged: dict, part: dict) -> dict:
                          # 08.12 (Chava): the month's revenue report, from the same part, held too - the whole part's only
                          # (summary.py rule 16)
                          report=part.get("month_report"),
-                         report_said=said(shown["state"], shown["reasons"], held=sm.REV_HELD_SAID, none=sm.REV_NONE_SAID))
+                         report_said=said(shown["state"], shown["reasons"], held=sm.REV_HELD_SAID, none=sm.REV_NONE_SAID),
+                         # 15.12 (Nadav): the books' revenue at the tab's head, summed from that report (rule 17)
+                         year_said=said(shown["state"], shown["reasons"], held=sm.BYR_HELD_SAID, none=sm.BYR_NONE_SAID))
 
 
 def invoices_out(invoices: Optional[dict], part: str = "companies", months: Optional[dict] = None,

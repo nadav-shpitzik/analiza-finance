@@ -132,6 +132,18 @@ that conversion.
     `revenue`, the year's figure); of the whole desk, its month its own, so never in a month cut (rule 15). At its head
     since slice 2 (09.12, ADR-0206), Chava's part א, the profit and loss by account from the ledger: app/desk/revenue_pl.py,
     its docstring the rules - the part's state as `pl`, each month's lines on its month in `by_month`.
+17. THE BOOKS' REVENUE ("הכנסות 2026 לפי חשבשבת", 15.12; Nadav: "תוסיף בראש הלשונית את סך ההכנסות מחשבשבת ואם אפשר
+    שאיפשהו יופיעו המונחים"), beside the year's revenue: the same documents as rule 16's report, by the same rules - each
+    month's "סה"כ" of its split by customer type, the invoices less the credits before VAT as the books hold them
+    (revenue.py rules 1-3, 6), every side, "לא ברור" too - summed over the year's months (a cut's: its months), and the
+    current month's ("החודש עד כה") when it is one of them. Laid by `with_books` from the books part shown, held too, with
+    its time (`books_year`), a month cut included (rule 15: over its months, from the same report, never sent whole). A
+    month the part does not hold leaves no total (None, said): never a sum that passes for the year without it. Not per
+    company: a document's customer is an Account's name (revenue.py rule 5), never the account a company is chosen by, so
+    the page leaves the figure off with a company chosen. It is the accounting count (by the document's date, paid or
+    not), beside the year's revenue's two others: the companies' by their demand month, the students' by what came in
+    (rule 3) - each card says its own basis in a line (`revenue_basis`, `revenue_books_basis`), and the legend says the
+    four words (`BASES`: those three, and "תזרים", which no figure on the tab is).
 
 THE NOTES. What no sum holds, or holds otherwise, is counted (`notes`) and said under the figure it qualifies (`notes_said`,
 {part: [sentences]} for "revenue", "debts" and "expected": the spec's rule 4, said under its own part; QA 03.12: one grey
@@ -244,6 +256,19 @@ REV_HELD_SAID = "מוצג הדוח מהעותק השלם האחרון."
 REV_NONE_SAID = "לכן אין כאן דוח הכנסות מהספרים."
 REV_FAILED_SAID = "לא הצלחנו לחשב עכשיו את דוח ההכנסות מעותק נתוני חשבשבת. שאר המסך מעודכן."
 REV_NOT_YET_SAID = "אין עדיין חישוב של דוח ההכנסות מעותק נתוני חשבשבת."
+# rule 17: the books' revenue, what its card says after its reasons (books.said), as the report's
+BYR_HELD_SAID = "מוצג הסכום מהעותק השלם האחרון."
+BYR_NONE_SAID = "לכן אין כאן סכום מהספרים."
+BYR_FAILED_SAID = "לא הצלחנו לחשב עכשיו את ההכנסות מעותק נתוני חשבשבת. שאר המסך מעודכן."
+BYR_NOT_YET_SAID = "אין עדיין חישוב של ההכנסות מעותק נתוני חשבשבת."
+BYR_MONTHS_SAID = "בעותק הזה חסר חודש מהחודשים של הסכום, ולכן אין כאן סכום."
+# rule 17: the four ways of counting the tab's words name, each a legend term (summary_legend): the companies' revenue by
+# their demand month, the students' by what came in, the books' by the document's date, and the cash flow none of them is
+BASIS_DEMAND = "לפי מועד דרישת תשלום"
+BASIS_RECEIPTS = "תקבולים"
+BASIS_BOOKS = "חשבונאי"
+BASIS_CASH = "תזרים"
+BASES = (BASIS_DEMAND, BASIS_RECEIPTS, BASIS_BOOKS, BASIS_CASH)
 # each side of the table and the parts of the books it holds (app/desk/invoices.py SERIES_PARTS)
 INV_SIDES = {"b2b": ("companies", "vouchers"), "students": ("students",)}
 # what no cell holds, said under the table in this order, each a sentence with its count (the page adds its money after a
@@ -727,8 +752,8 @@ def build_summary(srows: list[dict], periods: list[dict], brows: list[dict], coh
         "to_be_months": whole["to_be_months"],
         "small": {"refunds": _refunds(periods), "receipts": _receipts(periods, srows, today), "books": None,
                   "amount_with_vat": None},
-        # rule 13: laid by app/desk/books.py merge (`with_books`), never computed from the reading
-        "invoices": None,
+        # rule 13: laid by app/desk/books.py merge (`with_books`), never computed from the reading; and rule 17's figure
+        "invoices": None, "revenue_books": None,
         "notes": notes, "notes_said": said, "words": words, "legend": summary_legend(today, cut is not None),
     }
 
@@ -790,7 +815,7 @@ def not_built(today: date) -> dict:
 # ---------------------------------------------------------------- the books, laid by books.merge
 def with_books(summary: dict, merged: dict, state: str, as_of: Any, said: str, laid: bool,
                invoices: Optional[dict] = None, invoices_said: str = "", report: Optional[dict] = None,
-               report_said: str = "") -> dict:
+               report_said: str = "", year_said: str = "") -> dict:
     """The summary with what the books say (rule 12), from the books part `merge` laid on `merged` (its state, its copy's
     time and its sentence): the marks of the era on each tab's rows - what "לטיפול" holds of the books - and the documents
     with no charge under each list, counted only when the part is current ("ok"); and how many charges the companies' months
@@ -800,8 +825,9 @@ def with_books(summary: dict, merged: dict, state: str, as_of: Any, said: str, l
     `invoices_said`; and the month's revenue report (rule 16), from the part's `month_report` (app/desk/revenue.py), held
     too, with `report_said`, as the summary's `month_report` - never its `revenue`, the year's figure, which a key of that
     name here once replaced - and never in a month cut (rule 15): the report is of the whole desk, its month its own, and
-    a year of documents in every cut's answer would weigh about 0.7 MB. A new dict: the view a reading cached is never
-    changed."""
+    a year of documents in every cut's answer would weigh about 0.7 MB. And the books' revenue (rule 17), summed from that
+    report over the summary's months, a cut's too, as `revenue_books`, with `year_said`. A new dict: the view a reading
+    cached is never changed."""
     books = {"state": state, "as_of": as_of, "said": said, "b2c": None, "b2b": None, "documents": None}
     if state == "ok":
         b2c_rows = (merged.get("b2c") or {}).get("rows") or []
@@ -823,7 +849,9 @@ def with_books(summary: dict, merged: dict, state: str, as_of: Any, said: str, l
     return dict(summary, small=dict(summary["small"], books=books, amount_with_vat=awv),
                 invoices=books_invoices(summary["months"], summary["year"], invoices, state, as_of, invoices_said,
                                         cut=summary.get("cut") is not None),
-                month_report=None if summary.get("cut") is not None else books_revenue(report, state, as_of, report_said))
+                month_report=None if summary.get("cut") is not None else books_revenue(report, state, as_of, report_said),
+                revenue_books=books_year(summary["months"], summary["year"], report, state, as_of, year_said,
+                                         cut=summary.get("cut") is not None))
 
 
 def books_revenue(revenue: Optional[dict], state: str, as_of: Any, said: str) -> Optional[dict]:
@@ -843,6 +871,48 @@ def books_revenue(revenue: Optional[dict], state: str, as_of: Any, said: str) ->
         return dict(out, state="error", said=REV_FAILED_SAID)
     return dict(out, months=revenue["months"], default=revenue.get("default"), by_month=revenue["by_month"],
                 outside_said=list(revenue.get("outside_said") or []), pl=revenue.get("pl"))
+
+
+def books_year(rows: list[dict], year: int, report: Optional[dict], state: str, as_of: Any, said: str,
+               cut: bool = False) -> Optional[dict]:
+    """Rule 17: the books' revenue over the summary's months - `rows`, its month lines: those of `year`, or every month of
+    a cut (`cut`) - from the month's revenue report of the part shown (app/desk/revenue.py `month_reports`, `by_month`),
+    held too; None on Demo and without a database (`off`). {state, as_of, said, total, sides ({b2b, students, unclear},
+    each {money, count}: they sum to the total), month (the current month's, or None when it is not one of them),
+    notes_said}. A part not computed yet (`none`) or a computation that failed (`error`) carries no total and says why; so
+    does a part whose report lacks one of the months (BYR_MONTHS_SAID: a part held from another month): never a sum that
+    passes for the year's without it. Its notes, each a sentence: the documents counted with no total before VAT, which
+    the sum lacks, and those the books answered "not found", which it keeps (revenue.py rule 3)."""
+    if state == "off":
+        return None
+    out = {"state": state, "as_of": as_of, "said": said, "total": None, "sides": None, "month": None, "notes_said": []}
+    if state not in ("ok", "held"):
+        return dict(out, state="none")
+    if not report:   # a part with no computation of it (none in production: books.revenue_of always answers)
+        return dict(out, state="none", said=BYR_NOT_YET_SAID)
+    by = report.get("by_month")
+    if "error" in report or not isinstance(by, dict):
+        return dict(out, state="error", said=BYR_FAILED_SAID)
+    keys = [r["key"] for r in rows if cut or r["year"] == year]
+    if not keys or any(k not in by for k in keys):
+        return dict(out, said=(said + " " + BYR_MONTHS_SAID).strip())
+    reps = [by[k] for k in keys]
+    sides = {s: {"money": ZERO, "count": 0} for s in rv.SIDES}
+    no_excl = 0
+    for rep in reps:
+        for x in rep["split"]:
+            sides[x["side"]]["money"] += x["excl"]
+            sides[x["side"]]["count"] += x["count"]
+            no_excl += x["no_excl"]
+    missing = sum(rep["missing"] for rep in reps)
+    notes = []
+    if no_excl:
+        notes.append(_count(no_excl, *INV_APART["no_total"][2]) + ".")
+    if missing:
+        notes.append(_count(missing, *rv.NOTES_SAID["missing"]) + ".")
+    now = rows[-1]["key"] if rows and rows[-1]["now"] and rows[-1]["key"] in keys else None
+    return dict(out, total=_dsum(rep["total_excl"] for rep in reps), sides=sides,
+                month=by[now]["total_excl"] if now else None, notes_said=notes)
 
 
 def _inv_side(series: dict, month: str, parts: tuple) -> Optional[dict]:
@@ -928,6 +998,11 @@ def summary_words(today: date, cut: bool = False) -> dict:
         # the three figures, and the lines under them
         "revenue": "הכנסות %d" % year, "revenue_b2b": "לקוחות עסקיים", "revenue_students": "סטודנטים",
         "revenue_month": "החודש עד כה",
+        # rule 17: the books' revenue beside it, and each card's basis in a line (sentences; their words are the legend's)
+        "revenue_books": "הכנסות %d לפי חשבשבת" % year,
+        "revenue_basis": "לקוחות עסקיים %s, סטודנטים לפי %s." % (BASIS_DEMAND, BASIS_RECEIPTS),
+        "revenue_basis_company": "%s." % BASIS_DEMAND,
+        "revenue_books_basis": "%s: לפי תאריך המסמך." % BASIS_BOOKS,
         "debts": DEBTS_WORD, "debts_late": "מתוכם " + LATE_SAID, "companies": "חברות", "invoices": "חשבוניות",
         "expected": EXPECTED_WORD, "to_be": TO_BE_WORD, "vouchers": VOUCHERS_WORD, "vouchers_not_in": VOUCHERS_NOT_IN,
         "vouchers_apart": VOUCHERS_APART_WORD,
@@ -1005,7 +1080,7 @@ def summary_words(today: date, cut: bool = False) -> dict:
         "cut_none_company": "אין לחברה הזו חיובים בחודשים שנבחרו.",
     }
     if cut:
-        out.update(revenue=CUT_REVENUE_WORD, vouchers_not_in=VOUCHERS_CUT_SAID,
+        out.update(revenue=CUT_REVENUE_WORD, revenue_books="%s לפי חשבשבת" % CUT_REVENUE_WORD, vouchers_not_in=VOUCHERS_CUT_SAID,
                    fc_empty="אין לחברה הזו חוב פתוח או חיוב שעוד יידרש בחודשים שנבחרו.")
     return out
 
@@ -1075,10 +1150,11 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
          "לוחות החיובים." % vat),
         (term("company", "all_companies", "no_company"),
          "הבחירה בראש הלשונית. חברה אחת: החלקים של הלקוחות העסקיים מציגים רק אותה, וגם מה שכתוב מתחת למספרים שלמעלה הוא "
-         "שלה. אלה יורדים מהמסך עד שחוזרים ל%s: הסטודנטים והשוברים, %s, %s, וארבעת המספרים הקטנים שבתחתית (גם "
-         "פערים מול חשבשבת). %s: חיובים שאין להם חברה בלוח החברות, וחיובים שהחברה שלהם כבר לא מוחזרת ממאנדיי, יחד "
-         "בשורה אחת. כשהם של יותר מחברה אחת במאנדיי, השם לא נפתח בלשונית הלקוחות העסקיים, וכל חשבונית נפתחת בחברה "
-         "שלה." % (_q(ALL_COMPANIES), w["amount_with_vat"], _q(INV_TITLE), NO_COMPANY)),
+         "שלה. אלה יורדים מהמסך עד שחוזרים ל%s: הסטודנטים והשוברים, %s, %s, %s, %s, וארבעת המספרים הקטנים "
+         "שבתחתית (גם פערים מול חשבשבת). %s: חיובים שאין להם חברה בלוח החברות, וחיובים שהחברה שלהם כבר לא מוחזרת "
+         "ממאנדיי, יחד בשורה אחת. כשהם של יותר מחברה אחת במאנדיי, השם לא נפתח בלשונית הלקוחות העסקיים, וכל חשבונית "
+         "נפתחת בחברה שלה."
+         % (_q(ALL_COMPANIES), _q(w["revenue_books"]), w["amount_with_vat"], _q(INV_TITLE), _q(rv.TITLE), NO_COMPANY)),
         (term("revenue", "revenue_b2b", "revenue_students", "revenue_month"),
          ("בחודשים שנבחרו ב%s." % _q(CUT_WORD) if cut else "מינואר %d ועד החודש הנוכחי." % year)
          + " לקוחות עסקיים: סכום לחיוב (ללא מע\"מ) של כל חיוב במצב חיוב %s, בכל סטטוס תשלום, "
@@ -1087,6 +1163,28 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
          "סטודנטים: %s (לפי תאריך תקבול) פחות %s (לפי תאריך החזר) של כל חודש בלשונית הסטודנטים, מחולק ב-%s פעם אחת לכל חודש. הסכום של השנה הוא סכום "
          "החודשים שלה בטבלה. החודש עד כה: החודש הנוכחי. זה לא תזרים: חיוב נספר בחודש שבו נדרש התשלום, שולם או לא."
          % (billed, _q(TO_BE_WORD), exception, _q(EXPECTED_WORD), _q("התקבלו"), _q("הוחזרו"), vat)),
+        # rule 17: the books' revenue, then the four ways of counting the tab's words name (Nadav 15.12)
+        (w["revenue_books"],
+         ("בחודשים שנבחרו ב%s." % _q(CUT_WORD) if cut else "מינואר %d ועד החודש הנוכחי." % year)
+         + " מחשבשבת ולא ממאנדיי, מעותק הנתונים שהשולחן קורא: החשבוניות התקפות שהופקו, לפי תאריך המסמך, פחות "
+         "הזיכויים, ללא מע\"מ כפי שנרשם בחשבשבת. אלה המסמכים של %s: הסכום של כל חודש הוא השורה %s של %s שם. "
+         "לקוחות עסקיים, סטודנטים ו%s לפי הכרטיס של המסמך, כמו שם, ושלושתם יחד הם הסכום. החודש עד כה: המסמכים של "
+         "החודש הנוכחי. כשההשוואה לחשבשבת לא עדכנית, מוצג הסכום מהעותק השלם האחרון והשעה שלו."
+         % (_q(rv.TITLE), _q(rv.TOTAL_WORD), _q(rv.SPLIT_TITLE), _q(rv.CUSTOMER_TYPE["unclear"]))),
+        (BASIS_DEMAND,
+         "חיוב נספר בחודש של מועד דרישת התשלום שלו, שולם או לא. כך נספרות ההכנסות מלקוחות עסקיים ב%s ובטבלה %s."
+         % (_q(w["revenue"]), _q(w["months"]))),
+        (BASIS_RECEIPTS,
+         "הכסף שנכנס בפועל, בחודש של תאריך התקבול, פחות מה שהוחזר, בחודש של תאריך ההחזר. כך נספרות ההכנסות מסטודנטים "
+         "ב%s ובטבלה %s." % (_q(w["revenue"]), _q(w["months"]))),
+        (BASIS_BOOKS,
+         "לפי תאריך המסמך בחשבשבת: חשבונית נספרת בחודש שבו הופקה, שולמה או לא, וזיכוי מקטין את החודש שלו. כך נספרים %s, "
+         "%s ו%s. הספירה החשבונאית המלאה היא %s שבראש הדוח, מהכרטסת: יש בה גם פקודות יומן, וההפרש בינה לבין המסמכים "
+         "בשורה משלו שם." % (_q(w["revenue_books"]), _q(INV_TITLE), _q(rv.TITLE), _q(rpl.TITLE))),
+        (BASIS_CASH,
+         "כל הכסף שנכנס ויוצא בפועל, ההוצאות כלולות. הלשונית הזו לא מציגה תזרים, כי אין בה הוצאות. הקרובים אליו: "
+         "ההכנסות מסטודנטים, שהן %s, ו%s, שמראה מתי הכסף מהלקוחות צפוי להיכנס לפי ההסכם."
+         % (_q(BASIS_RECEIPTS), _q(FORECAST_WORD))),
         ("חשבונית · %s" % w["invoices"],
          "בלשונית הזו: חיוב במצב חיוב %s, שורה אחת בלוח B2B Charge, עם המספר שבאסמכתת חשבונית שלו." % billed),
         (term("debts", "col_money"),

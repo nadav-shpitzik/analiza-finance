@@ -894,10 +894,14 @@ LABELS = ("tab", "vat_note", "company", "all_companies", "no_company", "revenue"
           # 09.12, slice 2: the profit and loss by account at the report's head (app/desk/revenue_pl.py)
           "rev_pl_title", "rev_pl_key", "rev_pl_not_read", "rev_pl_docs", "rev_pl_gap",
           # 09.12: the forecast and the month cut (tests/test_desk_summary_forecast.py)
-          "forecast", "fc_past", "fc_ahead", "fc_students", "fc_to_be", "cut", "cut_all")
+          "forecast", "fc_past", "fc_ahead", "fc_students", "fc_to_be", "cut", "cut_all",
+          # 15.12: the books' revenue at the tab's head (rule 17)
+          "revenue_books")
 SENTENCES = ("boxes_about", "months_about", "vouchers_not_in", "days", "legend_about", "empty", "empty_run", "rows",
              "inv_about", "rev_about", "rev_missing", "rev_no_total", "forecast_about", "cut_wait", "cut_failed", "cut_again",
-             "fc_empty", "cut_none_company")
+             "fc_empty", "cut_none_company",
+             # 15.12: how each revenue card counts, a line of its own (rule 17; its terms are the legend's, BASES)
+             "revenue_basis", "revenue_basis_company", "revenue_books_basis")
 
 
 def test_every_word_the_page_draws_is_a_term_of_the_summarys_own_legend():

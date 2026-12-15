@@ -543,7 +543,7 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   when the server sends `tabs.summary` and the part (`tabOffered`; an answer without it draws the two tabs, and a summary
   chosen falls back as any tab does), its words the part's own (`words`) and its legend the part's (`legendHtml` draws
   `VIEW.summary.legend` unchanged, under its own line, `legend_about`). From the top: "חברה" (a select, "כל החברות" then each company by name, "ללא חברה"
-  last); three figures as cards; the boxes of "מועד העברה צפוי" (a box pressed chooses it, again every date; "ללא מועד"
+  last); three figures as cards (four since 15.12: the books' revenue second, rule 17); the boxes of "מועד העברה צפוי" (a box pressed chooses it, again every date; "ללא מועד"
   only when it holds a debt); "חובות לפי לקוח" / "כל החשבוניות הפתוחות" with the two lists of the run (the second from the
   first box on); the months - the year before's, never before 2026, and its total line, then the year's with its total at
   the foot - what falls outside the table said under it with its count, and "עוד יידרש" by month, a month and its amount
@@ -635,6 +635,19 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   (`amount_with_vat`); a year's line in a cut says "בחודשים שנבחרו" (`year_total_label`); a cut asked on its tab only,
   the cuts of one reading held (`SUM_CUT_READING`), and never a reload toward a reading older than the one shown. Tests:
   `tests/test_desk_summary_forecast.py`, `tests/test_desk_summary_forecast_page.py` (node, Playwright).
+- **The books' revenue at the head of the summary (15.12; Nadav: "תוסיף בראש הלשונית את סך ההכנסות מחשבשבת ואם אפשר
+  שאיפשהו יופיעו המונחים"), read only:** `app/desk/summary.py` rule 17 (`books_year`, laid by `with_books` through
+  `lay_summary` with its own `year_said`). "הכנסות <year> לפי חשבשבת": the month's revenue report's months summed (each
+  month's `total_excl`, every side, "לא ברור" its own line), over the year's months or a cut's, the current month's beside
+  it; so it ties to "חשבוניות שהופקו לפי חודש" less its credits and to each month's "סה"כ" in the report. Held with its time
+  (`BYR_HELD_SAID`); a report lacking one of the months (a part held from another month) gives no total
+  (`BYR_MONTHS_SAID`), never a part of the year; none, error and not computed say why; `off` is None. Not per company (the
+  books know an Account's name, not monday's account): the page drops the card when a company is chosen. Its notes: the
+  documents with no total before VAT (counted, not summed) and those the books answered "not found" (kept). The four ways
+  of counting are legend terms (`BASES`: "לפי מועד דרישת תשלום", "תקבולים", "חשבונאי", "תזרים", the last saying the tab
+  shows none), and each revenue card says its basis in a line (`revenue_basis`, `revenue_basis_company`,
+  `revenue_books_basis`). The page (finance.js `sumBooksFig`, `sumBasis`): the second of four cards (`fin-sum-four`, two
+  by two under 1100 px), its time red when held. No schema change. Tests: `tests/test_desk_summary_books_revenue.py`.
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

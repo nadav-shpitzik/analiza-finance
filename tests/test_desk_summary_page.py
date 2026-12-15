@@ -88,7 +88,7 @@ def tab_body(html: str) -> str:
 
 def figures(html: str) -> list:
     """Each figure card as [(label, value)], its head first and then its lines."""
-    cards = re.findall(r'<div class="fin-sum-fig[^"]*"><dl>(.*?)</dl>', html, re.S)
+    cards = re.findall(r'<div class="fin-sum-fig[^"]*"(?: data-sum-fig="[a-z]+")?><dl>(.*?)</dl>', html, re.S)
     return [[(text_of(dt), text_of(dd)) for dt, dd in re.findall(r"<dt>(.*?)</dt><dd[^>]*>(.*?)</dd>", c, re.S)] for c in cards]
 
 
@@ -202,13 +202,17 @@ def test_the_part_that_failed_says_its_sentence_in_place_of_the_tab_and_its_lege
 
 
 # ---- 2. the figures, the boxes ------------------------------------------------------------------------------------------
-def test_the_three_figures_and_their_lines_are_the_servers_numbers(page_view):
+def test_the_figures_and_their_lines_are_the_servers_numbers(page_view):
     s = part_of(page_view)
-    w, r, d, e, v = s["words"], s["revenue"], s["debts"], s["expected"], s["vouchers"]
+    w, r, d, e, v, rb = s["words"], s["revenue"], s["debts"], s["expected"], s["vouchers"], s["revenue_books"]
     html, = render([case()], page_view)
     assert figures(html) == [
         [(w["revenue"], money(r["total"])), (w["revenue_b2b"], money(r["b2b"])), (w["revenue_students"], money(r["students"])),
          (w["revenue_month"], money(r["month"]))],
+        # rule 17 (15.12): the books' revenue beside it, "לא ברור" as the fixture holds an unclear card's invoice
+        [(w["revenue_books"], money(rb["total"])), (w["revenue_b2b"], money(rb["sides"]["b2b"]["money"])),
+         (w["revenue_students"], money(rb["sides"]["students"]["money"])),
+         (w["rev_type_unclear"], money(rb["sides"]["unclear"]["money"])), (w["revenue_month"], money(rb["month"]))],
         [(w["debts"], money(d["money"])), (w["debts_late"], late_said(d["late"], s["buckets"][0], w))],
         [(w["expected"], money(e["money"])), (w["debts"], money(d["money"])), (w["to_be"], money(s["to_be"]["money"])),
          (w["vouchers"], money(v["money"]))]]
@@ -226,8 +230,8 @@ def test_vouchers_not_counted_are_said_and_typed_with_vat_is_said_beside_the_deb
     s["small"]["amount_with_vat"] = 2
     html, = render([case()], v)
     figs = figures(html)
-    assert figs[1][-1] == (s["words"]["amount_with_vat"], "2")
-    assert figs[2][-1] == (s["words"]["vouchers"], "-")
+    assert figs[2][-1] == (s["words"]["amount_with_vat"], "2")
+    assert figs[3][-1] == (s["words"]["vouchers"], "-")
     assert s["words"]["vouchers_not_in"] in unescape(html)
     small = text_of(html[html.index('<div class="fin-sum-small">'):])
     assert small.startswith(s["words"]["small_vouchers"] + " - התצוגה לא נקראה בקריאה הזו.")
@@ -544,7 +548,7 @@ def test_the_small_numbers_are_the_servers_and_the_books_are_counted_only_when_c
 
 def figure_said(html: str) -> list:
     """What each figure card says under its numbers (its `fin-sum-said` sentences), in the cards' order."""
-    figs = re.split(r'<div class="fin-sum-fig(?: fin-sum-main)?">', tab_body(html))[1:]
+    figs = re.split(r'<div class="fin-sum-fig(?: fin-sum-main)?"(?: data-sum-fig="[a-z]+")?>', tab_body(html))[1:]
     return [[unescape(x) for x in re.findall(r'<p class="fin-sum-said">(.*?)</p>', f)] for f in figs]
 
 
@@ -561,7 +565,7 @@ def test_qa_each_note_is_drawn_under_the_figure_it_qualifies_and_none_at_the_foo
     assert apart and [p["key"] for p in apart] == ["submitted", "not_submitted"]
     apart_line = '<span class="fin-sum-lab">%s</span>: %s' % (w["vouchers_apart"], " · ".join(
         "<bdi>%s</bdi> <bdi>%s</bdi>" % (p["label"], money(p["money"])) for p in apart))
-    assert figure_said(html) == [said["revenue"], said["debts"], [apart_line] + said["expected"]]
+    assert figure_said(html) == [said["revenue"], s["revenue_books"]["notes_said"], said["debts"], [apart_line] + said["expected"]]
     assert said["debts"] and said["expected"] and "fin-sum-notes" not in html
     # a company chosen: its own sentences under its own figures (A1 holds 3, partly paid with no amount paid, and 21, a
     # payment label the desk does not know); A2 holds none
@@ -573,7 +577,7 @@ def test_qa_each_note_is_drawn_under_the_figure_it_qualifies_and_none_at_the_foo
     v = copy.deepcopy(page_view)
     v["summary"]["vouchers"] = {"state": "unread", "money": None, "approved": None, "said": "x"}
     v["summary"]["expected"]["vouchers_in"] = False
-    assert figure_said(render([case()], v)[0])[2] == [s["words"]["vouchers_not_in"]] + said["expected"]
+    assert figure_said(render([case()], v)[0])[3] == [s["words"]["vouchers_not_in"]] + said["expected"]
 
 
 # ---- 8. the search -----------------------------------------------------------------------------------------------------
@@ -859,7 +863,7 @@ def test_qa_the_expected_holds_a_voucher_cohorts_charge_with_no_line_taking_it_o
     assert vv["state"] == "ok" and D(e["money"]) == D(d["money"]) + D(s["to_be"]["money"]) + D(vv["money"])
     assert "voucher_billed" not in e and "voucher_billed" not in w
     html, = render([case()], v)
-    assert figures(html)[2] == [(w["expected"], money(e["money"])), (w["debts"], money(d["money"])),
+    assert figures(html)[3] == [(w["expected"], money(e["money"])), (w["debts"], money(d["money"])),
                                 (w["to_be"], money(s["to_be"]["money"])), (w["vouchers"], money(vv["money"]))]
     words = text_of(tab_body(html))
     assert "פחות חובות" not in words and "מחזור שוברים" not in words and 'כבר ב"שוברים"' not in words
@@ -1113,7 +1117,7 @@ def test_review_the_vouchers_card_and_line_are_the_balance_never_its_approved_pa
     v, w = s["vouchers"], s["words"]
     assert len({D(v["money"]), D(v["approved"]), D(v["balance"])}) == 3
     html, = render([case()], page_view)
-    assert figures(html)[2][3] == (w["vouchers"], money(v["money"]))
+    assert figures(html)[3][3] == (w["vouchers"], money(v["money"]))
     assert small_cards(html)[0] == "%s %s %s %s" % (w["small_vouchers"], money(v["balance"]), w["vouchers_approved"],
                                                     money(v["approved"]))
 
@@ -1135,6 +1139,11 @@ def _poisoned(v: dict) -> tuple[dict, dict]:
             put(cell, "money", "ranges.%s.%s" % (scope, run))
     for key in ("total", "b2b", "students", "month"):
         put(s["revenue"], key, "revenue." + key)
+    # rule 17 (15.12): the books' revenue, its total, each side and the current month
+    put(s["revenue_books"], "total", "revenue_books.total")
+    put(s["revenue_books"], "month", "revenue_books.month")
+    for side in ("b2b", "students", "unclear"):
+        put(s["revenue_books"]["sides"][side], "money", "revenue_books." + side)
     for key in ("money", "late"):
         put(s["debts"], key, "debts." + key)
     put(s["expected"], "money", "expected.money")
@@ -1213,6 +1222,9 @@ def test_review_every_total_on_the_tab_is_picked_from_the_part_never_added_in_th
     assert figures(every) == [
         [(w["revenue"], money(g["revenue.total"])), (w["revenue_b2b"], money(g["revenue.b2b"])),
          (w["revenue_students"], money(g["revenue.students"])), (w["revenue_month"], money(g["revenue.month"]))],
+        [(w["revenue_books"], money(g["revenue_books.total"])), (w["revenue_b2b"], money(g["revenue_books.b2b"])),
+         (w["revenue_students"], money(g["revenue_books.students"])), (w["rev_type_unclear"], money(g["revenue_books.unclear"])),
+         (w["revenue_month"], money(g["revenue_books.month"]))],
         [(w["debts"], money(g["debts.money"])), (w["debts_late"], late_fig(g["debts.late"], "buckets.late.no_terms", s["buckets"][0]))],
         [(w["expected"], money(g["expected.money"])), (w["debts"], money(g["debts.money"])),
          (w["to_be"], money(g["to_be.money"])), (w["vouchers"], money(g["vouchers.money"]))]]
@@ -1229,7 +1241,7 @@ def test_review_every_total_on_the_tab_is_picked_from_the_part_never_added_in_th
     cards = small_cards(every)
     assert text_of(money(g["vouchers.balance"])) in cards[0] and text_of(money(g["vouchers.approved"])) in cards[0]
     assert text_of(money(g["vouchers.money"])) not in cards[0]
-    apart = text_of(figure_said(every)[2][0])
+    apart = text_of(figure_said(every)[3][0])
     assert s["vouchers"]["apart"] and all(text_of(money(g["vouchers.apart." + a["key"]])) in apart for a in s["vouchers"]["apart"])
     assert text_of(money(g["refunds.money"])) in cards[1]
     # and for each company: its own figures, boxes, months and their total, what is to be demanded
@@ -1261,7 +1273,7 @@ def test_qa_the_red_past_due_and_each_box_say_how_much_is_dated_by_the_demand_da
     late = s["buckets"][0]
     assert late["no_terms"]["count"] == 4 and D(late["no_terms"]["money"]) > 0      # 2 and 12 (A2), 13 (none), 14 ("אחר")
     every, a2, a1 = render([case(), case(company="A2"), case(company="A1")], page_view)
-    assert figures(every)[1][1] == (w["debts_late"], "%s (מזה %s %s )" % (money(s["debts"]["late"]), money(late["no_terms"]["money"]),
+    assert figures(every)[2][1] == (w["debts_late"], "%s (מזה %s %s )" % (money(s["debts"]["late"]), money(late["no_terms"]["money"]),
                                                                        w["no_terms_short"]))
     c2 = cust(s, "A2")
     assert figures(a2)[1][1] == (w["debts_late"], "%s (מזה %s %s )" % (money(c2["late"]), money(c2["buckets"]["late"]["no_terms"]["money"]),

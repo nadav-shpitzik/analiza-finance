@@ -2901,10 +2901,12 @@
         return "<option value=\"" + esc(x.key) + "\"" + (x.key === f.company ? " selected" : "") + ">" + esc(x.name) + "</option>";
       }).join("") + "</select></label>" + cut + "<span class=\"fin-figs-note\">" + esc(w.vat_note) + "</span></div>";
   }
-  /* three figures: the year's revenue (the larger), the debts, and what is still expected - each with its parts under it, and
-     under them what the server says of that figure (`sumSaid`) */
-  function sumFig(label, value, lines, after, main) {
-    return "<div class=\"fin-sum-fig" + (main ? " fin-sum-main" : "") + "\"><dl><div class=\"fin-sum-head\"><dt>" + esc(label) +
+  /* the figures: the year's revenue (the larger), beside it the books' (sumBooksFig, 15.12), the debts, and what is still
+     expected - each with its parts under it, and under them what the server says of that figure (`sumSaid`); `key` names
+     a card for the tests (`data-sum-fig`) */
+  function sumFig(label, value, lines, after, main, key) {
+    return "<div class=\"fin-sum-fig" + (main ? " fin-sum-main" : "") + "\"" + (key ? " data-sum-fig=\"" + key + "\"" : "") +
+      "><dl><div class=\"fin-sum-head\"><dt>" + esc(label) +
       "</dt><dd class=\"fin-sum-big\">" + value + "</dd></div>" + lines.map(function (l) {
         return "<div class=\"fin-sum-line\"><dt>" + esc(l[0]) + "</dt><dd>" + l[1] + "</dd></div>";
       }).join("") + "</dl>" + (after || "") + "</div>";
@@ -2923,12 +2925,34 @@
     return sumZero(late, "<span class=\"fin-badtext\">" + money(late) + "</span>" + (nt.count
       ? " <small>(מזה " + money(nt.money) + " " + sumLab(sumWords().no_terms_short) + ")</small>" : ""));
   }
+  /* how a revenue card counts, in a line of its own under its figures (rule 17 of app/desk/summary.py, Nadav 15.12: "אם
+     אפשר שאיפשהו יופיעו המונחים"): the words are the server's, each term in the legend */
+  function sumBasis(text) { return "<p class=\"fin-sum-basis\">" + esc(text) + "</p>"; }
+  /* the books' revenue (rule 17), beside the year's revenue: the same months, counted by the document's date in the books -
+     its total, each side ("לא ברור" only when it holds a document) and the current month as the part sends them (the page
+     picks, never adds), its basis, when the copy was read (red when held), its notes; no number, its sentence. Not with a
+     company chosen: the books name a customer by an Account's name, never by the account the company is chosen by */
+  function sumBooksFig(s) {
+    var w = s.words, p = s.revenue_books;
+    if (!p) { return ""; }
+    var lines = [];
+    if (p.sides && p.total != null) {
+      lines.push([w.revenue_b2b, money(p.sides.b2b.money)], [w.revenue_students, money(p.sides.students.money)]);
+      if (p.sides.unclear.count) { lines.push([w.rev_type_unclear, money(p.sides.unclear.money)]); }
+      if (p.month != null) { lines.push([w.revenue_month, money(p.month)]); }
+    }
+    var said = sumBooksSaid(p), bad = p.state !== "ok" || p.total == null;
+    return sumFig(w.revenue_books, p.total == null ? NOT_SET : money(p.total), lines, sumBasis(w.revenue_books_basis) +
+      (said ? "<p class=\"fin-sum-said" + (bad ? " fin-badtext" : "") + "\" data-sum-books-asof=\"1\">" + esc(said) + "</p>" : "") +
+      (p.total == null ? "" : sumSaid({ revenue: p.notes_said }, "revenue")), false, "books");
+  }
   function sumFigures(s, c) {
     var w = s.words, r = s.revenue, d = s.debts, e = s.expected, v = s.vouchers;
     if (c) {
       var now = c.months.filter(function (m) { return m.now; })[0];
       return "<div class=\"fin-sum-figs\">" +
-        sumFig(w.revenue, money(c.revenue), now ? [[w.revenue_month, money(now.b2b)]] : [], sumSaid(c.notes_said, "revenue"), true) +
+        sumFig(w.revenue, money(c.revenue), now ? [[w.revenue_month, money(now.b2b)]] : [],
+          sumBasis(w.revenue_basis_company) + sumSaid(c.notes_said, "revenue"), true) +
         sumFig(w.debts, money(c.money), [[w.debts_late, sumLateFig(c.late, c.buckets.late)]],
           "<p class=\"fin-sum-count\">" + esc(sumInvCount(c.count)) + "</p>" + sumSaid(c.notes_said, "debts")) +
         sumFig(w.expected, money(c.expected), [[w.debts, money(c.money)], [w.to_be, money(c.to_be)]],
@@ -2944,9 +2968,11 @@
        no sum (app/desk/summary.py rule 9) */
     var apart = e.vouchers_in && (v.apart || []).length ? "<p class=\"fin-sum-said\">" + sumLab(w.vouchers_apart) + ": " +
       v.apart.map(function (a) { return "<bdi>" + esc(a.label) + "</bdi> " + money(a.money); }).join(" · ") + "</p>" : "";
-    return "<div class=\"fin-sum-figs\">" +
+    var books = sumBooksFig(s);
+    return "<div class=\"fin-sum-figs" + (books ? " fin-sum-four" : "") + "\">" +
       sumFig(w.revenue, money(r.total), [[w.revenue_b2b, money(r.b2b)], [w.revenue_students, money(r.students)]].concat(
-        r.month == null ? [] : [[w.revenue_month, money(r.month)]]), sumSaid(s.notes_said, "revenue"), true) +
+        r.month == null ? [] : [[w.revenue_month, money(r.month)]]), sumBasis(w.revenue_basis) + sumSaid(s.notes_said, "revenue"), true) +
+      books +
       sumFig(w.debts, money(d.money), debts, "<p class=\"fin-sum-count\">" + esc(plural(d.customers, "חברה אחת", w.companies) + " · " +
         sumInvCount(d.invoices)) + "</p>" + sumSaid(s.notes_said, "debts")) +
       sumFig(w.expected, money(e.money), expected, (e.vouchers_in ? apart : "<p class=\"fin-sum-said\">" + esc(w.vouchers_not_in) + "</p>") +

@@ -357,8 +357,8 @@ def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True
                  revenue: bool = True, pl: dict | None = None) -> dict:
     """GET /api/desk's view of `reading` (summary_reading by default) as the server sends it to a reader of these boards,
     with the invoices issued (rule 13) and the month's revenue report (rule 16) the books lay on the summary, unless
-    `issued` or `revenue` is False. Only those: the books' card and the other parts merge lays stay as a reading without
-    the books has them."""
+    `issued` or `revenue` is False (the books' revenue at the tab's head, rule 17, with the report it is summed from).
+    Only those: the books' card and the other parts merge lays stay as a reading without the books has them."""
     from datetime import date
 
     from app.desk import view as fd
@@ -368,7 +368,8 @@ def summary_view(reading: dict | None = None, b2c: bool = True, b2b: bool = True
     if (issued or revenue) and isinstance(v.get("summary"), dict) and v["summary"].get("state") == "ok":
         laid = books_summary(v, reading, pl=pl)
         v["summary"] = dict(v["summary"], **({"invoices": laid["invoices"]} if issued else {}),
-                            **({"month_report": laid["month_report"]} if revenue else {}))
+                            **({"month_report": laid["month_report"], "revenue_books": laid["revenue_books"]}
+                               if revenue else {}))
     return fd.json_safe(fd.visible_part(v, b2c, b2b))
 
 

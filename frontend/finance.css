@@ -554,6 +554,8 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 #screen-finance .fin-sum .fin-panel { margin: 0 0 16px; }
 #screen-finance .fin-sum-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 14px; }
 #screen-finance .fin-sum-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
+/* four with the books' revenue beside the year's (15.12): two by two where four would crowd */
+#screen-finance .fin-sum-figs.fin-sum-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #screen-finance .fin-sum-fig { background: var(--fin-panel); border: 1px solid var(--fin-line); border-radius: 10px; padding: 14px 16px 12px;
   font-variant-numeric: tabular-nums; }
 #screen-finance .fin-sum-fig dl { margin: 0; }
@@ -564,6 +566,8 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 #screen-finance .fin-sum-line { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 13px; color: var(--fin-muted); line-height: 1.6; }
 #screen-finance .fin-sum-fig p { margin: 2px 0 0; font-size: 13px; color: var(--fin-muted); }
 #screen-finance .fin-sum-fig p.fin-sum-said { font-size: 12.5px; line-height: 1.45; }
+/* how a revenue card counts (summary.py rule 17): its terms are the legend's */
+#screen-finance .fin-sum-fig p.fin-sum-basis { font-size: 12.5px; line-height: 1.45; margin-top: 4px; }
 /* beside the red past due: how much of it is dated by the demand day for want of terms (QA 03.12) */
 #screen-finance .fin-sum-fig dd small { font-size: 12.5px; font-weight: 400; color: var(--fin-muted); }
 #screen-finance .fin-sum-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; padding: 0 16px 16px; }
@@ -658,6 +662,9 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 #screen-finance .fin-sum-go { cursor: pointer; }
 #screen-finance .fin-sum-go:hover { border-color: var(--fin-line-strong); }
 #screen-finance .fin-sum-go:focus-visible { outline: 2px solid var(--fin-ink); outline-offset: 2px; }
+@media (max-width: 1100px) {
+  #screen-finance .fin-sum-figs.fin-sum-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 900px) {
-  #screen-finance .fin-sum-figs { grid-template-columns: minmax(0, 1fr); }
+  #screen-finance .fin-sum-figs, #screen-finance .fin-sum-figs.fin-sum-four { grid-template-columns: minmax(0, 1fr); }
 }
