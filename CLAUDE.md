@@ -146,8 +146,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   take one advisory lock, and each replacing transaction the month's own (`_month_lock`). Routes behind the sync key: `POST
   /api/books/revenue/run` (B3's body and box; `"dry": true` is that listing: each code's accounts, key and name, never an
   amount, for Nadav's approval) and `GET /api/books/revenue/accounts?from=&to=`. `/health` `books.revenue`: the list's state
-  (`set`, `missing`, `bad`, `salary_bad`), the last run and the months held, never a sum. Make's nightly call is not wired
-  yet. **In the desk** (`app/desk/revenue_pl.py`): part (א) of the month's revenue report, at its head on the tab and in the
+  (`set`, `missing`, `bad`, `salary_bad`), the last run and the months held, never a sum. Make calls it with `{}` every day at
+  06:10 Israel time (scenario `9198529`, since 15.12; the docs repo's make-scenarios). **In the desk** (`app/desk/revenue_pl.py`): part (א) of the month's revenue report, at its head on the tab and in the
   file's summary sheet, in Chava's order: each code's accounts by key, the code's total ('סה"כ קבוצה X', or one account
   alone as "name (קבוצה X)"), the month's total, the documents' total before VAT and "הפרש מול המסמכים" (the documents less
   the accounts), every number the server's. A month not held is "לא נקרא", never zero; one held with other codes says so
@@ -196,8 +196,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   (`DeskBooks._without_stale_matches`; the part's key holds `matches_read_at`). `BooksStore.desk_snapshot` reads the rows in
   the desk's snapshot (a savepoint; an error is `{"error"}`), and `desk_marks` the reading's mark, so a new run or a reading
   grown stale recomputes. Tests: `tests/test_books_matches.py`, `tests/test_desk_b2b_paid_matches.py`, the hostile review of
-  14.12 each finding a `test_review_*` (read live that day: none of its fixes changes a mark). Make's nightly call is not wired
-  yet.
+  14.12 each finding a `test_review_*` (read live that day: none of its fixes changes a mark). Make calls it with `{}` every day
+  at 06:00 Israel time (scenario `9198519`, since 15.12), so a reading is never 36 h old while the run works.
 - **The reconciliation's reading of monday (R0):** `app/monday/client.py` reads only (a query that does not start with
   `query` is refused, and so is a job that asks for a `NEVER_READ` column: ID numbers, a sole proprietor's business number,
   bank details; moved there from `app/recon/reading.py` in D1); `app/recon/reading.py` holds the profile and `monday_side`, the
