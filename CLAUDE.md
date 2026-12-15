@@ -639,15 +639,20 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   שאיפשהו יופיעו המונחים"), read only:** `app/desk/summary.py` rule 17 (`books_year`, laid by `with_books` through
   `lay_summary` with its own `year_said`). "הכנסות <year> לפי חשבשבת": the month's revenue report's months summed (each
   month's `total_excl`, every side, "לא ברור" its own line), over the year's months or a cut's, the current month's beside
-  it; so it ties to "חשבוניות שהופקו לפי חודש" less its credits and to each month's "סה"כ" in the report. Held with its time
-  (`BYR_HELD_SAID`); a report lacking one of the months (a part held from another month) gives no total
-  (`BYR_MONTHS_SAID`), never a part of the year; none, error and not computed say why; `off` is None. Not per company (the
+  it: each month's "סה"כ" in the report summed. It is not the sum of "חשבוניות שהופקו לפי חודש", whose table leaves the
+  credits and the unclear cards out, and its legend says so. Beside its time, the part's reasons and `BYR_HELD_SAID` only
+  beside a held total; a report lacking one of the months (a part computed before the current month began) gives no
+  total (`BYR_MONTHS_SAID`), never a part of the year; none, error and not computed say why ("שאר המסך מעודכן" only
+  beside a current part); `off` is None. The marks' window note (books `NOTES`) is said under none of the summary's sums
+  from the books (`sums_reasons` in `lay_summary`: they count the students' documents of any year), only beside the
+  small card of the marks. Not per company (the
   books know an Account's name, not monday's account): the page drops the card when a company is chosen. Its notes: the
   documents with no total before VAT (counted, not summed) and those the books answered "not found" (kept). The four ways
   of counting are legend terms (`BASES`: "לפי מועד דרישת תשלום", "תקבולים", "חשבונאי", "תזרים", the last saying the tab
   shows none), and each revenue card says its basis in a line (`revenue_basis`, `revenue_basis_company`,
   `revenue_books_basis`). The page (finance.js `sumBooksFig`, `sumBasis`): the second of four cards (`fin-sum-four`, two
-  by two under 1100 px), its time red when held. No schema change. Tests: `tests/test_desk_summary_books_revenue.py`.
+  by two under 1100 px), its time red when held; each line rounded to the shekel, as the legend says. No schema change. Tests:
+  `tests/test_desk_summary_books_revenue.py`, the hostile review of 15.12 each finding a `test_review_*`.
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

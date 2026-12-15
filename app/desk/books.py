@@ -1033,18 +1033,23 @@ def lay_summary(summary: dict, merged: dict, part: dict) -> dict:
     shown = merged.get("books")
     if summary.get("state") != "ok" or shown is None:   # no part laid over the view (merge failed): as the desk is drawn
         return summary
+    # the summary's sums from the books (the invoices by month, the report, the year's revenue) count the students'
+    # documents of any year, so the marks' window note (NOTES: "... מ-2027 ואילך לא מסומנים ולא מופיעים ברשימה") is
+    # never said beside them - only beside the small card of the marks (the review of 15.12)
+    sums_reasons = [r for r in shown["reasons"] if r not in NOTES]
     return sm.with_books(summary, merged, shown["state"], shown["as_of"],
                          said(shown["state"], shown["reasons"], held=sm.BOOKS_HELD_SAID),
                          lays_fills(part, merged.get("read_at")),
                          # 07.12 (Chava for Pini): the books' invoices by month, from the part shown, held too
                          invoices=part.get("invoices"),
-                         invoices_said=said(shown["state"], shown["reasons"], held=sm.INV_HELD_SAID, none=sm.INV_NONE_SAID),
+                         invoices_said=said(shown["state"], sums_reasons, held=sm.INV_HELD_SAID, none=sm.INV_NONE_SAID),
                          # 08.12 (Chava): the month's revenue report, from the same part, held too - the whole part's only
                          # (summary.py rule 16)
                          report=part.get("month_report"),
-                         report_said=said(shown["state"], shown["reasons"], held=sm.REV_HELD_SAID, none=sm.REV_NONE_SAID),
+                         report_said=said(shown["state"], sums_reasons, held=sm.REV_HELD_SAID, none=sm.REV_NONE_SAID),
                          # 15.12 (Nadav): the books' revenue at the tab's head, summed from that report (rule 17)
-                         year_said=said(shown["state"], shown["reasons"], held=sm.BYR_HELD_SAID, none=sm.BYR_NONE_SAID))
+                         # the reasons alone: books_year says its held sentence only beside a total (review 15.12)
+                         year_said=said(shown["state"], sums_reasons, held="", none=sm.BYR_NONE_SAID))
 
 
 def invoices_out(invoices: Optional[dict], part: str = "companies", months: Optional[dict] = None,

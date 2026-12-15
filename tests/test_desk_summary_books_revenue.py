@@ -71,9 +71,10 @@ def test_it_is_the_reports_months_summed_each_side_and_the_current_month():
     assert got["total"] == D("30696.07")
 
 
-def test_it_ties_to_the_invoices_by_month_less_their_credits():
-    """The same documents as "חשבוניות שהופקו לפי חודש" (rule 13): its every part's invoices less their credits, over the
-    year's months, is the figure - the unclear cards' too."""
+def test_it_ties_to_the_invoices_series_every_part_less_its_credits():
+    """The same documents as "חשבוניות שהופקו לפי חודש" (rule 13), by its series: every part's invoices less their credits,
+    over the year's months, is the figure - the unclear cards' too. Its table draws the companies (with the vouchers) and
+    the students, and says the credits and the unclear cards apart, so the table's sum differs (the review of 15.12)."""
     part, view, _r = run([], DOCS, keys=KEYS)
     got, series = figure(part, view), part["invoices"]["series"]
     year = [m for m in series["months"] if m.startswith("2026")]
@@ -86,7 +87,7 @@ def test_a_held_part_is_shown_with_its_time_and_says_so():
     part, view, _r = run([], DOCS, keys=KEYS)
     ok, held = figure(part, view), figure(part, view, "held", ["copy_stale"])
     assert held["state"] == "held" and held["total"] == ok["total"] and held["sides"] == ok["sides"]
-    assert held["said"].endswith(sm.BYR_HELD_SAID) and db.REASONS["copy_stale"] in held["said"]
+    assert held["said"] == db.REASONS["copy_stale"] + " " + sm.BYR_HELD_SAID
 
 
 def test_a_report_lacking_one_of_the_months_leaves_no_total_never_a_part_of_the_year():
@@ -105,7 +106,8 @@ def test_none_error_and_off_say_why_never_a_zero():
     assert none["state"] == "none" and none["total"] is None and none["said"].endswith(sm.BYR_NONE_SAID)
     assert figure(part, view, "off") is None
     failed = figure(dict(part, month_report={"error": "ValueError"}), view)
-    assert failed["state"] == "error" and failed["total"] is None and failed["said"] == sm.BYR_FAILED_SAID
+    assert failed["state"] == "error" and failed["total"] is None
+    assert failed["said"] == sm.BYR_FAILED_SAID + " " + sm.BYR_REST_FRESH_SAID
     not_yet = figure(dict(part, month_report=None), view)
     assert not_yet["state"] == "none" and not_yet["said"] == sm.BYR_NOT_YET_SAID
 
@@ -249,3 +251,62 @@ def test_the_unclear_line_only_when_it_holds_a_document_and_the_notes_under_it(p
     html, = render([case()], v)
     assert w["rev_type_unclear"] not in [x[0] for x in figures(html)[1]]
     assert re.findall(r'<p class="fin-sum-said">(.*?)</p>', books_card(html)) == ["הערה ראשונה.", "הערה שנייה."]
+
+
+# ---- the hostile review of 15.12 ------------------------------------------------------------------------------------------
+def test_review_the_legend_never_says_the_invoices_table_counts_the_same_sum():
+    """Important: the legend said "חשבוניות שהופקו לפי חודש" is counted as the figure is, a credit lowering its month - but
+    that table says its credits and the unclear cards apart, so an accountant who checked the card against it found a gap
+    the legend said could not be. Now the figure's item says how the two differ, and the way of counting claims only what
+    all three share: the document's date."""
+    part, view, _r = run([], DOCS, keys=KEYS)
+    s = laid(part, view)
+    got, table = s["revenue_books"], s["invoices"]
+    # the table's year: the companies' and the students' invoices, no credit and no unclear card - and the figure nets both
+    assert table["months_total"]["total"] == D("28743.53") and got["total"] == D("30696.07")
+    items = {x["term"]: x["text"] for p in sm.summary_legend(TODAY) for x in p["items"]}
+    assert "מקטין" not in items[sm.BASIS_BOOKS] and "זיכוי" not in items[sm.BASIS_BOOKS]
+    own = items[sm.summary_words(TODAY)["revenue_books"]]
+    assert '"%s"' % sm.INV_TITLE in own and sm.INV_OUT in own and "זיכויים" in own and "מעוגל לשקל" in own
+
+
+def test_review_a_part_held_from_an_earlier_month_says_why_there_is_no_sum_never_that_one_is_shown():
+    """A new month's reading while the copy is not whole holds the part computed last month: its report lacks the current
+    month, so no total - and the card said "מוצג הסכום מהעותק השלם האחרון" and then "אין כאן סכום", blaming the copy."""
+    part, _view, reading = run([], DOCS, keys=KEYS)          # computed on 09.11
+    december = fd.build_view(reading, date(2026, 12, 2))      # shown on 02.12
+    got = figure(part, december, "held", ["retry_waiting"])
+    assert got["total"] is None and got["sides"] is None and got["month"] is None
+    assert got["said"] == db.REASONS["retry_waiting"] + " " + sm.BYR_MONTHS_SAID
+    assert sm.BYR_HELD_SAID not in got["said"] and "החודש הנוכחי" in sm.BYR_MONTHS_SAID
+    # its legend says this case too
+    items = {x["term"]: x["text"] for p in sm.summary_legend(date(2026, 12, 2)) for x in p["items"]}
+    assert "לפני החודש הנוכחי" in items[sm.summary_words(date(2026, 12, 2))["revenue_books"]]
+
+
+def test_review_a_failed_report_says_the_rest_of_the_screen_is_current_only_when_it_is():
+    part, view, _r = run([], DOCS, keys=KEYS)
+    bad = dict(part, month_report={"error": "ValueError"})
+    assert figure(bad, view)["said"] == sm.BYR_FAILED_SAID + " " + sm.BYR_REST_FRESH_SAID
+    held = figure(bad, view, "held", ["copy_stale"])
+    assert held["said"] == db.REASONS["copy_stale"] + " " + sm.BYR_FAILED_SAID and sm.BYR_REST_FRESH_SAID not in held["said"]
+
+
+def test_review_the_marks_window_note_is_never_said_under_a_sum_from_the_books():
+    """From 1.1.2027 every part carries `student_window_ended` (the students' marks and lists end with 2026); under this
+    figure, the invoices by month and the report, which count the students' documents of any year, it read as if they
+    were left out."""
+    part, view, _r = run([], DOCS, keys=KEYS)
+    ok = figure(part, view, "ok", ["student_window_ended"])
+    assert ok["said"] == "" and ok["total"] == D("30696.07")
+    held = figure(part, view, "held", ["copy_stale", "student_window_ended"])
+    assert held["said"] == db.REASONS["copy_stale"] + " " + sm.BYR_HELD_SAID
+    # nor under the invoices by month or the month's report, which count them too; it is still said where it is true:
+    # beside the books' small card of the marks
+    s = laid(part, view, "ok", ["student_window_ended"])
+    note = db.REASONS["student_window_ended"]
+    assert note not in s["invoices"]["said"] and note not in s["month_report"]["said"]
+    assert note in s["small"]["books"]["said"]
+    held_s = laid(part, view, "held", ["copy_stale", "student_window_ended"])
+    assert held_s["invoices"]["said"] == db.REASONS["copy_stale"] + " " + sm.INV_HELD_SAID
+    assert held_s["month_report"]["said"] == db.REASONS["copy_stale"] + " " + sm.REV_HELD_SAID

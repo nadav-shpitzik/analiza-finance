@@ -143,7 +143,12 @@ that conversion.
     the page leaves the figure off with a company chosen. It is the accounting count (by the document's date, paid or
     not), beside the year's revenue's two others: the companies' by their demand month, the students' by what came in
     (rule 3) - each card says its own basis in a line (`revenue_basis`, `revenue_books_basis`), and the legend says the
-    four words (`BASES`: those three, and "תזרים", which no figure on the tab is).
+    four words (`BASES`: those three, and "תזרים", which no figure on the tab is). What it says beside its time (the hostile
+    review of 15.12): the part's reasons, then BYR_HELD_SAID only beside a total it shows; a part computed before the current
+    month began has no total (BYR_MONTHS_SAID), never "the last whole copy's sum is shown"; "שאר המסך מעודכן" only beside a
+    current part; and never the marks' window note (books.NOTES: the students' marks end with their year, this figure
+    counts the students' documents of any year). It differs from "חשבוניות שהופקו לפי חודש", whose table leaves the credits
+    and the unclear cards out, and the legend says so.
 
 THE NOTES. What no sum holds, or holds otherwise, is counted (`notes`) and said under the figure it qualifies (`notes_said`,
 {part: [sentences]} for "revenue", "debts" and "expected": the spec's rule 4, said under its own part; QA 03.12: one grey
@@ -259,9 +264,10 @@ REV_NOT_YET_SAID = "אין עדיין חישוב של דוח ההכנסות מע
 # rule 17: the books' revenue, what its card says after its reasons (books.said), as the report's
 BYR_HELD_SAID = "מוצג הסכום מהעותק השלם האחרון."
 BYR_NONE_SAID = "לכן אין כאן סכום מהספרים."
-BYR_FAILED_SAID = "לא הצלחנו לחשב עכשיו את ההכנסות מעותק נתוני חשבשבת. שאר המסך מעודכן."
+BYR_FAILED_SAID = "לא הצלחנו לחשב עכשיו את ההכנסות מעותק נתוני חשבשבת."
+BYR_REST_FRESH_SAID = "שאר המסך מעודכן."   # only beside a part that is current (the review of 15.12)
 BYR_NOT_YET_SAID = "אין עדיין חישוב של ההכנסות מעותק נתוני חשבשבת."
-BYR_MONTHS_SAID = "בעותק הזה חסר חודש מהחודשים של הסכום, ולכן אין כאן סכום."
+BYR_MONTHS_SAID = "החישוב האחרון מעותק נתוני חשבשבת נעשה לפני החודש הנוכחי, ולכן אין כאן סכום עד החישוב הבא."
 # rule 17: the four ways of counting the tab's words name, each a legend term (summary_legend): the companies' revenue by
 # their demand month, the students' by what came in, the books' by the document's date, and the cash flow none of them is
 BASIS_DEMAND = "לפי מועד דרישת תשלום"
@@ -881,8 +887,9 @@ def books_year(rows: list[dict], year: int, report: Optional[dict], state: str, 
     each {money, count}: they sum to the total), month (the current month's, or None when it is not one of them),
     notes_said}. A part not computed yet (`none`) or a computation that failed (`error`) carries no total and says why; so
     does a part whose report lacks one of the months (BYR_MONTHS_SAID: a part held from another month): never a sum that
-    passes for the year's without it. Its notes, each a sentence: the documents counted with no total before VAT, which
-    the sum lacks, and those the books answered "not found", which it keeps (revenue.py rule 3)."""
+    passes for the year's without it. `said` is the part's reasons alone (books.lay_summary: no held sentence, no window
+    note); this adds BYR_HELD_SAID beside a held total. Its notes, each a sentence: the documents counted with no total
+    before VAT, which the sum lacks, and those the books answered "not found", which it keeps (revenue.py rule 3)."""
     if state == "off":
         return None
     out = {"state": state, "as_of": as_of, "said": said, "total": None, "sides": None, "month": None, "notes_said": []}
@@ -892,10 +899,10 @@ def books_year(rows: list[dict], year: int, report: Optional[dict], state: str, 
         return dict(out, state="none", said=BYR_NOT_YET_SAID)
     by = report.get("by_month")
     if "error" in report or not isinstance(by, dict):
-        return dict(out, state="error", said=BYR_FAILED_SAID)
+        return dict(out, state="error", said=_said(said, BYR_FAILED_SAID, BYR_REST_FRESH_SAID if state == "ok" else ""))
     keys = [r["key"] for r in rows if cut or r["year"] == year]
     if not keys or any(k not in by for k in keys):
-        return dict(out, said=(said + " " + BYR_MONTHS_SAID).strip())
+        return dict(out, said=_said(said, BYR_MONTHS_SAID))
     reps = [by[k] for k in keys]
     sides = {s: {"money": ZERO, "count": 0} for s in rv.SIDES}
     no_excl = 0
@@ -911,8 +918,13 @@ def books_year(rows: list[dict], year: int, report: Optional[dict], state: str, 
     if missing:
         notes.append(_count(missing, *rv.NOTES_SAID["missing"]) + ".")
     now = rows[-1]["key"] if rows and rows[-1]["now"] and rows[-1]["key"] in keys else None
-    return dict(out, total=_dsum(rep["total_excl"] for rep in reps), sides=sides,
+    return dict(out, said=_said(said, BYR_HELD_SAID if state == "held" else ""),
+                total=_dsum(rep["total_excl"] for rep in reps), sides=sides,
                 month=by[now]["total_excl"] if now else None, notes_said=notes)
+
+
+def _said(*parts: str) -> str:
+    return " ".join(p for p in parts if p)
 
 
 def _inv_side(series: dict, month: str, parts: tuple) -> Optional[dict]:
@@ -1168,9 +1180,11 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
          ("בחודשים שנבחרו ב%s." % _q(CUT_WORD) if cut else "מינואר %d ועד החודש הנוכחי." % year)
          + " מחשבשבת ולא ממאנדיי, מעותק הנתונים שהשולחן קורא: החשבוניות התקפות שהופקו, לפי תאריך המסמך, פחות "
          "הזיכויים, ללא מע\"מ כפי שנרשם בחשבשבת. אלה המסמכים של %s: הסכום של כל חודש הוא השורה %s של %s שם. "
-         "לקוחות עסקיים, סטודנטים ו%s לפי הכרטיס של המסמך, כמו שם, ושלושתם יחד הם הסכום. החודש עד כה: המסמכים של "
-         "החודש הנוכחי. כשההשוואה לחשבשבת לא עדכנית, מוצג הסכום מהעותק השלם האחרון והשעה שלו."
-         % (_q(rv.TITLE), _q(rv.TOTAL_WORD), _q(rv.SPLIT_TITLE), _q(rv.CUSTOMER_TYPE["unclear"]))),
+         "לקוחות עסקיים, סטודנטים ו%s לפי הכרטיס של המסמך, כמו שם, ושלושתם יחד הם הסכום (במסך כל סכום מעוגל לשקל). "
+         "הסכום של %s באותם חודשים שונה ממנו, כי שם הזיכויים והחשבוניות בכרטיסים שלא ברור של מי הם %s. החודש עד כה: "
+         "המסמכים של החודש הנוכחי. כשההשוואה לחשבשבת לא עדכנית, מוצג הסכום מהעותק השלם האחרון והשעה שלו. אם החישוב "
+         "האחרון נעשה לפני החודש הנוכחי, אין כאן סכום עד החישוב הבא."
+         % (_q(rv.TITLE), _q(rv.TOTAL_WORD), _q(rv.SPLIT_TITLE), _q(rv.CUSTOMER_TYPE["unclear"]), _q(INV_TITLE), INV_OUT)),
         (BASIS_DEMAND,
          "חיוב נספר בחודש של מועד דרישת התשלום שלו, שולם או לא. כך נספרות ההכנסות מלקוחות עסקיים ב%s ובטבלה %s."
          % (_q(w["revenue"]), _q(w["months"]))),
@@ -1178,9 +1192,8 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
          "הכסף שנכנס בפועל, בחודש של תאריך התקבול, פחות מה שהוחזר, בחודש של תאריך ההחזר. כך נספרות ההכנסות מסטודנטים "
          "ב%s ובטבלה %s." % (_q(w["revenue"]), _q(w["months"]))),
         (BASIS_BOOKS,
-         "לפי תאריך המסמך בחשבשבת: חשבונית נספרת בחודש שבו הופקה, שולמה או לא, וזיכוי מקטין את החודש שלו. כך נספרים %s, "
-         "%s ו%s. הספירה החשבונאית המלאה היא %s שבראש הדוח, מהכרטסת: יש בה גם פקודות יומן, וההפרש בינה לבין המסמכים "
-         "בשורה משלו שם." % (_q(w["revenue_books"]), _q(INV_TITLE), _q(rv.TITLE), _q(rpl.TITLE))),
+         "לפי תאריך המסמך בחשבשבת: חשבונית נספרת בחודש שבו הופקה, שולמה או לא. כך נספרים %s, %s ו%s. הספירה החשבונאית המלאה היא %s "
+         "שבראש הדוח, מהכרטסת: יש בה גם פקודות יומן, וההפרש בינה לבין המסמכים בשורה משלו שם." % (_q(w["revenue_books"]), _q(INV_TITLE), _q(rv.TITLE), _q(rpl.TITLE))),
         (BASIS_CASH,
          "כל הכסף שנכנס ויוצא בפועל, ההוצאות כלולות. הלשונית הזו לא מציגה תזרים, כי אין בה הוצאות. הקרובים אליו: "
          "ההכנסות מסטודנטים, שהן %s, ו%s, שמראה מתי הכסף מהלקוחות צפוי להיכנס לפי ההסכם."

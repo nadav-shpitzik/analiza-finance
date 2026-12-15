@@ -2927,7 +2927,7 @@
   }
   /* how a revenue card counts, in a line of its own under its figures (rule 17 of app/desk/summary.py, Nadav 15.12: "אם
      אפשר שאיפשהו יופיעו המונחים"): the words are the server's, each term in the legend */
-  function sumBasis(text) { return "<p class=\"fin-sum-basis\">" + esc(text) + "</p>"; }
+  function sumBasis(text) { return text ? "<p class=\"fin-sum-basis\">" + esc(text) + "</p>" : ""; }
   /* the books' revenue (rule 17), beside the year's revenue: the same months, counted by the document's date in the books -
      its total, each side ("לא ברור" only when it holds a document) and the current month as the part sends them (the page
      picks, never adds), its basis, when the copy was read (red when held), its notes; no number, its sentence. Not with a
