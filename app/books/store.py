@@ -60,6 +60,12 @@ _UNCHANGED = (
     "SELECT count(*) FROM upd; COMMIT")
 
 
+# A held document an older rule of the parse read (sync.PARSE_SINCE), which the tick's phases 8 and 10 read again. One
+# that answered 'not found' is left to the re-check of the missing (phase 6): a miss does not move last_read_at, so it
+# would be read again every tick.
+_STALE = "gone_at IS NULL AND missing_since IS NULL AND last_read_at < %s"
+
+
 class BooksStoreError(Exception):
     def __init__(self, detail: str):
         self.detail = detail
@@ -365,6 +371,30 @@ class BooksStore:
                 "SELECT stock_id FROM (SELECT stock_id, last_read_at FROM books_documents WHERE company = %s AND gone_at IS NULL "
                 "ORDER BY stock_id DESC LIMIT %s) recent ORDER BY last_read_at, stock_id LIMIT %s",
                 (company, window, limit)).fetchall()]
+
+    def stale_ids(self, company: str, since, window: Optional[int] = None) -> list:
+        """Held documents an older rule read (last read before `since`, sync.PARSE_SINCE), the highest id first; with
+        `window`, only among the `window` highest ids held. None while `since` is still to come."""
+        with _guard():
+            if window is None:
+                rows = self._conn.execute(
+                    f"SELECT stock_id FROM books_documents WHERE company = %s AND {_STALE} AND %s <= now() "
+                    "ORDER BY stock_id DESC", (company, since, since)).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT stock_id FROM (SELECT stock_id, gone_at, missing_since, last_read_at FROM books_documents "
+                    "WHERE company = %s AND gone_at IS NULL ORDER BY stock_id DESC LIMIT %s) top "
+                    f"WHERE {_STALE} AND %s <= now() ORDER BY stock_id DESC", (company, window, since, since)).fetchall()
+        return [r[0] for r in rows]
+
+    def reparse_summary(self, company: str, since) -> dict:
+        """Behind the sync key: the rule's time, whether it is still to come, and how many held documents an older rule
+        read wait to be read again."""
+        with _guard():
+            waiting, left = self._conn.execute(
+                f"SELECT %s > now(), count(*) FROM books_documents WHERE company = %s AND {_STALE}",
+                (since, company, since)).fetchone()
+        return {"since": since.isoformat(timespec="seconds"), "waiting": waiting, "left": left}
 
     def missing_due(self, company: str, after_s: float, limit: int) -> list:
         """Held documents that answered 'not found' and whose last miss is at least `after_s` old: read again to
@@ -698,6 +728,15 @@ def record_crash(url: str, company: str, trigger: str, note: str, connect_timeou
         return row is None or list(row[0] or []) != ["crashed"]
     except Exception:  # noqa: BLE001 - best effort: the caller keeps the crash in memory instead
         return None
+
+
+def reparse_glance(cur, company: str, since) -> str:
+    """For the public /health, never a count: 'waiting' (the rule's time is still to come), 'pending' (a held document an
+    older rule read waits to be read again) or 'done'."""
+    cur.execute(f"SELECT %s > now(), EXISTS (SELECT 1 FROM books_documents WHERE company = %s AND {_STALE})",
+                (since, company, since))
+    waiting, pending = cur.fetchone()
+    return "waiting" if waiting else ("pending" if pending else "done")
 
 
 def summarize_series(rows) -> list:

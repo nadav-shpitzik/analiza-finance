@@ -69,6 +69,14 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `total_excl` is after its own header discount (`DiscountPrc`, a percent; `tftalvat` is before it, `Tftal` after), when
   `Tftal` confirms it to five agorot (`parse.py` `_after_discount`; read live 14.12: one document of October 2026 stood
   millions above its own total, and the revenue report's month with it); it is in the content hash, so a re-read rewrites.
+  A document an older rule read is read again within a few ticks, not by the weekly sweep (15.12: the discount reached
+  October's documents only with it): `PARSE_SINCE` in `app/books/sync.py` is the time the first tick on the new rule
+  began, and phases 8 and 10 read every held document last read before it again, the highest id first - phase 8 those
+  among the `REPARSE_HELD` (1,000) highest ids, before the sweep; phase 10 the rest, in what the sweep leaves. `PARSE_RULE`
+  is the sha256 of parse.py and clean.py, pinned by a test that fails on a change to either until it is set again, with
+  `PARSE_SINCE` moved past the publish when what a read stores changed. One that answered "not found" waits for the
+  re-check of the missing. `/health` `books.reparse`: the time and `waiting`, `pending` or `done`, never a count;
+  `/api/books/status` `reparse.left` counts them.
 - **The ledger report (B3, 26.11; ADR-0187):** `app/books/ledger.py`. The definition is the External file of "כרטסת
   לאנליזה", the whole JSON as the Replit Secret `WIZ_LEDGER_REPORT`, never in git; `load_definition` finds its four parameters
   by name and `opOrigin`, never by position, and refuses in a closed word (`REASONS`). `month_parameters` sends the file's
