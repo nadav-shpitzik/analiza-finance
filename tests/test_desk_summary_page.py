@@ -1940,3 +1940,131 @@ def test_desk_check_1612_the_button_brings_the_invoice_into_view_in_the_list_of_
         # the list stays the person's choice, and the marked row in it is the invoice, in view
         assert st["view"] == 1 and st["seen"]["all"] is True and st["seen"]["text"] is True, (size, st)
         assert st["seen"]["inside"] is True, (size, st)
+
+
+# ---- 16. whom the desk opens on the summary, and the phone (16.12; Nadav: "פיני פותח את זה בטלפון ... וגם ... שהוא
+#          יפתח את הפיננסים זה ייפתח בסיכום אוטומטית") -----------------------------------------------------------------
+STARTS = {"id": "98218521", "view_only": False, "guest": False, "claims": [], "start": "summary"}
+BOARD_SC, BOARD_B2 = "5093448677", "5097721228"
+
+
+def on_tab(html: str) -> list:
+    return [g for on, g, _t in tabs_of(html) if on]
+
+
+def test_1612_whom_the_server_names_opens_on_the_summary_from_either_board_and_anyone_else_on_the_boards_own_tab(page_view):
+    for board, own in ((BOARD_SC, "b2c"), (BOARD_B2, "b2b"), ("", "b2c")):
+        first = drive(answer(page_view, user=STARTS), board=board)["first"]
+        assert on_tab(first) == ["summary"] and 'aria-selected="true" data-sum-sub="accounting"' in first, board
+        assert on_tab(drive(answer(page_view, user=dict(STARTS, start=None)), board=board)["first"]) == [own], board
+    # not offered to them - a member of one charge board, or the part cut on its way: the board's own tab, as anyone's
+    assert on_tab(drive(answer(summary_view(b2c=True, b2b=False), user=STARTS), board=BOARD_SC)["first"]) == ["b2c"]
+    cut = copy.deepcopy(page_view)
+    cut["summary"] = None
+    assert on_tab(drive(answer(cut, user=STARTS), board=BOARD_B2)["first"]) == ["b2b"]
+    # an answer of a server before 16.12 says no `start`: the board's own tab
+    old = {k: v for k, v in STARTS.items() if k != "start"}
+    assert on_tab(drive(answer(page_view, user=old), board=BOARD_B2)["first"]) == ["b2b"]
+
+
+def test_1612_a_tab_chosen_after_opening_on_the_summary_stays_chosen_when_a_newer_reading_lands(page_view):
+    later = answer(page_view, user=STARTS, taken_at="2026-11-24T08:00:30+00:00")
+    got = drive(answer(page_view, user=STARTS), [{"click": [{"fintab": "b2b"}]}, {"back": [60_000]}],
+                answers={"GET /api/desk": [{"body": answer(page_view, user=STARTS)}], "POST /api/desk/refresh": [{"body": later}]},
+                clock=True, board=BOARD_SC)
+    assert "POST /api/desk/refresh" in got["calls"]
+    assert on_tab(got["first"]) == ["summary"] and on_tab(got["steps"][0]["html"]) == ["b2b"]
+    assert on_tab(got["steps"][1]["html"]) == ["b2b"]
+
+
+# On a phone, every part of the tab inside the desk's width and nothing of the page past the screen; the desk's margins 8px
+# a side; the two sub-tabs halves of one line and each list its own line; and each table either fits its frame or scrolls
+# sideways under its row's name - the name (after its chevron) stays at the frame's side, opaque, and the side with more
+# columns fades until the last column is in view. A second header row never sticks (its first cell is money)
+PHONE = r"""
+  const phone = () => page.evaluate(async () => {
+    const de = document.documentElement, wrap = document.querySelector(".fin-wrap").getBoundingClientRect();
+    const out = { page: de.scrollWidth - de.clientWidth, over: [], tables: [] };
+    for (const el of document.querySelectorAll(".fin-sum-fig, .fin-sum-box, .fin-sum-card, .fin-sum-top, .fin-listhead, .fin-panel")) {
+      const r = el.getBoundingClientRect();
+      if (r.left < wrap.left - 1 || r.right > wrap.right + 1 || el.scrollWidth > el.clientWidth + 1) { out.over.push(el.className); }
+    }
+    const panel = document.querySelector(".fin-sum .fin-panel").getBoundingClientRect();
+    out.margins = [Math.round(panel.left), Math.round(de.clientWidth - panel.right)];
+    const subs = [...document.querySelectorAll(".fin-sum-subs .fin-btn")].map((b) => b.getBoundingClientRect());
+    const top = document.querySelector(".fin-sum-top").getBoundingClientRect();
+    out.subs = { tops: subs.map((r) => Math.round(r.top)), widths: subs.map((r) => Math.round(r.width)),
+      span: Math.round(subs[0].right - subs[subs.length - 1].left), top: Math.round(top.width) };
+    out.selects = [...document.querySelectorAll(".fin-sum-top .fin-select")].map((s) => { const r = s.getBoundingClientRect();
+      return [Math.round(r.left), Math.round(r.right), Math.round(r.top)]; });
+    for (const tw of document.querySelectorAll(".fin-sum .fin-tw")) {
+      const t = tw.querySelector("table"), key = (tw.dataset.list || "").split("#")[1] || "";
+      const row = { key, x: tw.classList.contains("fin-tw-x"), fits: t.getBoundingClientRect().width <= tw.clientWidth + 1 };
+      if (row.x) {
+        const name = t.querySelector("tbody tr > :first-child:not(.k-more), tbody tr > .k-more:first-child + *");
+        const head = t.tHead.rows[0].querySelector(":scope > :first-child:not(.k-more), :scope > .k-more:first-child + *");
+        const fr = tw.getBoundingClientRect();
+        const at = () => [Math.round(fr.right - name.getBoundingClientRect().right), Math.round(fr.right - head.getBoundingClientRect().right)];
+        row.start = { at: at(), more: tw.classList.contains("fin-tw-more") };
+        tw.scrollLeft = -(tw.scrollWidth); tw.dispatchEvent(new Event("scroll"));
+        await new Promise((r) => setTimeout(r, 30));
+        row.end = { at: at(), more: tw.classList.contains("fin-tw-more"), scrolled: Math.round(-tw.scrollLeft) };
+        row.ground = getComputedStyle(name).backgroundColor;
+        const second = t.tHead.rows[1];
+        row.second = second ? getComputedStyle(second.cells[0]).position : "";
+        tw.scrollLeft = 0; tw.dispatchEvent(new Event("scroll"));
+      }
+      out.tables.push(row);
+    }
+    return out;
+  });
+"""
+
+
+@pytest.mark.skipif(PW_ROOT is None, reason="node with playwright is not installed")
+def test_1612_in_a_browser_on_a_phone_the_desk_opens_on_the_summary_and_every_table_keeps_its_names_in_view(serve, page_view):  # noqa: F811
+    base, _log = serve(page_view, opened={"user": STARTS})
+    got = qa_visit(PHONE + r"""
+  await page.waitForSelector(".fin-sum");
+  out.steps[at] = { first: await page.$eval(".fin-tab.on", (el) => el.dataset.fintab), accounting: await phone() };
+  await page.click('[data-sum-sub="cash"]');
+  await page.waitForSelector('[data-sum-sub="cash"][aria-selected="true"]');
+  out.steps[at].cash = await phone();
+  /* a company's line opened: its invoices under it scroll with it, the names still in view */
+  await page.click('tr[data-sum-row="A1"] td.k-sum-terms');
+  await page.waitForSelector('tr[data-sum-row="A1"][aria-expanded="true"]');
+  out.steps[at].opened = await phone();
+  /* a list of the two tabs scrolls sideways unmasked: a row's floating box inside its frame floats out of it */
+  await page.click('[data-fintab="b2b"]');
+  await page.waitForSelector('.fin-tab.on[data-fintab="b2b"]');
+  out.steps[at].list = await page.$eval(".fin-tw", (tw) => { const s = getComputedStyle(tw);
+    return [tw.classList.contains("fin-tw-x"), tw.classList.contains("fin-tw-more"), s.maskImage || s.webkitMaskImage || "none"]; });
+""", base, fake_sdk({}), sizes=((360, 780), (390, 844), (430, 932)), phone=True)
+    assert got["errors"] == [], got["errors"]
+    for size in ("360x780", "390x844", "430x932"):
+        st = got["steps"][size]
+        assert st["first"] == "summary", size
+        wide = set()
+        for name in ("accounting", "cash", "opened"):
+            x = st[name]
+            assert x["page"] <= 0 and not x["over"], (size, name, x)
+            assert x["margins"] == [8, 8], (size, name, x["margins"])
+            subs = x["subs"]
+            assert len(set(subs["tops"])) == 1 and max(subs["widths"]) - min(subs["widths"]) <= 1 and subs["span"] >= subs["top"] - 1, (size, subs)
+            assert len({s[2] for s in x["selects"]}) == len(x["selects"]) and len({(s[0], s[1]) for s in x["selects"]}) == 1, (size, x["selects"])
+            for t in x["tables"]:
+                assert t["x"] != t["fits"], (size, name, t)
+                if not t["x"]:
+                    continue
+                wide.add(t["key"])
+                # the name at the frame's side before and after the scroll to the far end (after its chevron: 26px)
+                assert t["start"]["at"] == t["end"]["at"] and t["start"]["at"][0] in (0, 26) and t["end"]["scrolled"] > 0, (size, name, t)
+                assert t["start"]["at"][0] == t["start"]["at"][1], (size, name, t)
+                assert t["start"]["more"] is True and t["end"]["more"] is False, (size, name, t)
+                assert t["ground"] not in ("rgba(0, 0, 0, 0)", "transparent"), (size, name, t)
+                assert t["second"] in ("", "static"), (size, name, t)
+        assert st["list"] == [True, True, "none"], (size, st["list"])
+        # the forecasts are wider than any phone; the months' revenue fits from 390 on
+        assert {"sum-billing", "sum-forecast"} <= wide, (size, wide)
+        if size != "360x780":
+            assert "sum-months" not in wide, (size, wide)

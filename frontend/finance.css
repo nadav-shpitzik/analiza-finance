@@ -686,3 +686,70 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 @media (max-width: 900px) {
   #screen-finance .fin-sum-figs, #screen-finance .fin-sum-figs.fin-sum-two { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---- the phone (16.12; Nadav: "פיני פותח את זה בטלפון ... בוא נעשה שזה יהיה גם שמיש לטלפון") ----
+   A table wider than its frame (fin-tw-x, finance.js fitFrames: on a phone, most of the summary's) scrolls sideways under
+   the row's name: in the summary's tables the name, with its chevron, stays at its side with a hairline at its edge, and
+   the side with more columns fades until the last of them is in view (fin-tw-more, finance.js edgeFrame; the summary's
+   frames only, below). The names and
+   their chevron take an opaque ground of the lowest weight (:where), so a row's own tint (open, found, an invoice under its
+   company, the total) still wins. A second header row (the forecast's and the invoices' columns under their group) never
+   sticks: its first cell is a column of money */
+#screen-finance .fin-tw-x table.fin-t thead { z-index: 3; }
+#screen-finance .fin-tw-x table.fin-sum-t .k-more:first-child { width: 26px; min-width: 26px; max-width: 26px; padding-inline: 8px 0; }
+#screen-finance .fin-tw-x table.fin-sum-t :is(tbody, tfoot) tr > :first-child,
+#screen-finance .fin-tw-x table.fin-sum-t thead tr:first-child > :first-child,
+#screen-finance .fin-tw-x table.fin-sum-t :is(tbody, tfoot) tr > .k-more:first-child + *,
+#screen-finance .fin-tw-x table.fin-sum-t thead tr:first-child > .k-more:first-child + * { position: sticky; inset-inline-start: 0; z-index: 2; }
+#screen-finance .fin-tw-x table.fin-sum-t :is(tbody, tfoot) tr > .k-more:first-child + *,
+#screen-finance .fin-tw-x table.fin-sum-t thead tr:first-child > .k-more:first-child + * { inset-inline-start: 26px; }
+#screen-finance :where(.fin-tw-x table.fin-sum-t) :where(tbody, tfoot) :where(tr > :first-child, tr > .k-more:first-child + *) {
+  background-color: var(--fin-panel); }
+/* the hairline at the names' edge (its inline end: the left, right to left), beside the header's own lines (QA 16.12) */
+#screen-finance .fin-tw-x table.fin-sum-t :is(tbody, tfoot) tr > :first-child:not(.k-more),
+#screen-finance .fin-tw-x table.fin-sum-t :is(tbody, tfoot) tr > .k-more:first-child + * { box-shadow: inset 1px 0 0 var(--fin-line); }
+#screen-finance .fin-tw-x table.fin-sum-t thead tr:first-child > :first-child:not(.k-more),
+#screen-finance .fin-tw-x table.fin-sum-t thead tr:first-child > .k-more:first-child + * {
+  box-shadow: inset 0 1px 0 var(--fin-line), inset 0 -1px 0 var(--fin-line), inset 1px 0 0 var(--fin-line); }
+/* the fade is the summary's alone: a mask clips whatever is drawn inside the frame to the frame, and a row's floating box
+   in the two tabs' lists (fin-pop: an action, "לא פער", a batch) sits inside its frame and floats out of it */
+#screen-finance .fin-sum .fin-tw-x.fin-tw-more { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px);
+  mask-image: linear-gradient(to right, transparent, #000 36px); }
+@media (max-width: 560px) {
+  /* the page's margins go to the panels: 8px a side, not 26 */
+  #screen-finance .fin-wrap { padding: 10px 8px 28px; }
+  #screen-finance .fin-top h1 { font-size: 20px; }
+  #screen-finance .fin-tabbar { gap: 4px; margin-bottom: 12px; }
+  #screen-finance .fin-tabs { gap: 0; }
+  #screen-finance .fin-tab { padding: 8px 9px; font-size: 14.5px; }
+  #screen-finance .fin-listhead { padding: 12px 12px 10px; }
+  #screen-finance .fin-listnote { padding: 8px 12px 10px; }
+  /* denser tables: more of a row on the screen, the money still on one line */
+  #screen-finance table.fin-t th { padding: 7px 6px; font-size: 12px; }
+  #screen-finance table.fin-t td { padding: 8px 6px; font-size: 13.5px; }
+  #screen-finance table.fin-t tr > :first-child { padding-inline-start: 10px; }
+  #screen-finance table.fin-t tr > :last-child { padding-inline-end: 10px; }
+  #screen-finance table.fin-sum-t td { font-size: 13px; }
+  #screen-finance table.fin-sum-t td.n, #screen-finance table.fin-sum-t th.n { padding-inline: 5px; }
+  #screen-finance table.fin-sum-t td.k-sum-company { min-width: 104px; }
+  #screen-finance table.fin-sum-t tr.fin-subrow td.k-sum-company { padding-inline-start: 14px; }
+  /* a company's terms on one line ("אין תנאי תשלום" took three): the row as short as its name */
+  #screen-finance table.fin-sum-t td.k-sum-terms .fin-chip { white-space: nowrap; }
+  /* "החודש" under its month, not beside it: the month's column is the names' column of the months' tables */
+  #screen-finance table.fin-sum-months td.k-sum-month .fin-chip,
+  #screen-finance table.fin-sum-issued td.k-sum-month .fin-chip { display: flex; width: fit-content; margin: 2px 0 0; }
+  /* the summary's top: the two sub-tabs halves of one line, each list on a line of its own, its select the line's rest */
+  #screen-finance .fin-sum-top { gap: 8px; }
+  #screen-finance .fin-sum-top .fin-sum-subs { display: flex; flex: 1 1 100%; }
+  #screen-finance .fin-sum-top .fin-sum-subs .fin-btn { flex: 1 1 0; height: 38px; }
+  #screen-finance .fin-sum-top .fin-field { flex: 1 1 100%; }
+  #screen-finance .fin-sum-top .fin-field > span { flex: 0 0 7.5em; }
+  #screen-finance .fin-sum-top .fin-select { flex: 1 1 auto; min-width: 0; height: 38px; }
+  #screen-finance .fin-sum-fig { padding: 12px 14px 10px; }
+  #screen-finance .fin-sum-fig dd.fin-sum-big { font-size: 24px; }
+  #screen-finance .fin-sum-main dd.fin-sum-big { font-size: 28px; }
+  #screen-finance .fin-sum-boxes { padding: 0 12px 12px; }
+  #screen-finance .fin-sum-box .m { font-size: 17px; }
+  #screen-finance .fin-sum-revgrid { padding: 0 10px 10px; }
+  #screen-finance .fin-sum-rev-docs, #screen-finance .fin-sum-billsaid { padding: 8px 12px 12px; }
+}

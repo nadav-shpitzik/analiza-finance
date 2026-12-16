@@ -701,6 +701,18 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   tests/test_desk_summary.py and tests/test_desk_summary_page.py, the rest left as drawn). No schema change, no read of its
   own, no /health field. Tests: those two files (`test_rule_18_*`, section 14 of the page's: the tab list, each sub-tab's
   parts, the table, its lines, its search, Playwright at 1280 and 1400).
+- **The phone, and whom the desk opens on the summary (16.12; Nadav: "פיני פותח את זה בטלפון ... בוא נעשה שזה יהיה גם שמיש
+  לטלפון. וגם ... שהוא יפתח את הפיננסים זה ייפתח בסיכום אוטומטית"):** `STARTS_ON_SUMMARY` in `app/desk/routes.py` (monday
+  user ids, fixed in code) answers `user.start` "summary", and the page (`startTab`) opens on "סיכום" from either board
+  when it is offered to them, on its first drawing only (a tab chosen stays chosen); anyone else, the board's own tab.
+  Under 560px (finance.css, "the phone"): the desk's margins 8px a side, denser tables, the summary's sub-tabs halves of
+  one line and each list its own. A table wider than its frame (`fin-tw-x`) scrolls sideways; in the summary's tables
+  under its row's name - the name, after its chevron, sticky at the frame's side, opaque at the lowest weight (`:where`,
+  so a row's own tint wins), a hairline at its edge, a second header row never - and the frame fades at the side with more
+  columns until the last is in view (`edgeFrame`, `fin-tw-more`; the summary's frames only: a mask clips the floating
+  boxes, `fin-pop`, inside the tabs' lists). The desk is drawn while hidden, so a ResizeObserver refits the frames when its
+  box takes its width. Tests: section 16 of `tests/test_desk_summary_page.py` (node; Playwright at 360, 390 and 430 as a
+  phone, `qa_visit(phone=True)`: touch, scrollbars over the page).
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

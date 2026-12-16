@@ -129,6 +129,11 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # own reads need.
 USAGE_BATCHES_PER_USER_HOUR = 240
 USAGE_BATCHES_PER_DAY = 20000
+# Whom the desk opens on "סיכום", whichever charge board its view is opened from (Nadav 16.12: Pini opens "פיננסים" for the
+# summary, on his phone too): monday user ids, fixed in code. Anyone else opens on the tab of the board the view sits on.
+# The answer says it (`user.start`); the page takes it only when the summary is offered to that person (a member of both
+# charge boards) and only for its first drawing, so a tab chosen stays chosen.
+STARTS_ON_SUMMARY = frozenset({98218521})
 
 _hashes: dict = {}
 _hash_lock = threading.Lock()
@@ -521,7 +526,7 @@ def _answer(cfg: config.Config, st: Any, got: Visitor, endpoint: str, force: boo
     failing = last is not None and last.get("error") is not None
     return JSONResponse(json_safe({
         "user": {"id": ident.user_id, "view_only": ident.view_only, "guest": ident.guest,
-                 "claims": list(ident.claim_names)},
+                 "claims": list(ident.claim_names), "start": "summary" if ident.user_id in STARTS_ON_SUMMARY else None},
         "tabs": tabs,
         "reading": shown,
         "last_attempt": _attempt(last, keys, got.b2c is True and got.b2b is True),

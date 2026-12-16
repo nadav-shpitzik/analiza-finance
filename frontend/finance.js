@@ -5600,8 +5600,19 @@
       var t = el.querySelector("table");
       el.classList.remove("fin-tw-x");
       if (t && t.offsetWidth > el.clientWidth + 1) { el.classList.add("fin-tw-x"); }
+      edgeFrame(el);
     });
   }
+  /* 16.12, the phone: a frame scrolled sideways short of its table's far end fades at that end (finance.css fin-tw-more,
+     the summary's frames only), so a column cut there is seen to be cut; at the end, nothing fades. Right to left,
+     scrollLeft runs from 0 down to minus the overflow (every browser of today), so what is left is the overflow less its
+     size */
+  function edgeFrame(el) {
+    if (!el.classList) { return; }
+    var left = el.scrollWidth - el.clientWidth - Math.abs(el.scrollLeft || 0);
+    el.classList.toggle("fin-tw-more", el.classList.contains("fin-tw-x") && left > 1);
+  }
+  function edgeFrames() { [].forEach.call(root && root.querySelectorAll ? root.querySelectorAll(".fin-tw") : [], edgeFrame); }
   var refit = false;
   function onResize() {
     if (refit || !VIEW) { return; }
@@ -5709,7 +5720,9 @@
     pop.style.left = Math.round(Math.min(Math.max(POP_EDGE, x.left + x.width / 2 - w / 2), vw - w - POP_EDGE)) + "px";
   }
   var follow = false;
-  function onScroll() {
+  function onScroll(e) {
+    var at = e && e.target;
+    if (at && at.classList && at.classList.contains("fin-tw")) { edgeFrame(at); }
     if (follow || !(BATCH || ACT || NAG)) { return; }
     follow = true;
     var again = function () { follow = false; placePop(); };
@@ -5733,6 +5746,7 @@
       var at = scrolls[el.getAttribute("data-list")];
       if (at) { el.scrollTop = at[0]; el.scrollLeft = at[1]; }
     });
+    edgeFrames();
     placePop();
     var back = keep && root.querySelector(keep);
     if (back) {
@@ -5932,6 +5946,12 @@
     /* the click comes after this event, in the same turn: a timer draws after it */
     if (press.owed) { setTimeout(drawOwed, 0); }
   }
+  /* 16.12 (Nadav: Pini opens "פיננסים" for the summary, on his phone too): whom the server names (`user.start`, routes.py
+     STARTS_ON_SUMMARY) opens on "סיכום" from either board, when it is offered to them; only the first drawing asks, so a
+     tab chosen later stays chosen, and anyone else opens on the tab of the board the view sits on (mount) */
+  function startTab() {
+    if (VIEW && BODY && BODY.user && BODY.user.start === "summary" && tabOffered("summary")) { state.tab = "summary"; }
+  }
   function load(fresh) {
     var p = fresh ? deps.post("/api/desk/refresh") : deps.api("/api/desk");
     /* 03.12: the reading on the screen when the answer came, and whether the answer's drawing was done */
@@ -5944,6 +5964,7 @@
       /* D2: an answer without a view never replaces the one on the screen (takeNewer); with none on it, it is said */
       if (body.view || !VIEW) { took(body); VIEW = body.view || null; index(VIEW); }
       else if (BODY) { BODY.refreshing = false; }
+      if (!drawn) { startTab(); }
       if (drawn) { landed(); } else { render(); }
       shown = true;
       if (fresh && VIEW && body.last_attempt && body.last_attempt.ok === false) { flash("הרענון נכשל, ומוצגים הנתונים הקודמים."); }
@@ -6584,6 +6605,15 @@
     window.addEventListener("focus", onFocus);
     /* monday's sidebar opened or closed, the window resized: whether each table still fits its frame (QA 9) */
     window.addEventListener("resize", onResize);
+    /* 16.12, the phone: the desk drawn while still hidden (desk.js shows it once this first reading is drawn) measured every
+       frame at nothing, so a table wider than the screen did not scroll under its names until a redraw; the desk's own box
+       taking its width refits them, as a resize of the window does */
+    var rootWidth = -1;
+    if (window.ResizeObserver) {
+      new window.ResizeObserver(function () {
+        if (root.clientWidth !== rootWidth) { rootWidth = root.clientWidth; onResize(); }
+      }).observe(root);
+    }
     /* a scroll of the page or of a table's frame: a batch's floating box follows what was pressed (QA2 3) */
     window.addEventListener("scroll", onScroll, true);
     /* round 3, slice 3: whether this person may write from here (monday's context) - asked beside the first reading, never

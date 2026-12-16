@@ -694,11 +694,21 @@ def test_an_expired_token_says_so_so_the_page_asks_for_a_fresh_one(desk):
     assert resp.status_code == 401 and resp.json() == {"error": "token_expired"}
 
 
+def test_whom_the_desk_opens_on_the_summary_is_said_in_the_answer_and_no_one_else(desk, monkeypatch):
+    """16.12 (Nadav: Pini opens "פיננסים" for the summary): a user on STARTS_ON_SUMMARY is answered `start` "summary",
+    whichever board the view is opened from; anyone else None (the page then opens the board's own tab)."""
+    from app.desk import routes as desk_routes
+    monkeypatch.setattr(desk_routes, "STARTS_ON_SUMMARY", frozenset({1}))
+    assert desk.get(session_token(1)).json()["user"]["start"] == "summary"
+    monkeypatch.setattr(desk_routes, "STARTS_ON_SUMMARY", frozenset({2}))
+    assert desk.get(session_token(1)).json()["user"]["start"] is None
+
+
 def test_a_member_of_both_boards_sees_every_board_counted(desk):
     resp = desk.get(session_token(1))
     assert resp.status_code == 200
     body = resp.json()
-    assert body["user"] == {"id": 1, "view_only": None, "guest": None, "claims": ["account_id", "user_id"]}
+    assert body["user"] == {"id": 1, "view_only": None, "guest": None, "claims": ["account_id", "user_id"], "start": None}
     assert body["tabs"] == {"b2c": True, "b2b": True}
     assert set(body["reading"]["boards"]) == set(rd.BOARDS) and body["reading"]["complete"] is True
     assert body["reading"]["boards"]["student_charge"]["rows"] == 3 and body["last_attempt"]["error"] is None

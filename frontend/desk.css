@@ -46,7 +46,8 @@ body.is-check { background: var(--bg); }
 
 /* ---- the desk's frame (analiza-metrics style.css: #content, .loader, .spinner, .empty) ---- */
 #screen-finance { padding: 20px; }
-@media (max-width: 560px) { #screen-finance { padding: 14px; } }
+/* on a phone the desk's own margins are its panels' (finance.css, "the phone", 16.12): 8px a side in all, not 26 */
+@media (max-width: 560px) { #screen-finance { padding: 0; } }
 /* The spinner waits 300ms before it shows: an answer that lands sooner goes straight to the desk, with no flash of a
    loader in between. */
 .loader { display: flex; flex-direction: column; align-items: center; gap: 12px;
