@@ -268,7 +268,10 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   to the next line), and every amount written into a sentence has a no-break space before its ₪ - the page's `amountText`
   and the server's one helper, `cards.money_text` (books, b2b_paid and b2b_books write with it; the hostile review of
   16.12) - held on every tab at both widths by a browser test, and the server's formats by a scan of `app/`
-  (tests/test_desk_summary_invoices.py). A pending
+  (tests/test_desk_summary_invoices.py). A header cell draws its lines above and below as an inset shadow, never a border
+  (QA 16.12: in a table whose borders collapse, Chromium paints a border where the table had it, not at its stuck header,
+  so the rows scrolled under the header showed through it, in every table at every zoom; tests/test_desk_sticky_head.py
+  reads every stuck header's pixels at four zooms). A pending
   receipt ("שולם, קבלה לטיפול") is a queue: its list is the oldest first, on the page and in the file alike (view.py
   `B2C_SORT`, finance.js `SC_SORT`, held together by tests/test_desk_parity_js.py), and beside its date, in every list, and in its
   details it says how long it has waited from that date (`waitedText`: "ממתין 14 ימים", red from a week on, `WAIT_LATE_DAYS`;
@@ -565,7 +568,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   "סה"כ"; a count is always a number, so "-" in it is a month the part does not hold; the books' time above it, red when
   held; its sentence in its place when none or failed; off the tab with a company chosen; tests/test_desk_summary_invoices.py);
   four small cards (the receipts' red line: how many waited a week or more, and the oldest). Under "עוד צפוי להיגבות", the
-  vouchers' parts not counted, each with its money ("שוברים שלא נכללו"). Each figure says its notes under it (`sumSaid`), the red past due its no-terms share beside it, "(מזה X בלי תנאי תשלום)"
+  vouchers' parts not counted, each with its money ("שוברים שלא נכללו"), each part one piece with its money and its dot
+  (`fin-sum-pair`; QA 16.12: a part ended a line and its money began the next). Each figure says its notes under it (`sumSaid`), the red past due its no-terms share beside it, "(מזה X בלי תנאי תשלום)"
   (`sumLateFig`, as the companies' tab says its "בפיגור"), and each box its count; nothing at the foot. An invoice under
   its company says its terms as "כל החשבוניות הפתוחות" does (`sumInvTerms`) and its own past due in its column (it sums
   down); the debts' total is bold; a company's name is in the row's ink, the link colour when pointed at (`a.fin-name`'s

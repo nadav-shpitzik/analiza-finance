@@ -166,8 +166,14 @@ body[data-theme="dark"] #screen-finance {
 #screen-finance .fin-tw.fin-tw-x { overflow: auto; max-height: calc(100vh - 16px); -webkit-overflow-scrolling: touch; }
 #screen-finance table.fin-t { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #screen-finance table.fin-t thead { position: sticky; top: 0; z-index: 1; }
+/* QA 16.12: a header cell's lines above and below are drawn inside it (an inset box-shadow), never as a border. In a table
+   whose borders collapse, Chromium paints a horizontal border where the table had it, not where its stuck header is, so
+   the rows scrolled under the header showed through its top line and the line between its two rows (seen at 90%; every
+   table, at every zoom). A second header row draws only its line below: the one above it is the first row's
+   (tests/test_desk_sticky_head.py) */
 #screen-finance table.fin-t th { font-weight: 600; font-size: 12.5px; color: var(--fin-muted); text-align: right; padding: 8px 10px;
-  border-top: 1px solid var(--fin-line); border-bottom: 1px solid var(--fin-line); vertical-align: bottom; background: var(--fin-panel); }
+  box-shadow: inset 0 1px 0 var(--fin-line), inset 0 -1px 0 var(--fin-line); vertical-align: bottom; background: var(--fin-panel); }
+#screen-finance table.fin-t thead tr + tr > th { box-shadow: inset 0 -1px 0 var(--fin-line); }
 #screen-finance table.fin-t td { font-size: 14px; padding: 9px 10px; border-bottom: 1px solid var(--fin-line); vertical-align: middle; }
 /* the first and the last column keep the panel's own margin, so the list's title and its first column line up */
 #screen-finance table.fin-t tr > :first-child { padding-inline-start: 16px; }
@@ -375,12 +381,12 @@ body[data-theme="dark"] #screen-finance {
 @media (max-width: 700px) { #screen-finance .fin-dx-grid { grid-template-columns: max-content minmax(0, 1fr); } }
 
 /* the aging by customer: the bands under one header ("לפי מועד פירעון"), their total last */
-#screen-finance table.fin-t th.fin-group { text-align: center; border-bottom: 0; padding-bottom: 4px;
-  box-shadow: inset 0 -2px 0 var(--fin-line-strong); }
+#screen-finance table.fin-t th.fin-group { text-align: center; padding-bottom: 4px;
+  box-shadow: inset 0 -2px 0 var(--fin-line-strong), inset 0 1px 0 var(--fin-line); }
 /* the bands' group framed down the table: a hairline at its first and last band (QA 2.3) */
 #screen-finance table.fin-t .fin-band-first { border-inline-start: 1px solid var(--fin-line-strong); }
 #screen-finance table.fin-t .fin-band-last { border-inline-end: 1px solid var(--fin-line-strong); }
-#screen-finance table.fin-t tr.fin-sub > th { border-top: 0; padding-top: 2px; }
+#screen-finance table.fin-t tr.fin-sub > th { padding-top: 2px; }
 #screen-finance table.fin-t tr.fin-sub > :first-child { padding-inline-start: 10px; }
 #screen-finance table.fin-t tr.fin-sub > :last-child { padding-inline-end: 10px; }
 #screen-finance table.fin-t th small { font-weight: 400; }
@@ -566,6 +572,8 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 #screen-finance .fin-sum-line { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 13px; color: var(--fin-muted); line-height: 1.6; }
 #screen-finance .fin-sum-fig p { margin: 2px 0 0; font-size: 13px; color: var(--fin-muted); }
 #screen-finance .fin-sum-fig p.fin-sum-said { font-size: 12.5px; line-height: 1.45; }
+/* a part with its money breaks to the next line whole, and inside itself only when it is wider than its card (QA 16.12) */
+#screen-finance .fin-sum-pair { display: inline-block; }
 /* how a revenue card counts (summary.py rule 17): its terms are the legend's */
 #screen-finance .fin-sum-fig p.fin-sum-basis { font-size: 12.5px; line-height: 1.45; margin-top: 4px; }
 /* beside the red past due: how much of it is dated by the demand day for want of terms (QA 03.12) */
@@ -612,7 +620,7 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
   border-bottom: 2px solid var(--fin-line-strong, var(--fin-line)); background: var(--fin-soft); font-weight: 600; }
 #screen-finance table.fin-sum-months .fin-chip, #screen-finance table.fin-sum-issued .fin-chip { font-weight: 400; margin-inline-start: 6px; }
 /* the invoices issued (07.12): each side's two columns under its name */
-#screen-finance table.fin-sum-issued th.fin-sum-side { text-align: center; border-bottom: 1px solid var(--fin-line); }
+#screen-finance table.fin-sum-issued th.fin-sum-side { text-align: center; }
 #screen-finance table.fin-sum-issued td.k-sum-icount, #screen-finance table.fin-sum-issued th.k-sum-icount { border-inline-start: 1px solid var(--fin-line); }
 /* 08.12, the month's revenue report under the summary (slice 1 of the spec's §12, finance.js `sumRevenue`): its four tables two
    in a row, each its own width, the credits' share under the students'; the month's documents under a press of their own,
@@ -640,7 +648,7 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 }
 /* the forecast (09.12): the past due by days and the months ahead each under its name, a line between the two groups and
    before the total; the money on one line; the students' line apart from the companies' above it */
-#screen-finance table.fin-sum-fc th.fin-sum-side { text-align: center; border-bottom: 1px solid var(--fin-line); }
+#screen-finance table.fin-sum-fc th.fin-sum-side { text-align: center; }
 #screen-finance table.fin-sum-fc th.fin-sum-fcpast { color: var(--fin-bad-ink); }
 #screen-finance table.fin-sum-fc th.k-sum-fc, #screen-finance table.fin-sum-fc td.k-sum-fc,
 #screen-finance table.fin-sum-fc td.k-sum-fctotal { white-space: nowrap; }

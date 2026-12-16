@@ -563,8 +563,9 @@ def test_qa_each_note_is_drawn_under_the_figure_it_qualifies_and_none_at_the_foo
     # then the notes
     w, apart = s["words"], s["vouchers"]["apart"]
     assert apart and [p["key"] for p in apart] == ["submitted", "not_submitted"]
-    apart_line = '<span class="fin-sum-lab">%s</span>: %s' % (w["vouchers_apart"], " · ".join(
-        "<bdi>%s</bdi> <bdi class=\"fin-nw\">%s</bdi>" % (p["label"], money(p["money"])) for p in apart))
+    apart_line = '<span class="fin-sum-lab">%s</span>: %s' % (w["vouchers_apart"], " ".join(
+        '<span class="fin-sum-pair"><bdi>%s</bdi>\u00a0<bdi class="fin-nw">%s</bdi>%s</span>'
+        % (p["label"], money(p["money"]), "\u00a0·" if i < len(apart) - 1 else "") for i, p in enumerate(apart)))
     assert figure_said(html) == [said["revenue"], s["revenue_books"]["notes_said"], said["debts"], [apart_line] + said["expected"]]
     assert said["debts"] and said["expected"] and "fin-sum-notes" not in html
     # a company chosen: its own sentences under its own figures (A1 holds 3, partly paid with no amount paid, and 21, a
@@ -1437,3 +1438,72 @@ def test_qa_in_a_browser_the_revenue_card_is_unchosen_names_are_ink_and_the_debt
     assert st["main"] == [st["other"], "none"], st
     assert st["name"] == st["cell"] and "underline" in st["underline"] and st["pointed"] != st["name"], st
     assert st["total"] >= st["row"] >= 700, st
+
+
+VOUCHER_LINE = r"""
+  const line = (narrow) => page.evaluate((narrow) => {
+    const p = document.querySelector(".fin-sum-fig .fin-sum-pair").closest("p");
+    p.style.width = narrow ? narrow + "px" : "";
+    const out = { width: p.getBoundingClientRect().width, pieces: [], dots: [], tops: [] };
+    for (const el of p.querySelectorAll(".fin-sum-pair")) {
+      el.style.width = "max-content";                       // the piece's own width, on one line
+      const natural = el.getBoundingClientRect().width;
+      el.style.width = "";
+      const label = el.querySelector("bdi"), amount = el.querySelector("bdi.fin-nw");
+      const lr = label.getClientRects(), ar = amount.getBoundingClientRect();
+      out.pieces.push({ text: el.textContent, natural: natural,
+                        lines: new Set(Array.from(lr).map((r) => Math.round(r.top)).concat([Math.round(ar.top)])).size,
+                        same: Math.abs(lr[lr.length - 1].top - ar.top) < 3 });
+      for (const r of el.getClientRects()) { out.tops.push(Math.round(r.top)); }
+    }
+    // each dot: on the line of the money before it, never the first thing on a line
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const i = node.textContent.indexOf("·");
+      if (i === -1) { continue; }
+      const r = document.createRange();
+      r.setStart(node, i);
+      r.setEnd(node, i + 1);
+      const piece = node.parentNode.closest(".fin-sum-pair");
+      const amount = piece ? piece.querySelector("bdi.fin-nw").getBoundingClientRect() : null;
+      out.dots.push(!!amount && Math.abs(r.getBoundingClientRect().top - amount.top) < 3);
+    }
+    out.lines = new Set(out.tops).size;
+    p.style.width = "";
+    return out;
+  }, narrow);
+  await page.click('[data-fintab="summary"]');
+  await page.waitForSelector(".fin-sum");
+  out.steps[at] = await line(0);
+  out.steps[at + " narrow"] = await line(150);
+"""
+
+
+@pytest.mark.skipif(PW_ROOT is None, reason="node with playwright is not installed")
+def test_qa_1612_each_voucher_part_keeps_its_money_on_its_line_and_its_dot_after_it(serve, page_view):  # noqa: F811
+    """QA 16.12 (the desk check of 0351): under "עוד צפוי להיגבות", "שוברים שלא נכללו" broke between a part and its money -
+    "שובר ללא סיווג" ended a line and its money began the next. Each part with its money is one piece now, the dot after it
+    inside it: with every part that can be apart, at monday's two widths and at the check's own (90% on a display at 125%),
+    the line wraps, never inside a piece that fits its card, never between a label and its money, never before a dot. A
+    piece wider than its card (one at 1280 here, and several on a card of 150 px, so this holds whatever the fonts) breaks
+    between its label's words only."""
+    from app.desk import cohorts as ch
+
+    v = copy.deepcopy(page_view)
+    v["summary"]["vouchers"]["apart"] = [
+        {"key": k, "label": ch.PARTS[k]["label"], "money": m}
+        for k, m in (("submitted", "7950.42"), ("not_submitted", "781240.10"), ("settled", "1260.00"), ("no_status", "29870.77"))]
+    base, _log = serve(v)
+    for size, scale in (((1280, 748), 1), ((1400, 748), 1), ((1354, 748), 1.125)):
+        got = qa_visit(VOUCHER_LINE, base, fake_sdk({}), sizes=(size,), scale=scale)
+        assert got["errors"] == [], got["errors"]
+        for at in ("%dx%d" % size, "%dx%d narrow" % size):
+            st = got["steps"][at]
+            assert len(st["pieces"]) == 4 and st["lines"] >= 2, (at, st)   # not vacuous: the line wraps here
+            for piece in st["pieces"]:
+                assert piece["same"], (at, scale, piece, st["width"])
+                if piece["natural"] <= st["width"]:
+                    assert piece["lines"] == 1, (at, scale, piece, st["width"])
+            assert st["dots"] == [True, True, True], (at, scale, st)
+        narrow = got["steps"]["%dx%d narrow" % size]
+        assert any(piece["natural"] > narrow["width"] and piece["lines"] > 1 for piece in narrow["pieces"]), narrow

@@ -466,11 +466,15 @@ WHATS_NEW_CLOSED = r"""
 
 
 def qa_visit(script: str, base: str, sdk: str, sizes=((1434, 900),), setup: str = "", scrollbars: bool = False,
-             whats_new: bool = False) -> dict:
+             whats_new: bool = False, scale: float = 1) -> dict:
     """`setup` runs before the page opens (a route that holds a request, a clock). `scrollbars`: the page's scrollbars take
     their room, as in Chava's browser - Playwright's headless Chromium hides them by default (`--hide-scrollbars`).
-    `whats_new`: the page as a first visit shows it, "מה השתנה" open; otherwise as one who closed it."""
+    `whats_new`: the page as a first visit shows it, "מה השתנה" open; otherwise as one who closed it. `scale`: the
+    device's pixel ratio (90% zoom on a display at 125% is 1.125, as the desk check of 16.12 ran)."""
     prelude = QA_PRELUDE.replace("/*SETUP*/", setup).replace("/*WHATS_NEW*/", "" if whats_new else WHATS_NEW_CLOSED)
+    if scale != 1:
+        assert prelude.count("deviceScaleFactor: 1 }") == 1
+        prelude = prelude.replace("deviceScaleFactor: 1 }", "deviceScaleFactor: %s }" % scale)
     if scrollbars:
         prelude = prelude.replace("chromium.launch()", 'chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] })')
     run = subprocess.run([NODE, "-e", prelude + script + QA_CODA, base, sdk, json.dumps([list(s) for s in sizes])],

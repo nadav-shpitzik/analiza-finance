@@ -2977,8 +2977,15 @@
     /* Chava 07.12: "מה שלא הוגש לא צריך הכנס ליתרת החוב של הסטודנטים" - and on 26.11 "תציג את זה בנפרד ואל תמחק": the
        vouchers' parts not counted (Nadav 09.12: only an advanced stage is), each with its money, under the figure and in
        no sum (app/desk/summary.py rule 9) */
+    /* QA 16.12: each part with its money is one piece that moves to the next line whole ("שובר ללא סיווג" ended a line and
+       its money began the next), its dot inside it (a line may break after a piece, even before a no-break space). A piece
+       wider than its card breaks between its label's words only: no-break spaces hold the money to the label's last word
+       and the dot to the money */
     var apart = e.vouchers_in && (v.apart || []).length ? "<p class=\"fin-sum-said\">" + sumLab(w.vouchers_apart) + ": " +
-      v.apart.map(function (a) { return "<bdi>" + esc(a.label) + "</bdi> " + money(a.money); }).join(" · ") + "</p>" : "";
+      v.apart.map(function (a, i) {
+        return "<span class=\"fin-sum-pair\"><bdi>" + esc(a.label) + "</bdi>\u00a0" + money(a.money) +
+          (i < v.apart.length - 1 ? "\u00a0·" : "") + "</span>";
+      }).join(" ") + "</p>" : "";
     var books = sumBooksFig(s);
     return "<div class=\"fin-sum-figs" + (books ? " fin-sum-four" : "") + "\">" +
       sumFig(w.revenue, money(r.total), [[w.revenue_b2b, money(r.b2b)], [w.revenue_students, money(r.students)]].concat(
