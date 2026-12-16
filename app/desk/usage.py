@@ -93,7 +93,7 @@ KINDS: dict[str, tuple[str, ...]] = {
     "id_empty": (),                            # read, and the lead holds none
     "id_failed": ("code",),                    # not read: why, in the page's words for it
     "id_copied": ("code",),                    # copied ("" when it worked)
-    "ask": (),                                 # "חסר כאן משהו? פנייה לנדב" pressed
+    "ask": (),                                 # "חסר כאן משהו? פנייה בפורטל אנליזה" pressed
     # The summary tab (02.12; app/desk/summary.py): its company filter chosen - a company (`pick` one) or "כל החברות" again
     # (all), never which one - and its filter "מועד העברה צפוי" set: the first and the last box of the range chosen
     # (`first`, `last`: a key of SUMMARY_BOXES, "" for every date) and how (`by`: box, a box pressed; select, the two

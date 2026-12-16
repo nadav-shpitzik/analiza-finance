@@ -33,7 +33,8 @@
  *     server's filters pick what the screen shows.
  * 2.1 "חיפוש ללא סינון" went out (pressed 0 times; 1.2 made it the default), with its helpers and its test hook.
  * 2.2 "חסר כאן משהו? פנייה לנדב" went out with its link: no request came through its form since the desk was built. Back
- *     since the QA of 26.11 (G), the same words, form and count: her way to report a problem.
+ *     since the QA of 26.11 (G), the same words, form and count: her way to report a problem. Since 16.12 it opens the
+ *     portal and says "פנייה בפורטל אנליזה" (ASK_URL): the form was turned off on 07.12.
  * 4   A company's billing details are edited again, FROM THE BROWSER, AS THE PERSON (ADR-0188), where analiza-metrics'
  *     server wrote them: "עריכה" reads the four live, "המשך" checks what changed by that server's rules and shows
  *     before and after, "שמירה" reads them again, writes only when monday still holds what was shown, and checks the
@@ -227,7 +228,8 @@
  * F  A "סכום ששולם" struck through - not counted - said on hover only its status. It says why: "לא נספר: הסטטוס לא מכניס
  *      כסף" and the status (a label the desk does not know, in its chip's words; uncountedWhy).
  * G  "חסר כאן משהו? פנייה לנדב" at the foot of the desk, which D2's 2.2 took out, is back as analiza-metrics' desk had it
- *      (da671b2): the same words, the same form on the technical board (ASK_URL), the usage word `ask`.
+ *      (da671b2): the same words, the same form on the technical board, the usage word `ask`. Since 16.12 the portal
+ *      instead of that form, and words that name no person (ASK_URL).
  * H  "מה השתנה": four lines under the top bar - the red marks, the books' list, "רישום מחשבשבת", "לפי מחזור" - the short
  *      way in where the legend is about 17,000 characters. Closed, it stays closed in this browser (localStorage, best
  *      effort); from WHATS_NEW_UNTIL (four weeks after the switch) it is not shown.
@@ -274,9 +276,11 @@
   var NF2 = new Intl.NumberFormat("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   var ACCOUNT_URL = "https://analiza-college-group.monday.com";
   var BOARD = { sc: "5093448677", b2: "5097721228" };
-  /* the request form on the technical board (knowledge backlog 0273) - the desk's way to ask for more. Back since the QA of
-     26.11 (G), as analiza-metrics' desk had it (da671b2): her way to report a problem */
-  var ASK_URL = ACCOUNT_URL + "/boards/5098225215/views/51829235";
+  /* the desk's way to ask for more and to report a problem: "פנייה חדשה" in פורטל אנליזה (board 5107467853, its one view
+     60544626; knowledge ADR-0199). Until 16.12 it opened the request form on the technical board (5098225215/views/51829235,
+     back since the QA of 26.11, G), which was turned off on 07.12 when the portal took the requests. Its words and every
+     message that sends her to ask name the place, not a person (Nadav 16.12) */
+  var ASK_URL = ACCOUNT_URL + "/boards/5107467853/views/60544626";
 
   /* a refund's two dates, named as app/finance.py names them (tests/test_finance_js.py holds the two together):
      the transfer round set at approval, monday's own title since 11.11, and the legal day, request + 14 days */
@@ -381,7 +385,7 @@
   };
   /* an answer whose error the page has no words for: said without its code (the texts' review of 26.11: "(view_error)"
      reached the screen); the code goes to the usage events as it always did */
-  var ERROR_ANY = "לא הצלחנו לטעון את הנתונים. אפשר לנסות שוב בעוד רגע, ואם זה חוזר, לפנות לנדב.";
+  var ERROR_ANY = "לא הצלחנו לטעון את הנתונים. אפשר לנסות שוב בעוד רגע, ואם זה חוזר, יש לפתוח פנייה בפורטל אנליזה.";
 
   var deps = null, root = null, VIEW = null, BODY = null;
   var ROWS = { sc: [], b2: [] };
@@ -3716,8 +3720,8 @@
     denied: "אין לך הרשאה לעדכן את השורה במאנדיי",
     rate_limited: "יותר מדי בקשות למאנדיי. אפשר לנסות שוב בעוד דקה",
     not_found: "השורה לא נמצאה בלוח (אולי נמחקה או הועברה)",
-    columns_changed: "עמודה שהפעולה מעדכנת לא נמצאה בלוח. יש לפנות לנדב",
-    label_moved: "תווית שהפעולה מעדכנת השתנתה במאנדיי. יש לפנות לנדב",
+    columns_changed: "עמודה שהפעולה מעדכנת לא נמצאה בלוח. יש לפתוח פנייה בפורטל אנליזה",
+    label_moved: "תווית שהפעולה מעדכנת השתנתה במאנדיי. יש לפתוח פנייה בפורטל אנליזה",
     write_refused: "העדכון הזה מחוץ לעמודות שהמסך רשאי לעדכן, ולכן לא נשלח",
     unverified: "הערך שנמצא בשורה שונה מהערך שנשלח. יש לבדוק את השורה במאנדיי",
     timeout: "מאנדיי לא ענתה בזמן",
@@ -5012,18 +5016,18 @@
   var ID_ERRORS = {
     /* D2: no longer "(ת.ז נמצאת גם בקובץ האקסל)" - this service's server never reads an ID number, so its file has none */
     denied: "אין לך גישה ללוח הלידים במאנדיי", no_scope: "לאפליקציה אין הרשאה לקרוא את לוח הלידים",
-    columns_changed: "העמודה ת.ז לא נמצאה בלוח הלידים. יש לפנות לנדב", not_found: "הליד לא נמצא בלוח הלידים",
+    columns_changed: "העמודה ת.ז לא נמצאה בלוח הלידים. יש לפתוח פנייה בפורטל אנליזה", not_found: "הליד לא נמצא בלוח הלידים",
     rate_limited: "יותר מדי בקשות למאנדיי. אפשר לנסות שוב בעוד דקה", timeout: "מאנדיי לא ענתה בזמן", monday: "לא נקראה ממאנדיי"
   };
   var BANK_ERRORS = {
     denied: "אין לך גישה לפרטי החשבון במאנדיי", no_scope: "לאפליקציה אין הרשאה לקרוא את לוח Student Charge",
-    columns_changed: "עמודה של פרטי החשבון לא נמצאה בלוח Student Charge. יש לפנות לנדב",
+    columns_changed: "עמודה של פרטי החשבון לא נמצאה בלוח Student Charge. יש לפתוח פנייה בפורטל אנליזה",
     not_found: "התקבול לא נמצא בלוח Student Charge",
     rate_limited: "יותר מדי בקשות למאנדיי. אפשר לנסות שוב בעוד דקה", timeout: "מאנדיי לא ענתה בזמן", monday: "לא נקראו ממאנדיי"
   };
   var VAT_ERRORS = {
     denied: "אין לך גישה ללוח החברות במאנדיי", no_scope: "לאפליקציה אין הרשאה לקרוא את לוח החברות",
-    columns_changed: "העמודה ח.פ לא נמצאה בלוח החברות. יש לפנות לנדב", not_found: "החברה לא נמצאה בלוח החברות",
+    columns_changed: "העמודה ח.פ לא נמצאה בלוח החברות. יש לפתוח פנייה בפורטל אנליזה", not_found: "החברה לא נמצאה בלוח החברות",
     rate_limited: "יותר מדי בקשות למאנדיי. אפשר לנסות שוב בעוד דקה", timeout: "מאנדיי לא ענתה בזמן", monday: "לא נקרא ממאנדיי"
   };
   /* the cells of `ids` on `board`, read as the person: {item id: {column: text}} for the items monday returned on that
@@ -5200,7 +5204,7 @@
     bad_terms: "תנאי תשלום: לבחור אחד מהרשימה.",
     nothing: "אין שינוי: כל הפרטים כבר כך.",
     changed_since_read: "פרטי החברה השתנו במאנדיי. מוצגים הערכים העדכניים. יש לבדוק אותם לפני שמירה נוספת.",
-    labels_drift: "התוויות של תנאי תשלום השתנו במאנדיי, ולכן לא נשמרו שינויים. יש לפנות לנדב."
+    labels_drift: "התוויות של תנאי תשלום השתנו במאנדיי, ולכן לא נשמרו שינויים. יש לפתוח פנייה בפורטל אנליזה."
   };
   /* why a company's details cannot be edited from here, by CAN's reason */
   var BILL_WHY = {
@@ -5213,7 +5217,7 @@
   var BILL_ERRORS = {
     denied: "אין לך הרשאה לעדכן את לוח החברות במאנדיי", no_scope: "לאפליקציה אין הרשאה לעדכן את לוח החברות",
     rate_limited: "יותר מדי בקשות למאנדיי. אפשר לנסות שוב בעוד דקה", not_found: "החברה לא נמצאה בלוח החברות (אולי נמחקה)",
-    columns_changed: "עמודה של פרטי החיוב לא נמצאה בלוח החברות. יש לפנות לנדב", timeout: "מאנדיי לא ענתה בזמן",
+    columns_changed: "עמודה של פרטי החיוב לא נמצאה בלוח החברות. יש לפתוח פנייה בפורטל אנליזה", timeout: "מאנדיי לא ענתה בזמן",
     write_refused: "העדכון הזה מחוץ לעמודות שהמסך רשאי לעדכן, ולכן לא נשלח", monday: "מאנדיי לא קיבלה את בקשת העדכון"
   };
   var BILL_READ_ERRORS = { denied: "אין לך גישה ללוח החברות במאנדיי", no_scope: "לאפליקציה אין הרשאה לקרוא את לוח החברות",
@@ -5806,7 +5810,7 @@
       "<input class=\"fin-search\" id=\"fin-q\" type=\"search\" aria-label=\"חיפוש\" placeholder=\"חיפוש: שם, סכום, אסמכתא\" value=\"" +
       esc(state.query) + "\"></span><button class=\"fin-btn\" type=\"button\" data-refresh=\"1\">רענון</button></div>" +
       whatsNewHtml() + overviewHtml() + "<div class=\"fin-foot\">" + healthHtml() +
-      "<a class=\"fin-ask\" data-ask=\"1\" href=\"" + ASK_URL + "\" target=\"_blank\" rel=\"noopener\">חסר כאן משהו? פנייה לנדב</a></div>" +
+      "<a class=\"fin-ask\" data-ask=\"1\" href=\"" + ASK_URL + "\" target=\"_blank\" rel=\"noopener\">חסר כאן משהו? פנייה בפורטל אנליזה</a></div>" +
       nagBox() + "</div>";
   }
   function message(text) {
@@ -5818,9 +5822,9 @@
      WERE read but whose view could not be built (`view_error`, app/desk/routes.py _view_of: a crash in the build) is
      another thing: a refresh reads the boards again and crashes the same way, so it is said as the server's fault, with
      no refresh offered as its fix (the adversarial review of 62fd993) */
-  var VIEW_ERROR = "הנתונים נטענו ממאנדיי, אך התצוגה לא נוצרה. יש לפנות לנדב לבדיקת התקלה בשרת.";
+  var VIEW_ERROR = "הנתונים נטענו ממאנדיי, אך התצוגה לא נוצרה. יש לפתוח פנייה בפורטל אנליזה לבדיקת התקלה בשרת.";
   var VIEW_ERROR_KEPT = "נתונים חדשים נטענו ממאנדיי, אך התצוגה לא נוצרה מהם, ולכן מוצגים הנתונים הקודמים. " +
-    "יש לפנות לנדב לבדיקת התקלה בשרת.";
+    "יש לפתוח פנייה בפורטל אנליזה לבדיקת התקלה בשרת.";
   function noReading() {
     if (BODY && BODY.view_error) {
       root.innerHTML = "<div class=\"fin-wrap\"><div class=\"fin-top\"><h1>" + DESK_NAME + "</h1></div><div class=\"fin-panel fin-empty\">" +
@@ -6201,7 +6205,7 @@
     if (el.dataset.idRetry) { delete IDS[el.dataset.idRetry]; redraw(); return; }
     if (el.dataset.bankRetry) { delete BANKS[el.dataset.bankRetry]; redraw(); return; }
     if (el.dataset.vatRetry) { delete VATS[el.dataset.vatRetry]; redraw(); return; }
-    /* "חסר כאן משהו? פנייה לנדב": the link opens the request form as it did; this only counts it (QA 26.11, G) */
+    /* "חסר כאן משהו? פנייה בפורטל אנליזה": the link opens the portal (ASK_URL); this only counts it (QA 26.11, G) */
     if (el.dataset.ask) { use("ask"); flushUse(false); return; }
     /* "מה השתנה" closed (QA 26.11, H): for good, in this browser */
     if (el.dataset.whatsNew) { closeWhatsNew(); redraw(); return; }

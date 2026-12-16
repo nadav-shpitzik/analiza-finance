@@ -212,7 +212,7 @@ NOTES_SAID = {"voucher_conflict": "לאותו אדם כמה הרשמות במח�
                          "כי ההרשמה שלה/ו במחזור מקושרת לאותו ליד, או שהליד הוא של אותו אדם, ואין עוד סטודנט/ית כזה/ו "
                          "במחזור."}
 # said above the table when a line does not tie to its students: a fault of the server's, and the file is not exported
-NOT_TIED = "הסכומים של מחזור לא מתאזנים עם הסטודנטים שלו או עם התקבולים שלו. יש לפנות לנדב לבדיקת התקלה בשרת."
+NOT_TIED = "הסכומים של מחזור לא מתאזנים עם הסטודנטים שלו או עם התקבולים שלו. יש לפתוח פנייה בפורטל אנליזה לבדיקת התקלה בשרת."
 # said in place of the table when the reading could not read the cohorts (app/desk/reading.py COHORTS_UNREAD): what was not
 # read, why in its own words, and that nothing else is touched (the review of D4)
 _TRACK_LIST = "רשימת המחזורים במסלול %s" % _q(TRACK_LABEL)
@@ -226,7 +226,7 @@ UNREAD_SAID = OrderedDict([
 UNREAD_HEAD = "התצוגה %s לא מוצגת בקריאה הזאת: " % _q(VIEW_WORD)
 UNREAD_TAIL = " שאר המסך נקרא כרגיל, והתצוגה תחזור בקריאה הבאה שתצליח."
 # said in its place when its own computation failed (app/desk/view.py `_cohorts_of`): a fault of the server's
-CRASHED_SAID = ("התצוגה %s לא מוצגת: החישוב שלה נכשל. יש לפנות לנדב לבדיקת התקלה בשרת. שאר המסך מוצג כרגיל."
+CRASHED_SAID = ("התצוגה %s לא מוצגת: החישוב שלה נכשל. יש לפתוח פנייה בפורטל אנליזה לבדיקת התקלה בשרת. שאר המסך מוצג כרגיל."
                 % _q(VIEW_WORD))
 OUT_WHY = {"status": ENROLLMENT_STATUS_WORD, "voucher": "סטטוס השובר", "cohorts": "ההרשמה מקושרת ליותר ממחזור אחד"}
 

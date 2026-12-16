@@ -380,9 +380,9 @@ def test_a_missing_scope_monday_answers_with_is_said_and_turns_every_button_off(
 
 @pytest.mark.parametrize("monday, words", [
     ({"fail": {"read": {"reject": {"message": "rate limit exceeded"}}}}, "יותר מדי בקשות למאנדיי. אפשר לנסות שוב בעוד דקה. לא נשמרו שינויים."),
-    ({"missing": [fd.SC["status"]]}, "עמודה שהפעולה מעדכנת לא נמצאה בלוח. יש לפנות לנדב. לא נשמרו שינויים."),
+    ({"missing": [fd.SC["status"]]}, "עמודה שהפעולה מעדכנת לא נמצאה בלוח. יש לפתוח פנייה בפורטל אנליזה. לא נשמרו שינויים."),
     ({"labels": {SC_BOARD: {fd.SC["status"]: dict(fd.PAY, **{"4": "הוחזר"})}}},
-     "תווית שהפעולה מעדכנת השתנתה במאנדיי. יש לפנות לנדב. לא נשמרו שינויים."),
+     "תווית שהפעולה מעדכנת השתנתה במאנדיי. יש לפתוח פנייה בפורטל אנליזה. לא נשמרו שינויים."),
     ({"keep": [fd.SC["status"]]}, "הערך שנמצא בשורה שונה מהערך שנשלח. יש לבדוק את השורה במאנדיי."),
     ({"fail": {"write": {"at": 1, "answer": {"errors": [{"message": "Something went wrong"}]}}}},
      "מאנדיי לא קיבלה את בקשת העדכון. לא נשמרו שינויים."),
@@ -560,7 +560,7 @@ def test_a_label_renamed_in_monday_after_the_plan_was_shown_stops_the_write():
     assert out["steps"][0]["phase"] == "confirm"
     assert mutations(out) == []
     assert out["steps"][2]["phase"] == "failed" and out["steps"][2]["error"] == \
-        "תווית שהפעולה מעדכנת השתנתה במאנדיי. יש לפנות לנדב. לא נשמרו שינויים."
+        "תווית שהפעולה מעדכנת השתנתה במאנדיי. יש לפתוח פנייה בפורטל אנליזה. לא נשמרו שינויים."
 
 
 def test_billed_never_writes_an_invoice_box_she_did_not_touch_over_what_monday_holds_now():

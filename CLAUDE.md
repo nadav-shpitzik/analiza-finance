@@ -291,6 +291,9 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   1280 and 1400 (tests/test_desk_books_page.py); the line over the queue, its split, is GET /api/desk/totals `receipts`
   (`receipts_split`: issued, not, later, unknown), counted once. Tests: `tests/test_desk_receipts.py`, the page's in test_desk_page.py. At
   the desk's foot, "חסר כאן משהו? פנייה לנדב" is back as analiza-metrics' desk had it (`ASK_URL`, usage `ask`; QA 26.11).
+  **Since 16.12 it says "חסר כאן משהו? פנייה בפורטל אנליזה" and opens the portal** (`5107467853/views/60544626`): the form
+  it opened was turned off on 07.12. No message of the desk names a person to turn to - every "יש לפנות לנדב" became
+  "יש לפתוח פנייה בפורטל אנליזה" (Nadav 16.12: a function, not a name; guarded by tests/test_desk_page.py).
   Until 24.12.2026 a closable "מה השתנה" of six lines under the top bar (`WHATS_NEW`: the move's four, and since the UX
   review of 26.11 "לא פער" and the receipts' queue; the file with the ID number left on 29.11, not new to Chava), closed for good in the browser
   (localStorage, best effort; QA 26.11); the browser tests open the desk as one who closed it (`qa_visit(whats_new=False)`). A row's action in its details floats beside its control, as a batch
