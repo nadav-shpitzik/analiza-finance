@@ -72,7 +72,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from ..books.doctypes import VALID_STATUS, role
 from ..recon import receipt_dates as a1
-from ..recon.cards import INVOICE, INVOICE_RECEIPT, card_of, day_of, money_of, number_of, outlier, type_name
+from ..recon.cards import INVOICE, INVOICE_RECEIPT, card_of, day_of, money_of, money_text, number_of, outlier, type_name
 from .b2b_paid import Books, account_cards, numbers_named
 from .invoices import kind_of, label_of, month_of, months_back
 from .view import _GAPS_SAID, B_BILLED, B_CANCELLED, BILLABLE, BILLING, BOOKS_FILL_BUTTON, LEGEND_FLAGS, NO_ACCOUNT
@@ -748,7 +748,7 @@ def _chip(kind: str) -> str:
 
 
 def _excl_said(d: dict) -> str:
-    return "{:,.2f} ₪".format(money_of(d.get("total_excl")) or ZERO)
+    return money_text(money_of(d.get("total_excl")) or ZERO)   # cards.money_text: a no-break space (backlog 0351)
 
 
 def fill_mark(fill: dict, row: dict) -> dict:
@@ -790,4 +790,4 @@ def offer_said(fill: dict) -> str:
     return ("בחשבשבת יש %s %s מ-%s על %s ללא מע\"מ, בכרטיס של החברה, ששום שורה בלוחות החיובים לא מפנה אליה: היחידה בסכום "
             "הזה. סימון %s ירשום אותה באסמכתת חשבונית, ואפשר לשנות או למחוק אותה בתיבה לפני השמירה."
             % (type_name(d.get("doc_type")), n, _dmy(day_of(d.get("value_date"))),
-               "{:,.2f} ₪".format(money_of(d.get("total_excl")) or ZERO), "\"%s\"" % BILLING[B_BILLED]))
+               _excl_said(d), "\"%s\"" % BILLING[B_BILLED]))

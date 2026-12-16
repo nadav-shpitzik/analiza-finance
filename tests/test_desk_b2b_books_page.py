@@ -110,7 +110,7 @@ def test_the_charges_details_carry_the_chip_its_sentence_and_the_action():
                                                                              "open": {"1": True}}}}])
     page = h.unescape(got["steps"][0]["html"])
     assert "בחשבשבת: 50701" in page
-    assert ("בחשבשבת יש חשבונית מס 50701 מ-04.11.2026 על 10,000.00 ₪ ללא מע\"מ, בכרטיס של החברה, ששום שורה בלוחות החיובים לא "
+    assert ("בחשבשבת יש חשבונית מס 50701 מ-04.11.2026 על 10,000.00\u00a0₪ ללא מע\"מ, בכרטיס של החברה, ששום שורה בלוחות החיובים לא "
             "מפנה אליה: היחידה בסכום הזה בתוך 45 יום ממועד דרישת התשלום, עם קוד המחזור A784. רישום מחשבשבת מעדכן את המספר "
             "באסמכתת חשבונית.") in page
     assert 'data-books-fill="b2:1" data-books-from="detail"' in got["steps"][0]["html"]
@@ -414,7 +414,7 @@ def test_fr_d4_the_charges_details_say_the_day_proposed_its_press_and_what_it_is
     html = got["steps"][0]["html"]
     page = h.unescape(html)
     assert "תאריך מחשבשבת: 02.11.2026" in page
-    assert ("באסמכתת חשבונית: חשבונית מס 50600 מ-02.11.2026 על 10,000.00 ₪ ללא מע\"מ, תקפה בכרטיס של החברה ובסכום של "
+    assert ("באסמכתת חשבונית: חשבונית מס 50600 מ-02.11.2026 על 10,000.00\u00a0₪ ללא מע\"מ, תקפה בכרטיס של החברה ובסכום של "
             "החיובים שמפנים אליה. מועד דרישת תשלום ריק, ורישום מחשבשבת מעדכן בו את התאריך הזה.") in page
     assert 'data-books-fill="b2:7" data-books-from="detail"' in html
     nag = re.search(r'<button[^>]*data-nag="books_b2b_date_fill:7"[^>]*>(.*?)</button>', page)

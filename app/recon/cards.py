@@ -74,6 +74,12 @@ def money_of(v: Any) -> Optional[Decimal]:
         return None
 
 
+def money_text(v: Decimal) -> str:
+    """An amount as the desk's rows, sentences and files write one: agorot, thousands with a comma, and the shekel after a
+    no-break space, so a sentence never breaks its line between the two (backlog 0351, the hostile review of 16.12)."""
+    return "{:,.2f}\u00a0₪".format(v)
+
+
 def outlier(doc: dict) -> bool:
     """Whether a document's total before VAT is OUTLIER or more, either sign. One with no such total never is: its size
     is not known, and it is summed nowhere (it is counted as having no total)."""

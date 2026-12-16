@@ -633,7 +633,7 @@ def citing_reads(got: dict) -> list:
 @pytest.mark.parametrize("now, why", [
     ({STATUS_COL: PROBLEM}, 'השתנתה במאנדיי מאז הקריאה, ועכשיו סטטוס תשלום "יש בעיה"'),
     ({STATUS_COL: ""}, "השתנתה במאנדיי מאז הקריאה, ועכשיו אין ערך בסטטוס תשלום"),
-    ({PAID_COL: "4000"}, "השתנתה במאנדיי מאז הקריאה, ועכשיו סכום ששולם 4,000.00 ₪"),
+    ({PAID_COL: "4000"}, "השתנתה במאנדיי מאז הקריאה, ועכשיו סכום ששולם 4,000.00\u00a0₪"),
     ({PAID_COL: ""}, "השתנתה במאנדיי מאז הקריאה, ועכשיו אין ערך בסכום ששולם"),
 ])
 def test_a_row_whose_status_or_amount_moved_since_the_reading_is_said_in_the_confirmation_and_not_written(now, why):
@@ -645,7 +645,7 @@ def test_a_row_whose_status_or_amount_moved_since_the_reading_is_said_in_the_con
 
 @pytest.mark.parametrize("cells, why", [
     ({"2": {STATUS_COL: PROBLEM}}, 'השתנתה במאנדיי מאז הצגת האישור, ועכשיו סטטוס תשלום "יש בעיה"'),
-    ({"2": {PAID_COL: "4000"}}, "השתנתה במאנדיי מאז הצגת האישור, ועכשיו סכום ששולם 4,000.00 ₪"),
+    ({"2": {PAID_COL: "4000"}}, "השתנתה במאנדיי מאז הצגת האישור, ועכשיו סכום ששולם 4,000.00\u00a0₪"),
 ])
 def test_a_row_whose_status_or_amount_moved_after_the_confirmation_was_shown_is_not_written(cells, why):
     """Read again right before its write, with what its proposal rests on: the payment bounced ("יש בעיה") or its amount

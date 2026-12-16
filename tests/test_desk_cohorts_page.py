@@ -214,7 +214,7 @@ def test_what_an_out_student_paid_is_in_the_lines_paid_and_a_students_chips_are_
     assert out["paid"] == "4,000 ₪" == out["expected"] and out["balance"] == "-" and "<s " not in html
     assert cells_of(html, "fin-rowbtn")[0]["paid"] == "16,000 ₪"
     assert '<span class="fin-chip">%s</span>' % ch.NOTES["overpaid"] in html
-    assert "%s: %s" % (ch.OVERPAID_WORD, "2,000.00 ₪") in html                   # a sentence carries agorot, as the details do
+    assert "%s: %s" % (ch.OVERPAID_WORD, "2,000.00\u00a0₪") in html                   # a sentence carries agorot, as the details do
 
 
 def test_money_filed_by_its_lead_that_no_student_holds_is_said_on_the_cohorts_line_shut_or_open():
@@ -227,7 +227,7 @@ def test_money_filed_by_its_lead_that_no_student_holds_is_said_on_the_cohorts_li
     shut, opened = render([case(), case(cohorts={"C1": True})], v)
     line = cells_of(shut, "fin-rowbtn")[0]
     assert line["cohort"].endswith(" · %s 4,000 ₪" % ch.UNLINKED_WORD)
-    assert "%s: תקבול אחד, 4,000.00 ₪" % ch.UNLINKED_WORD in opened
+    assert "%s: תקבול אחד, 4,000.00\u00a0₪" % ch.UNLINKED_WORD in opened
     assert '<span class="fin-chip">%s</span>' % ch.NOTES["by_lead"] in opened
     quiet = cells_of(render([case()])[0], "fin-rowbtn")[0]
     assert ch.UNLINKED_WORD not in quiet["cohort"]
@@ -244,7 +244,7 @@ def test_payments_without_an_enrollment_that_hold_no_money_are_not_said_on_the_s
     assert ln["unlinked"]["count"] == 1 and ln["unlinked"]["money"] == 0
     shut, opened = render([case(), case(cohorts={"C1": True})], v)
     assert ch.UNLINKED_WORD not in cells_of(shut, "fin-rowbtn")[0]["cohort"]
-    assert "%s: תקבול אחד, 0.00 ₪" % ch.UNLINKED_WORD in opened
+    assert "%s: תקבול אחד, 0.00\u00a0₪" % ch.UNLINKED_WORD in opened
 
 
 def test_everything_that_came_in_is_the_cohorts_paid_the_money_no_student_holds_too():
@@ -277,7 +277,7 @@ def test_everything_that_came_in_is_the_cohorts_paid_the_money_no_student_holds_
     # the students' rows as they were: no student paid anything, each owes the whole price
     students = [x for x in cells_of(opened) if "paid" in x]
     assert [(x["paid"], x["balance"]) for x in students] == [("-", "10,000 ₪"), ("-", "10,000 ₪")]
-    assert "%s: 2 תקבולים, 20,000.00 ₪" % ch.UNLINKED_WORD in opened and "%s: תקבול אחד, 3,000.00 ₪" % ch.SHARED_WORD in opened
+    assert "%s: 2 תקבולים, 20,000.00\u00a0₪" % ch.UNLINKED_WORD in opened and "%s: תקבול אחד, 3,000.00\u00a0₪" % ch.SHARED_WORD in opened
     # the file: the line's paid, and beside it the two that make it more than its students'
     wb = openpyxl.load_workbook(io.BytesIO(cohorts_workbook(part["cohorts"], [], {})))
     heads = [x.value for x in wb["לפי מחזור"][1]]

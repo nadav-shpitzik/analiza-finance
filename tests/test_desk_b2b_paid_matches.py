@@ -58,8 +58,8 @@ ID = row_id(ROW, 0)
 def test_a_match_of_the_invoice_and_a_receipt_marks_it_paid_though_no_receipt_names_it():
     m = marked([inv(50600)], ROW, [invoice(50600), receipt()])
     assert list(m) == [ID] and m[ID]["chip"] == "חשבשבת: שולם" and m[ID]["on"] == "2026-11-06"
-    assert ("חשבונית מס 50600 על 11,800.00 ₪ כולל מע\"מ, שמותאמת בחשבשבת לקבלות (התאמה 41 בכרטיס 30001): "
-            "קבלה מ-06.11.2026 על 11,800.00 ₪") in m[ID]["text"]
+    assert ("חשבונית מס 50600 על 11,800.00\u00a0₪ כולל מע\"מ, שמותאמת בחשבשבת לקבלות (התאמה 41 בכרטיס 30001): "
+            "קבלה מ-06.11.2026 על 11,800.00\u00a0₪") in m[ID]["text"]
     # the same with no reading: no receipt names it, nothing marks it
     assert marked([inv(50600)], ROW) == {}
 
@@ -69,7 +69,7 @@ def test_two_invoices_and_their_receipts_in_one_match_each_says_the_other():
     m = marked([inv(50600), inv(50601, total="5900")], rows,
                [invoice(50600), invoice(50601, "5900"), receipt("10000"), receipt("7700", day=date(2026, 11, 8))])
     assert sorted(m) == sorted([row_id(rows, 0), row_id(rows, 1)])
-    assert ", יחד עם חשבונית 50601): קבלה מ-06.11.2026 על 10,000.00 ₪; קבלה מ-08.11.2026 על 7,700.00 ₪" in \
+    assert ", יחד עם חשבונית 50601): קבלה מ-06.11.2026 על 10,000.00\u00a0₪; קבלה מ-08.11.2026 על 7,700.00\u00a0₪" in \
         m[row_id(rows, 0)]["text"]
     assert m[row_id(rows, 0)]["on"] == "2026-11-08"
 

@@ -102,9 +102,11 @@ that conversion.
     not in the part's series (a held part of another month). What no cell holds is said under the table, never dropped
     (`apart`, INV_APART): the credits of each side, the cards whose side is not clear, a document with no total before VAT
     (counted, never summed), and one with no date or dated after the current month. A document of a million ₪ or more
-    before VAT (cards.OUTLIER; backlog 0351, 16.12) is in no cell and in none of those lines: each side's invoices and its
-    credits of that size in a line of their own, with their months and their sum (invoices.py `series`' `outliers`), so a
-    quantity typed a thousand times over never passes for a month's invoices. On Demo and without a database (`off`)
+    before VAT (cards.OUTLIER; backlog 0351, 16.12) in one of the table's months is in no cell and in none of those lines:
+    a line of its own for each side, kind (invoices, credits) and month, with its count and its sum (invoices.py `series`'
+    `outliers`; one line per month since the hostile review of 16.12: a line of two months summed both), so a quantity
+    typed a thousand times over never passes for a month's invoices. One with no date or after the current month is in
+    those two lines, as any document (`outside`: counted, never summed). On Demo and without a database (`off`)
     nothing; a part not computed yet (`none`) or a computation that failed (`error`) says why, never a zero.
 14. THE FORECAST ("צפי גבייה לפי חודש", 09.12; Nadav: "את כל הטבלה של הפיגורים לפי לקוח אפשר לשים את זה בטאב של
     הסיכום יחד עם שורה של B2C גם ואז יהיה אפשר לראות צפי הכנסות שלם של החברה"): "עוד צפוי להיגבות" by company and by the
@@ -151,7 +153,10 @@ that conversion.
     month began has no total (BYR_MONTHS_SAID), never "the last whole copy's sum is shown"; "שאר המסך מעודכן" only beside a
     current part; and never the marks' window note (books.NOTES: the students' marks end with their year, this figure
     counts the students' documents of any year). It differs from "חשבוניות שהופקו לפי חודש", whose table leaves the credits
-    and the unclear cards out, and the legend says so.
+    and the unclear cards out, and the legend says so. It counts a document of a million ₪ or more before VAT, which that
+    table says apart (rule 13), and says how many it holds and their net under it (`big`, BYR_BIG: the hostile review of
+    16.12 - a typing error and the credit undoing it in two months moved a cut's figure by their size, and nothing said
+    so).
 
 THE NOTES. What no sum holds, or holds otherwise, is counted (`notes`) and said under the figure it qualifies (`notes_said`,
 {part: [sentences]} for "revenue", "debts" and "expected": the spec's rule 4, said under its own part; QA 03.12: one grey
@@ -170,6 +175,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Optional
 
+from ..recon.cards import OUTLIER
 from . import cohorts as ch
 from . import revenue as rv
 from . import revenue_pl as rpl
@@ -288,6 +294,10 @@ INV_OUT = "מחוץ לטבלה"
 INV_BIG = "של מיליון ₪ ומעלה"
 # the outliers' fields of INV_APART: (the count's field in the series' `outliers`, its money's)
 INV_OUTLIER_FIELDS = {"outliers": ("count", "total_excl"), "outlier_credits": ("credits", "credits_excl")}
+# rule 17: the books' revenue counts them, and says how many and their net under it, the page adding the money after a
+# colon (one, many)
+BYR_BIG = ("הסכום כולל מסמך אחד %s, שמתחת לטבלה %s בשורה משלו" % (INV_BIG, _q(INV_TITLE)),
+           "הסכום כולל %%d מסמכים %s, שמתחת לטבלה %s בשורות משלהם, נטו" % (INV_BIG, _q(INV_TITLE)))
 INV_APART = {
     "credits_b2b": (INV_SIDES["b2b"], "credits", ("זיכוי אחד ללקוחות עסקיים, %s" % INV_OUT,
                                                   "%%d זיכויים ללקוחות עסקיים, %s" % INV_OUT)),
@@ -910,14 +920,17 @@ def books_year(rows: list[dict], year: int, report: Optional[dict], state: str, 
     a cut (`cut`) - from the month's revenue report of the part shown (app/desk/revenue.py `month_reports`, `by_month`),
     held too; None on Demo and without a database (`off`). {state, as_of, said, total, sides ({b2b, students, unclear},
     each {money, count}: they sum to the total), month (the current month's, or None when it is not one of them),
-    notes_said}. A part not computed yet (`none`) or a computation that failed (`error`) carries no total and says why; so
+    notes_said, big}. A part not computed yet (`none`) or a computation that failed (`error`) carries no total and says why; so
     does a part whose report lacks one of the months (BYR_MONTHS_SAID: a part held from another month): never a sum that
     passes for the year's without it. `said` is the part's reasons alone (books.lay_summary: no held sentence, no window
     note); this adds BYR_HELD_SAID beside a held total. Its notes, each a sentence: the documents counted with no total
-    before VAT, which the sum lacks, and those the books answered "not found", which it keeps (revenue.py rule 3)."""
+    before VAT, which the sum lacks, and those the books answered "not found", which it keeps (revenue.py rule 3). `big`:
+    the documents of cards.OUTLIER or more it holds, which the invoices table says apart - {count, said, money: their net
+    before VAT} or None (BYR_BIG; the page adds the money)."""
     if state == "off":
         return None
-    out = {"state": state, "as_of": as_of, "said": said, "total": None, "sides": None, "month": None, "notes_said": []}
+    out = {"state": state, "as_of": as_of, "said": said, "total": None, "sides": None, "month": None, "notes_said": [],
+           "big": None}
     if state not in ("ok", "held"):
         return dict(out, state="none")
     if not report:   # a part with no computation of it (none in production: books.revenue_of always answers)
@@ -929,6 +942,8 @@ def books_year(rows: list[dict], year: int, report: Optional[dict], state: str, 
     if not keys or any(k not in by for k in keys):
         return dict(out, said=_said(said, BYR_MONTHS_SAID))
     reps = [by[k] for k in keys]
+    big = [d["excl"] for rep in reps for d in rep.get("documents") or ()
+           if d.get("excl") is not None and abs(d["excl"]) >= OUTLIER]
     sides = {s: {"money": ZERO, "count": 0} for s in rv.SIDES}
     no_excl = 0
     for rep in reps:
@@ -945,7 +960,8 @@ def books_year(rows: list[dict], year: int, report: Optional[dict], state: str, 
     now = rows[-1]["key"] if rows and rows[-1]["now"] and rows[-1]["key"] in keys else None
     return dict(out, said=_said(said, BYR_HELD_SAID if state == "held" else ""),
                 total=_dsum(rep["total_excl"] for rep in reps), sides=sides,
-                month=by[now]["total_excl"] if now else None, notes_said=notes)
+                month=by[now]["total_excl"] if now else None, notes_said=notes,
+                big={"count": len(big), "said": _count(len(big), *BYR_BIG), "money": _dsum(big)} if big else None)
 
 
 def _said(*parts: str) -> str:
@@ -1006,23 +1022,26 @@ def books_invoices(rows: list[dict], year: int, invoices: Optional[dict], state:
             continue   # a part held from another month: its "after the current month" is a month of the table, left empty
         if cut and field in ("undated", "later"):
             continue   # rule 15: in no month, so in no cut
-        said = None
+        if field in INV_OUTLIER_FIELDS:
+            # one line per month, its own sum (the hostile review of 16.12: a line of two months summed both); none in a
+            # series of before 0351, whose cells held them
+            f, fm = INV_OUTLIER_FIELDS[field]
+            big = series.get("outliers") or {}
+            for m in held:
+                cells = [c for c in ((big.get(p) or {}).get(m) for p in parts) if c]
+                n = sum(c[f] for c in cells)
+                if n:
+                    apart.append({"key": key, "month": m, "count": n, "money": _dsum(c[fm] for c in cells),
+                                  "said": "%s (%s)" % (_count(n, *words), month_label(m))})
+            continue
         if field in ("undated", "later"):
             count, money = sum(int((outside.get(p) or {}).get(field) or 0) for p in parts), None
-        elif field in INV_OUTLIER_FIELDS:
-            f, fm = INV_OUTLIER_FIELDS[field]
-            big = series.get("outliers") or {}   # none in a series of before 0351: its cells held them
-            cells = {m: [c for c in ((big.get(p) or {}).get(m) for p in parts) if c] for m in held}
-            mine = [m for m in held if sum(c[f] for c in cells[m])]   # the months it is in, said with it
-            count = sum(c[f] for m in mine for c in cells[m])
-            money = _dsum(c[fm] for m in mine for c in cells[m])
-            said = "%s (%s)" % (_count(count, *words), ", ".join(month_label(m) for m in mine)) if count else None
         else:
             count = sum(series[p][m][field] for p in parts for m in held)
             money = (None if field == "no_total_excl" else
                      _dsum(series[p][m]["total_excl" if field == "count" else "credits_excl"] for p in parts for m in held))
         if count:
-            apart.append({"key": key, "count": count, "said": said or _count(count, *words), "money": money})
+            apart.append({"key": key, "count": count, "said": _count(count, *words), "money": money})
     return dict(out, months=months, months_total=_inv_total([m for m in months if m["year"] == year]),
                 last_year=last_year, apart=apart)
 
@@ -1216,7 +1235,7 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
          "הזיכויים, ללא מע\"מ כפי שנרשם בחשבשבת. אלה המסמכים של %s: הסכום של כל חודש הוא השורה %s של %s שם. "
          "לקוחות עסקיים, סטודנטים ו%s לפי הכרטיס של המסמך, כמו שם, ושלושתם יחד הם הסכום (במסך כל סכום מעוגל לשקל). "
          "הסכום של %s באותם חודשים שונה ממנו, כי שם הזיכויים, החשבוניות בכרטיסים שלא ברור של מי הם, והמסמכים של "
-         "מיליון ₪ ומעלה %s. החודש עד כה: "
+         "מיליון ₪ ומעלה %s, וכמה מסמכים כאלה הסכום כולל נאמר מתחתיו. החודש עד כה: "
          "המסמכים של החודש הנוכחי. כשההשוואה לחשבשבת לא עדכנית, מוצג הסכום מהעותק השלם האחרון והשעה שלו. אם החישוב "
          "האחרון נעשה לפני החודש הנוכחי, אין כאן סכום עד החישוב הבא."
          % (_q(rv.TITLE), _q(rv.TOTAL_WORD), _q(rv.SPLIT_TITLE), _q(rv.CUSTOMER_TYPE["unclear"]), _q(INV_TITLE), INV_OUT)),
@@ -1227,7 +1246,8 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
          "הכסף שנכנס בפועל, בחודש של תאריך התקבול, פחות מה שהוחזר, בחודש של תאריך ההחזר. כך נספרות ההכנסות מסטודנטים "
          "ב%s ובטבלה %s." % (_q(w["revenue"]), _q(w["months"]))),
         (BASIS_BOOKS,
-         "לפי תאריך המסמך בחשבשבת: חשבונית נספרת בחודש שבו הופקה, שולמה או לא. כך נספרים %s, %s ו%s. הספירה החשבונאית המלאה היא %s "
+         "לפי תאריך המסמך בחשבשבת: חשבונית נספרת בחודש שבו הופקה, שולמה או לא. כך נספרים %s, %s (מסמך של מיליון ₪ "
+         "ומעלה מתחת לטבלה, בשורה של החודש שלו) ו%s. הספירה החשבונאית המלאה היא %s "
          "שבראש הדוח, מהכרטסת: יש בה גם פקודות יומן, וההפרש בינה לבין המסמכים בשורה משלו שם." % (_q(w["revenue_books"]), _q(INV_TITLE), _q(rv.TITLE), _q(rpl.TITLE))),
         (BASIS_CASH,
          "כל הכסף שנכנס ויוצא בפועל, ההוצאות כלולות. הלשונית הזו לא מציגה תזרים, כי אין בה הוצאות. הקרובים אליו: "
@@ -1330,17 +1350,17 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
          "מס/קבלה תקפות הופקו לכל צד, והסכום שלהן ללא מע\"מ כפי שנרשם בחשבשבת. לקוחות עסקיים: בכרטיס של חברה, כמו "
          "בלשונית הלקוחות העסקיים, וגם בכרטיס השוברים של משרד הביטחון, שבלשונית הלקוחות העסקיים נספר בנפרד כל עוד אף "
          "חברה לא מחזיקה בו. סטודנטים: בכרטיס של סטודנט/ית, כמו בלשונית הסטודנטים, שם הסכומים כוללים מע\"מ. טיוטות, "
-         "חשבונות עסקה וקבלות לא נספרים. מסמך של מיליון ₪ ומעלה ללא מע\"מ לא נכנס לחודש שלו, אלא לשורה משלו מתחת "
-         "לטבלה, עם החודש והסכום שלו, כדי שטעות הקלדה לא תנפח חודש שלם. "
+         "חשבונות עסקה וקבלות לא נספרים. מסמך של מיליון ₪ ומעלה ללא מע\"מ לא נכנס לחודש שלו בטבלה, כדי שטעות "
+         "הקלדה לא תנפח חודש שלם: הוא מתחת לטבלה, בשורה של הצד, הסוג (חשבוניות או זיכויים) והחודש שלו, עם הסכום. "
          "זה לא ההכנסות שבטבלה שמעליה: שם חיוב נספר בחודש של מועד דרישת התשלום שלו, "
          "ותקבול של סטודנט/ית בחודש שלו. כשההשוואה לחשבשבת לא עדכנית, מוצגות החשבוניות מהעותק השלם האחרון והשעה "
          "שלו; חודש שאינו בעותק הזה מסומן במקף, וגם הסה\"כ של השנה שלו."),
         (INV_OUT,
          "מתחת לטבלה של %s, כשיש בהם משהו: הזיכויים של כל צד (חשבוניות זיכוי, וחשבונית בסכום שלילי), שלא מקטינים "
          "את מספר החשבוניות ואת הסכום שלהן; חשבוניות וזיכויים בכרטיסים שלא ברור אם הם של חברה או של סטודנט/ית; "
-         "חשבוניות וזיכויים של מיליון ₪ ומעלה ללא מע\"מ, כל צד בשורה משלו עם החודשים שלהם, ולא באף שורה אחרת; "
-         "ומסמכים שבעותק נתוני חשבשבת אין להם סכום ללא מע\"מ (נספרים, ולא בסכום), אין להם תאריך, או שהתאריך שלהם "
-         "אחרי החודש הנוכחי." % _q(INV_TITLE)),
+         "חשבוניות וזיכויים של מיליון ₪ ומעלה ללא מע\"מ באחד מחודשי הטבלה, שורה לכל צד, סוג וחודש, ולא באף שורה "
+         "אחרת; ומסמכים שבעותק נתוני חשבשבת אין להם סכום ללא מע\"מ (נספרים, ולא בסכום), אין להם תאריך, או שהתאריך "
+         "שלהם אחרי החודש הנוכחי (נספרים, ולא בסכום, גם של מיליון ₪ ומעלה)." % _q(INV_TITLE)),
         (term("rev_title", "rev_month"),
          "הדוח שחווה מכינה בסוף כל חודש, מחשבשבת ולא ממאנדיי. בראשו %s, ההכנסות לפי חשבון מהכרטסת, כמו ברווח והפסד. "
          "מתחתיו, מעותק הנתונים שהשולחן קורא, כל המסמכים התקפים שהופקו בחודש שנבחר, לפי תאריך המסמך - חשבוניות מס, "

@@ -255,7 +255,7 @@ def test_fr_d4_is_laid_only_on_a_charge_that_still_reads_as_it_was_proposed_for(
 def test_fr_d4_says_the_invoices_and_the_day_and_never_a_name():
     mark = bb.date_mark({"values": {"date": "2026-11-03"}, "documents": ["50700"], "doc": inv1(50700)}, {})
     assert (mark["kind"], mark["chip"], mark["documents"]) == ("books_b2b_date_fill", "תאריך מחשבשבת: 03.11.2026", ["50700"])
-    assert mark["text"] == ("באסמכתת חשבונית: חשבונית מס 50700 מ-03.11.2026 על 10,000.00 ₪ ללא מע\"מ, תקפה בכרטיס של החברה "
+    assert mark["text"] == ("באסמכתת חשבונית: חשבונית מס 50700 מ-03.11.2026 על 10,000.00\u00a0₪ ללא מע\"מ, תקפה בכרטיס של החברה "
                             "ובסכום של החיובים שמפנים אליה. מועד דרישת תשלום ריק, ורישום מחשבשבת מעדכן בו את התאריך הזה.")
     two = bb.date_mark({"values": {"date": "2026-10-28"}, "documents": ["50700", "50701"],
                         "doc": inv1(50701, day="2026-10-28")}, {})

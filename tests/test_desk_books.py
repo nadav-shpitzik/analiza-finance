@@ -321,7 +321,7 @@ def test_a_marks_chip_is_short_its_whole_words_the_files_and_its_sentence_the_de
         assert re.fullmatch(re.escape(terms[m["kind"]]).replace(re.escape("{why}"), ".+"), m["chip"]), m["chip"]
     assert got[7]["long"].endswith("40000 לא נמצא; 70100 חשבונית זיכוי")
     assert got[8]["long"] == 'בחשבשבת יש חשבונית מס/קבלה 62502, והסטטוס "לא שולם"'
-    assert got[9]["long"] == "בשורה 4,000.00 ₪, בחשבשבת 3,000.00 ₪"
+    assert got[9]["long"] == "בשורה 4,000.00\u00a0₪, בחשבשבת 3,000.00\u00a0₪"
     # the Excel file's "מה לבדוק" says the whole words, as before; the page's row carries all three
     merged = db.merge(view, dict(part, state="ok", reading_at=view["read_at"]))
     row = {r["id"]: r for r in merged["b2c"]["rows"]}[str(int(next(iter(part["marks"]))) // 100 * 100 + 8)]
@@ -423,7 +423,7 @@ def test_a_number_the_copy_holds_as_a_draft_is_a_draft_not_missing_from_the_copy
 
 
 def test_amount_differs_says_the_groups_two_sums_and_the_rounding_band_is_no_mark():
-    """FR-C1 and the contract §0.3: past 1 ₪ a document and 0.1% is a mark, "בשורה X, בחשבשבת Y" (students with VAT); one
+    """FR-C1 and the contract §0.3: past 1\u00a0₪ a document and 0.1% is a mark, "בשורה X, בחשבשבת Y" (students with VAT); one
     document over two rows sums its rows (63109: 4,000 cited by two 4,000 rows), said inside the legend's one term - the
     row's own sum, and in brackets the rows' together; Haemek's 3,350 against 3,347.46 is the rounding band, shown to a
     person by A1 and no mark here."""
@@ -431,11 +431,11 @@ def test_amount_differs_says_the_groups_two_sums_and_the_rounding_band_is_no_mar
     rows = [pay(1, "62700", paid="4000"), pay(2, "63109"), pay(3, "63109"), pay(4, "62800", paid="3350")]
     part, _v, _r = run(rows, docs)
     by = {int(i): v for i, v in marks(part).items()}
-    assert by[1] == [("books_amount_differs", "בשורה 4,000.00 ₪, בחשבשבת 3,000.00 ₪")]
-    assert by[2] == by[3] == [("books_amount_differs", "בשורה 4,000.00 ₪ (ב-2 השורות 8,000.00 ₪), בחשבשבת 4,000.00 ₪")]
+    assert by[1] == [("books_amount_differs", "בשורה 4,000.00\u00a0₪, בחשבשבת 3,000.00\u00a0₪")]
+    assert by[2] == by[3] == [("books_amount_differs", "בשורה 4,000.00\u00a0₪ (ב-2 השורות 8,000.00\u00a0₪), בחשבשבת 4,000.00\u00a0₪")]
     assert 4 not in by
     text = part["marks"]["2"][0]["text"]
-    assert "8,000.00 ₪" in text and "4,000.00 ₪" in text and "חשבונית מס/קבלה 63109" in text and "בשורה הזאת 4,000.00 ₪" in text
+    assert "8,000.00\u00a0₪" in text and "4,000.00\u00a0₪" in text and "חשבונית מס/קבלה 63109" in text and "בשורה הזאת 4,000.00\u00a0₪" in text
 
 
 def test_an_invoice_receipt_on_a_row_whose_status_says_no_money_came_is_marked_the_case_of_23_11():
@@ -451,7 +451,7 @@ def test_an_invoice_receipt_on_a_row_whose_status_says_no_money_came_is_marked_t
     assert by == {1: [("books_receipt_unpaid", 'בחשבשבת יש חשבונית מס/קבלה 62502, והסטטוס "לא שולם"')],
                   2: [("books_receipt_unpaid", 'בחשבשבת יש חשבונית מס/קבלה 62503, והסטטוס "יש בעיה"')],
                   6: [("books_receipt_unpaid", "בחשבשבת יש חשבונית מס/קבלה 62506, והסטטוס ריק")]}
-    assert part["marks"]["1"][0]["text"] == ('בחשבשבת יש חשבונית מס/קבלה 62502 מ-03.11.2026 על 4,000.00 ₪ כולל מע"מ, כלומר הכסף '
+    assert part["marks"]["1"][0]["text"] == ('בחשבשבת יש חשבונית מס/קבלה 62502 מ-03.11.2026 על 4,000.00\u00a0₪ כולל מע"מ, כלומר הכסף '
                                              'התקבל, וסטטוס התשלום בשורה "לא שולם".')
 
 
@@ -477,8 +477,8 @@ def test_the_case_of_23_11_is_read_off_the_group_whatever_a1s_order_of_buckets()
                        5: "invoice_needs_receipt", 6: "out_of_window"}
     assert {int(i): [(m["kind"], m["long"]) for m in ms] for i, ms in part["marks"].items()} == {
         1: [("books_receipt_unpaid", 'בחשבשבת יש חשבונית מס/קבלה 62502, 62503, והסטטוס "לא שולם"')],
-        3: [("books_amount_differs", "בשורה 8,100.00 ₪, בחשבשבת 8,000.00 ₪")]}
-    assert part["marks"]["1"][0]["text"] == ('בחשבשבת יש חשבונית מס/קבלה 62502, 62503 מ-03.11.2026, 05.11.2026 על 8,000.00 ₪ '
+        3: [("books_amount_differs", "בשורה 8,100.00\u00a0₪, בחשבשבת 8,000.00\u00a0₪")]}
+    assert part["marks"]["1"][0]["text"] == ('בחשבשבת יש חשבונית מס/קבלה 62502, 62503 מ-03.11.2026, 05.11.2026 על 8,000.00\u00a0₪ '
                                              'כולל מע"מ, כלומר הכסף התקבל, וסטטוס התשלום בשורה "לא שולם".')
     assert part["marks"]["1"][0]["documents"] == ["62502", "62503"]
 

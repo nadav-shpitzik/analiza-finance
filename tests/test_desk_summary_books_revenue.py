@@ -331,3 +331,53 @@ def test_review_the_marks_window_note_is_never_said_under_a_sum_from_the_books()
     held_s = laid(part, view, "held", ["copy_stale", "student_window_ended"])
     assert held_s["invoices"]["said"] == db.REASONS["copy_stale"] + " " + sm.INV_HELD_SAID
     assert held_s["month_report"]["said"] == db.REASONS["copy_stale"] + " " + sm.REV_HELD_SAID
+
+
+# ---- the hostile review of 16.12 (backlog 0351) ----------------------------------------------------------------------------
+# an invoice typed a thousand times over in May, and the credit that undoes it in June (synthetic amounts)
+BIG_SPLIT = [company(50690, excl="12000000", total="14160000", day="2026-05-31"),
+             company(70690, doc_type=3, excl="12000000", total="14160000", day="2026-06-02")]
+
+
+def test_review_1612_the_card_says_how_many_documents_of_a_million_it_holds_and_their_net():
+    """The hostile review of 16.12: a typing error and the credit that undoes it, in two months, moved a cut's figure by
+    their size, and nothing under it said so, while the invoices table says them apart. The card says how many documents of
+    a million ₪ or more it holds and their net: the year's two cancel, a cut of May holds the invoice alone, June's the
+    credit alone; a million less an agora is none of them."""
+    part, view, _r = run([], DOCS + BIG_SPLIT, keys=KEYS)
+    plain, _v, _r2 = run([], DOCS, keys=KEYS)
+    year, before = figure(part, view), figure(plain, view)
+    assert before["big"] is None and year["total"] == before["total"]
+    assert year["big"] == {"count": 2, "money": D(0), "said": sm.BYR_BIG[1] % 2}
+    rows = view["summary"]["months"]
+    for month, net in (("2026-05", D("12000000")), ("2026-06", D("-12000000"))):
+        cut = sm.books_year([r for r in rows if r["key"] == month], 2026, part["month_report"], "ok", AS_OF, "", cut=True)
+        assert cut["big"] == {"count": 1, "money": net, "said": sm.BYR_BIG[0]}, month
+        assert cut["total"] == part["month_report"]["by_month"][month]["total_excl"] == net + (
+            plain["month_report"]["by_month"][month]["total_excl"])
+    small, view2, _r3 = run([], DOCS + [company(50691, excl="999999.99", total="1179999.99", day="2026-05-31")], keys=KEYS)
+    assert figure(small, view2)["big"] is None
+    # off, none and error carry none
+    assert sm.books_year(rows, 2026, part["month_report"], "off", None, "") is None
+    assert sm.books_year(rows, 2026, None, "none", None, "")["big"] is None
+    assert sm.books_year(rows, 2026, {"error": "x"}, "ok", None, "")["big"] is None
+    # its words say a million as the rule counts it, and send the reader to the table that says them apart
+    assert all(sm.INV_BIG in w and sm.INV_TITLE in w for w in sm.BYR_BIG)
+
+
+@pytestmark_page
+def test_review_1612_the_card_draws_them_after_its_notes_with_their_net_as_the_page_draws_money(page_view):
+    v = copy.deepcopy(page_view)
+    rb = v["summary"]["revenue_books"]
+    assert rb["big"] is None and "data-sum-books-big" not in books_card(render([case()], v)[0])
+    rb["notes_said"] = ["הערה ראשונה."]
+    for big, net in (({"count": 1, "said": sm.BYR_BIG[0], "money": "-12000000"}, "-12000000"),
+                     ({"count": 2, "said": sm.BYR_BIG[1] % 2, "money": "0"}, "0")):
+        rb["big"] = big
+        card = books_card(render([case()], v)[0])
+        line = re.search(r'<p class="fin-sum-said" data-sum-books-big="1">(.*?)</p>', card).group(1)
+        assert text_of(line) == "%s: %s ." % (big["said"], money(net))   # text_of spaces the money's closing tag
+        assert '<bdi class="fin-nw">' in line and card.index("הערה ראשונה.") < card.index("data-sum-books-big")
+    # no total, no line: the notes are a total's
+    rb["total"] = None
+    assert "data-sum-books-big" not in books_card(render([case()], v)[0])

@@ -254,7 +254,9 @@
  * Backlog 0351 (16.12): an amount drawn by `money` or `money2` is one unbreakable piece (`fin-nw`), so its ₪ never ends
  *      up alone on the next line (QA 16.12: "8,051" under "עוד צפוי להיגבות" and its ₪ below it); the lines under the
  *      summary's invoices issued draw their amounts so too, among them a document of a million ₪ or more, which the
- *      server leaves out of the table's months and says there with its months.
+ *      server leaves out of the table's months and says there, a line per side, kind and month; an amount written into a
+ *      sentence (`amountText`) has a no-break space before its ₪; the books' revenue card says how many such documents
+ *      it holds and their net (`big`).
  *
  * Drawn by desk.js on the board view, into #fin-root, from /api/desk - which answers a tab only to
  * the members of the board it reads. This file adds no money up: every amount comes from the server's one
@@ -1008,7 +1010,9 @@
   }
   /* the warnings a row carries, as sentences in monday's words. The references (invoice, credit note) are no warning:
      the Hashavshevet integration fills them, and she does not type them (Nadav 10.11) */
-  function amountText(v) { return NF2.format(num(v)) + " ₪"; }
+  /* a no-break space before the shekel: drawn inside a sentence, as text, it stays on its number's line as `money` does
+     (backlog 0351, the hostile review of 16.12) */
+  function amountText(v) { return NF2.format(num(v)) + "\u00a0₪"; }
   var REFUNDED_LABELS = "\"תשלום הוחזר\" או \"הוחזר חלקי\"";
   var WARN = {
     invoice_late: "מועד דרישת התשלום עבר, והחיוב טרם סומן \"חויב\"", no_contract: "העסקה בסטטוס \"בהרצה ללא חוזה\"",
@@ -2949,7 +2953,9 @@
     var said = sumBooksSaid(p), bad = p.state !== "ok" || p.total == null;
     return sumFig(w.revenue_books, p.total == null ? NOT_SET : money(p.total), lines, sumBasis(w.revenue_books_basis) +
       (said ? "<p class=\"fin-sum-said" + (bad ? " fin-badtext" : "") + "\" data-sum-books-asof=\"1\">" + esc(said) + "</p>" : "") +
-      (p.total == null ? "" : sumSaid({ revenue: p.notes_said }, "revenue")), false, "books");
+      (p.total == null ? "" : sumSaid({ revenue: p.notes_said }, "revenue") + (p.big
+        ? "<p class=\"fin-sum-said\" data-sum-books-big=\"1\">" + esc(p.big.said) + ": " + money(p.big.money) + ".</p>" : "")),
+      false, "books");
   }
   function sumFigures(s, c) {
     var w = s.words, r = s.revenue, d = s.debts, e = s.expected, v = s.vouchers;

@@ -214,4 +214,4 @@ def test_the_details_say_a_receipts_own_amount():
     ₪" in 50600's sentence: its share, worded as its amount - a receipt Chava will not find so in Hashavshevet."""
     docs = [inv(50600, total="11800"), inv(50601, total="5900"), rcpt(80600, "17700.50", ["50600", "50601"])]
     text = marked(docs, [unpaid(1, "50600")])["1"]["text"]
-    assert "קבלה 80600 מ-20.11.2026 על 17,700.50 ₪" in text, text
+    assert "קבלה 80600 מ-20.11.2026 על 17,700.50\u00a0₪" in text, text

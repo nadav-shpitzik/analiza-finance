@@ -68,7 +68,8 @@ from typing import Any, Optional
 from ..books.doctypes import VALID_STATUS, role
 from ..books.matches import MatchBook
 from ..recon import receipt_dates as a1
-from ..recon.cards import INVOICE, INVOICE_RECEIPT, KEY_MASK, card_of, day_of, money_of, norm_key, number_of, type_name
+from ..recon.cards import (INVOICE, INVOICE_RECEIPT, KEY_MASK, card_of, day_of, money_of, money_text, norm_key, number_of,
+                           type_name)
 from . import dismissals as dz
 from .reading import AC, B2
 from .view import B_BILLED, B_CANCELLED, BP_PARTIAL, BP_UNPAID
@@ -84,7 +85,7 @@ UNPAID = ("", BP_UNPAID, BP_PARTIAL)  # the payment statuses that claim the mone
 
 
 def _money_text(v: Decimal) -> str:
-    return "{:,.2f} ₪".format(v)
+    return money_text(v)   # cards.money_text: its shekel after a no-break space (backlog 0351)
 
 
 def _dmy(d: Optional[date]) -> str:

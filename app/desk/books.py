@@ -104,6 +104,7 @@ from ..recon.cards import (ERA_FROM, INVOICE, INVOICE_RECEIPT, KEY_MASK, LISTED_
                            cited_numbers, name_words, no_card_why, norm_key, norm_name, person_name, place_of, side_card,
                            side_of, type_name)
 from ..recon.cards import day_of as _day
+from ..recon.cards import money_text  # noqa: F401 - books.money_text, as before (its shekel: backlog 0351)
 from ..recon.cards import money_of as _money
 from ..recon.cards import number_of as _number
 from ..recon.reading import Board, check_board
@@ -272,10 +273,8 @@ WAIT_S = 30
 
 
 # ---- small readers ---------------------------------------------------------------------------------------------------
-# `_money`, `_number` and `_day`, and the names, keys and sides of cards, are app/recon/cards.py's (imported above)
-def money_text(v: Decimal) -> str:
-    """An amount as the desk's rows and files write one: agorot, thousands with a comma, the shekel after it."""
-    return "{:,.2f} ₪".format(v)
+# `_money`, `_number`, `_day` and `money_text`, and the names, keys and sides of cards, are app/recon/cards.py's
+# (imported above)
 
 
 # ---- the marks -------------------------------------------------------------------------------------------------------

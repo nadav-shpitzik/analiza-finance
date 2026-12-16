@@ -134,7 +134,7 @@ def test_a_proposals_press_says_it_is_not_to_be_proposed_and_a_marks_says_its_ro
     assert "<b>&quot;נועה ברק&quot;: בחשבשבת: 62601</b>" in box
     assert "fin-nag-box" not in closed and got["posts"] == []
     box = mark[mark.index('class="fin-nag-box'):]
-    assert "<b>&quot;רוני שגב&quot;: בשורה 2,000.00 ₪, בחשבשבת 3,517.00 ₪</b>" in box
+    assert "<b>&quot;רוני שגב&quot;: בשורה 2,000.00\u00a0₪, בחשבשבת 3,517.00\u00a0₪</b>" in box
     assert "הסימון יוסתר לכולם כ&quot;לא פער&quot;" in box
     events = [(e["k"], e.get("d")) for b in got["usage"] for e in b["body"]["events"]]
     assert ("not_a_gap", {"alert": "books_ref_fill", "phase": "cancel"}) in events

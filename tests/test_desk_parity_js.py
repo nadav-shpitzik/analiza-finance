@@ -476,7 +476,7 @@ def test_an_approved_refund_on_a_status_without_money_shows_in_the_exceptions_wi
     assert '<span class="fin-chip bad">תאריך החזר בסטטוס &quot;שולם&quot;</span>' in exc
     assert '<td class="k-to_refund n"><bdi class=\"fin-nw\">4,000.00 ₪</bdi></td>' in exc
     assert "05.11.26 <span class=\"fin-badtext\">באיחור של 4 ימים</span>" in exc                  # 22.10 + 14 days
-    assert "סכום לזיכוי 4,000.00 ₪ בסטטוס תשלום &quot;יש בעיה&quot;: החזר שאושר, ועוד לא סומן" in exc
+    assert "סכום לזיכוי 4,000.00\u00a0₪ בסטטוס תשלום &quot;יש בעיה&quot;: החזר שאושר, ועוד לא סומן" in exc
     assert "החזר לביצוע</span>" not in exc.split("<tbody>")[1].split("fin-detail")[0]    # no chip repeats a state's name
 
 

@@ -14,7 +14,8 @@ HER REPORT (the spec's §12.1), and what each part is here:
 
 THE RULES.
 1. THE DOCUMENTS are app/desk/invoices.py's, placed by its `_placed` - the same documents, by the same rules, as the
-   summary's "חשבוניות שהופקו לפי חודש" (a test holds every month equal): a valid tax invoice or invoice-receipt (type 1 or
+   summary's "חשבוניות שהופקו לפי חודש" (a test holds every month equal: that table's cells and the lines under it of a
+   document of a million ₪ or more, which it says apart, backlog 0351): a valid tax invoice or invoice-receipt (type 1 or
    2) not below zero is an invoice; a valid credit note (type 3), or a type 1 or 2 below zero, is a credit (FR-4). A draft,
    a proforma, a receipt and the company's own invoices are in none. The month is the document's date (`value_date`).
 2. THE SIDE is the desk's side of the document's card (`invoices.where_of`): a company's card (an Account's "מפתח חשבשבת",

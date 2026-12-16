@@ -111,7 +111,7 @@ def test_a_rows_details_say_the_marks_sentence():
     html = draw(view, [{"tab": "b2c", "sc": {"state": "", "period": "", "open": {"1": True, "2": True}}}])[0]
     detail = html[html.index('<tr class="fin-detail">', html.index('data-row="1"')):]
     # R5: and beside it "לא פער", which names the mark and its row
-    assert titled('<li>בחשבשבת יש חשבונית מס/קבלה 62502 מ-03.11.2026 על 4,000.00 ₪ כולל מע&quot;מ, כלומר הכסף התקבל, וסטטוס '
+    assert titled('<li>בחשבשבת יש חשבונית מס/קבלה 62502 מ-03.11.2026 על 4,000.00\u00a0₪ כולל מע&quot;מ, כלומר הכסף התקבל, וסטטוס '
                   'התשלום בשורה &quot;לא שולם&quot;. <button type="button" class="fin-linkbtn fin-nag" '
                   'data-nag="books_receipt_unpaid:1" data-nag-from="detail"', '>לא פער</button></li>',
                   detail[:detail.index("</td></tr>")])

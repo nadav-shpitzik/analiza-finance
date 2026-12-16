@@ -265,7 +265,10 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   until the next reading (`REFRESH_FAILED`, D4's review); a "not yet" (429) is a flash counted down to the wait's end, and
   gone with it (`flashWait`, QA 26.11). An amount struck through says why on hover ("לא נספר: הסטטוס אינו מציין שהתקבל כסף"). Every amount
   `money` or `money2` draws is one unbreakable piece (`<bdi class="fin-nw">`; backlog 0351, QA 16.12: its ₪ wrapped alone
-  to the next line), held on every tab at both widths by a browser test (tests/test_desk_summary_invoices.py). A pending
+  to the next line), and every amount written into a sentence has a no-break space before its ₪ - the page's `amountText`
+  and the server's one helper, `cards.money_text` (books, b2b_paid and b2b_books write with it; the hostile review of
+  16.12) - held on every tab at both widths by a browser test, and the server's formats by a scan of `app/`
+  (tests/test_desk_summary_invoices.py). A pending
   receipt ("שולם, קבלה לטיפול") is a queue: its list is the oldest first, on the page and in the file alike (view.py
   `B2C_SORT`, finance.js `SC_SORT`, held together by tests/test_desk_parity_js.py), and beside its date, in every list, and in its
   details it says how long it has waited from that date (`waitedText`: "ממתין 14 ימים", red from a week on, `WAIT_LATE_DAYS`;
@@ -529,9 +532,12 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `off` is None. A document of a million ₪ or more before VAT, either sign (`cards.OUTLIER`, `outlier`; backlog 0351,
   16.12: an invoice typed a thousand times over made its month's cell many times the month's real invoices, and the
   credit undoing it names another invoice, so nothing pairs them) is in no cell and no other line: `series` holds it in
-  `outliers`, and each side's invoices and credits of that size are a line of their own with their months and their sum
-  (`INV_OUTLIER_FIELDS`, `INV_BIG`); the cells and `outliers` together are every document, as the month's revenue report
-  counts them, and the books' revenue card (rule 17) counts them all. The tabs' months keep them (the companies' months in
+  `outliers`, and each side's invoices and credits of that size in a month of the table are a line of their own, one per
+  side, kind and month with its sum (`INV_OUTLIER_FIELDS`, `INV_BIG`; the hostile review of 16.12: a line of two months
+  summed both); one with no date or after the current month is counted in those lines, as any document, never summed. The
+  cells and `outliers` together are every document, as the month's revenue report counts them, and the books' revenue card
+  (rule 17) counts them all and says how many and their net under it (`big`, `BYR_BIG`; the review of 16.12: an invoice and
+  its credit in two months moved a cut's card by their size, unsaid). The tabs' months keep them (the companies' months in
   two sides say one as the gap `outlier`). Counts and sums only: no document leaves in it. Its own legend and words (`summary_legend`,
   `summary_words`: every label a term, and the legend's own line `legend_about`). Its notes are counted (`notes`) and said
   under the figure each qualifies (`notes_said`, {revenue, debts, expected}, `NOTE_SAID`: a billed charge with no amount

@@ -60,14 +60,14 @@ def test_an_invoice_receipt_pays_itself_fr_l12():
     m = marked([inv(63000, doc_type=2)], rows)
     assert list(m) == [row_id(rows, 0)]
     assert m[row_id(rows, 0)]["chip"] == "חשבשבת: שולם"
-    assert "חשבונית מס/קבלה 63000 מ-03.11.2026 על 11,800.00 ₪ כולל מע\"מ, שמשלמת את עצמה" in m[row_id(rows, 0)]["text"]
+    assert "חשבונית מס/קבלה 63000 מ-03.11.2026 על 11,800.00\u00a0₪ כולל מע\"מ, שמשלמת את עצמה" in m[row_id(rows, 0)]["text"]
 
 
 def test_a_receipt_that_names_its_invoice_on_the_same_card_and_covers_it_pays_it_fr_l10():
     rows = [unpaid(1, "50600")]
     m = marked([inv(50600), rcpt(80600, "11800", ["50600"])], rows)
     text = m[row_id(rows, 0)]["text"]
-    assert "חשבונית מס 50600 על 11,800.00 ₪ כולל מע\"מ, ששולמה: קבלה 80600 מ-20.11.2026 על 11,800.00 ₪" in text
+    assert "חשבונית מס 50600 על 11,800.00\u00a0₪ כולל מע\"מ, ששולמה: קבלה 80600 מ-20.11.2026 על 11,800.00\u00a0₪" in text
     assert text.endswith("סטטוס התשלום בשורה \"לא שולם\".")
     # two receipts that together cover it, within the tolerance of a shekel
     assert ids([inv(50600), rcpt(80600, "5000", ["50600"]), rcpt(80601, "6799.50", ["50600"])], rows) == [row_id(rows, 0)]

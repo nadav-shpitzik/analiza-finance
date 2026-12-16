@@ -2,7 +2,9 @@
 לסטודנטים בסיכום הפיננסי"), the server half: app/desk/summary.py rule 13 (`books_invoices`, laid by `with_books`) from
 app/desk/invoices.py's `series`, computed in the same pass as the two tabs' months.
 
-Each claim with its test: the same documents by the same rules as the tabs (a month both hold is the same numbers); the
+Each claim with its test: the same documents by the same rules as the tabs (a month both hold is the same numbers, but
+for a document of a million ₪ or more, which the tabs keep in its month and the summary says under its table: backlog
+0351); the
 companies' side holds the vouchers' card; every amount before VAT as the books hold it; the series reaches back past the
 tabs' twelve months to the table's first; a held part is shown with its time, and a month it does not hold is empty, never
 a zero, its year's total too; none, error and off; and what no cell holds is said under the table, never dropped.
@@ -15,10 +17,11 @@ from datetime import date
 from decimal import Decimal
 
 from app.desk import books as db
+from app.desk import invoices as invoices_mod
 from app.desk import summary as sm
 from app.desk import view as fd
 from tests.desk_fixtures import TODAY, reading_of, snap
-from tests.test_desk_books import copy, doc, run
+from tests.test_desk_books import copy, doc, pay, run
 from tests.test_desk_invoices import KEYS, company, student
 
 D = Decimal
@@ -76,19 +79,36 @@ def test_each_month_is_its_companies_and_students_invoices_issued_before_vat_as_
 
 def test_a_month_both_hold_is_the_same_numbers_as_the_two_tabs_months():
     """One pass, one placement (invoices._placed): the summary's month is the companies' tab's month and its vouchers, and
-    the students' tab's month - their counts, and their sums before VAT."""
-    part, view, _r = run([], DOCS, keys=KEYS)
-    merged = laid(part, view)
-    got = by_key(issued(merged))
-    companies = {m["month"]: m for m in merged["b2b"]["books"]["invoices"]["months"]}
-    students = {m["month"]: m for m in merged["b2c"]["books"]["invoices"]["months"]}
-    both = set(got) & set(companies) & set(students)
-    assert len(both) == 11
-    for k in both:
-        c, s = companies[k], students[k]
-        assert got[k]["b2b"] == {"count": c["count"] + c["vouchers"]["count"],
-                                 "money": c["total_excl"] + c["vouchers"]["total_excl"]}, k
-        assert got[k]["students"] == {"count": s["count"], "money": s["total_excl"]}, k
+    the students' tab's month - their counts, and their sums before VAT. A document of a million ₪ or more is the one
+    difference (backlog 0351): the tabs keep it in its month, the summary says it under its table, in its month's line, so
+    the cell and that line together are the tabs' month (the hostile review of 16.12: the claim held only without one)."""
+    big = [company(50696, excl="2000000", total="2360000", day="2026-04-02"),
+           company(50697, card="10091", excl="1500000", total="1770000", day="2026-04-03"),
+           student(62696, total="1416000", day="2026-03-04")]
+    for docs in (DOCS, DOCS + big):
+        part, view, _r = run([], docs, keys=KEYS)
+        merged = laid(part, view)
+        inv = issued(merged)
+        got = by_key(inv)
+        lines = {(a["key"], a.get("month")): a for a in inv["apart"]}
+        companies = {m["month"]: m for m in merged["b2b"]["books"]["invoices"]["months"]}
+        students = {m["month"]: m for m in merged["b2c"]["books"]["invoices"]["months"]}
+        both = set(got) & set(companies) & set(students)
+        assert len(both) == 11
+        for k in both:
+            c, s = companies[k], students[k]
+            out_b2b = lines.get(("outliers_b2b", k), {"count": 0, "money": D(0)})
+            out_st = lines.get(("outliers_students", k), {"count": 0, "money": D(0)})
+            assert {"count": got[k]["b2b"]["count"] + out_b2b["count"],
+                    "money": got[k]["b2b"]["money"] + out_b2b["money"]} == {
+                "count": c["count"] + c["vouchers"]["count"], "money": c["total_excl"] + c["vouchers"]["total_excl"]}, k
+            assert {"count": got[k]["students"]["count"] + out_st["count"],
+                    "money": got[k]["students"]["money"] + out_st["money"]} == {
+                "count": s["count"], "money": s["total_excl"]}, k
+    # and with them the April cell is the tabs' April less the two, March's the students' March less theirs
+    assert got["2026-04"]["b2b"] == {"count": 0, "money": D(0)} and got["2026-03"]["students"] == {"count": 0, "money": D(0)}
+    assert (lines[("outliers_b2b", "2026-04")]["count"], lines[("outliers_students", "2026-03")]["money"]) == (
+        2, D("1200000"))
 
 
 def test_the_series_reaches_back_past_the_tabs_twelve_months_to_the_tables_first():
@@ -388,6 +408,7 @@ def test_0351_a_document_of_a_million_or_more_is_in_no_cell_and_said_under_the_t
     assert set(apart) - set(old) == {"outliers_b2b", "outlier_credits_b2b"}
     assert (apart["outliers_b2b"]["count"], apart["outliers_b2b"]["money"]) == (1, D("12000000"))
     assert (apart["outlier_credits_b2b"]["count"], apart["outlier_credits_b2b"]["money"]) == (1, D("12000000"))
+    assert apart["outliers_b2b"]["month"] == apart["outlier_credits_b2b"]["month"] == "2026-05"
     assert apart["outliers_b2b"]["said"] == "חשבונית אחת של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026)"
     assert apart["outlier_credits_b2b"]["said"] == "זיכוי אחד של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026)"
     # in their place among the lines: after the unclear cards', before what has no total
@@ -413,16 +434,30 @@ def test_0351_every_document_is_in_a_cell_or_a_line_under_the_table_once():
         company(50695, total="-1180000", excl="-1000000", day="2026-10-05")]                   # a type 1 below zero: a credit
     part, view, _r = run([], docs, keys=KEYS)
     got = issued(laid(part, view))
-    apart = {a["key"]: a for a in got["apart"]}
-    assert {k: (apart[k]["count"], apart[k]["money"]) for k in apart if "outlier" in k} == {
-        "outliers_b2b": (3, D("15500000")), "outlier_credits_b2b": (2, D("13000000")),
-        "outliers_students": (1, D("2000000")), "outlier_credits_students": (1, D("1200000")),
-        "outliers_unclear": (1, D("3000000")), "outlier_credits_unclear": (1, D("1500000"))}
-    assert apart["outliers_b2b"]["said"].endswith("(מאי 2026, יוני 2026, יולי 2026)")
-    assert apart["outlier_credits_b2b"]["said"] == "2 זיכויים של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026, אוקטובר 2026)"
-    assert apart["outliers_unclear"]["said"].startswith("חשבונית אחת של מיליון ₪ ומעלה בכרטיס שלא ברור של מי הוא")
+    # a line per side, kind and month, each its own month's sum (the hostile review of 16.12: a line of several months
+    # summed them), in INV_APART's order and then the months'
+    big = [(a["key"], a["month"], a["count"], a["money"]) for a in got["apart"] if "outlier" in a["key"]]
+    assert big == [("outliers_b2b", "2026-05", 1, D("12000000")), ("outliers_b2b", "2026-06", 1, D("1000000")),
+                   ("outliers_b2b", "2026-07", 1, D("2500000")),
+                   ("outlier_credits_b2b", "2026-05", 1, D("12000000")), ("outlier_credits_b2b", "2026-10", 1, D("1000000")),
+                   ("outliers_students", "2026-08", 1, D("2000000")), ("outlier_credits_students", "2026-08", 1, D("1200000")),
+                   ("outliers_unclear", "2026-09", 1, D("3000000")), ("outlier_credits_unclear", "2026-09", 1, D("1500000"))]
+    order = list(sm.INV_APART)
+    assert [(order.index(a["key"]), a.get("month") or "") for a in got["apart"]] == sorted(
+        (order.index(a["key"]), a.get("month") or "") for a in got["apart"])
+    said = {(a["key"], a.get("month")): a["said"] for a in got["apart"]}
+    assert said[("outliers_b2b", "2026-06")] == "חשבונית אחת של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (יוני 2026)"
+    assert said[("outlier_credits_b2b", "2026-10")] == "זיכוי אחד של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (אוקטובר 2026)"
+    assert said[("outliers_unclear", "2026-09")] == (
+        "חשבונית אחת של מיליון ₪ ומעלה בכרטיס שלא ברור של מי הוא, מחוץ לטבלה (ספטמבר 2026)")
     jun = by_key(got)["2026-06"]["b2b"]
     assert jun == {"count": 1, "money": D("999999.99")}
+    apart = {}
+    for a in got["apart"]:   # each key's lines summed, every month
+        x = apart.setdefault(a["key"], {"count": 0, "money": D(0) if a["money"] is not None else None})
+        x["count"] += a["count"]
+        if a["money"] is not None:
+            x["money"] += a["money"]
     # by side: the cells and the lines under the table are the documents of the year's months, each once
     reports = part["month_report"]["by_month"]
     months = [m["key"] for m in got["months"]]
@@ -436,8 +471,14 @@ def test_0351_every_document_is_in_a_cell_or_a_line_under_the_table_once():
         assert apart.get(credits, {"count": 0})["count"] + apart[out_cr]["count"] == len(credits_), side
         assert sum((by_key(got)[k][cell]["money"] for k in months), D(0)) + apart[out_inv]["money"] == sum(
             (abs(e["excl"]) for e in invoices), D(0)), side
+        # the credits' money too, not their count alone (the hostile review of 16.12)
+        assert apart.get(credits, {"money": D(0)})["money"] + apart[out_cr]["money"] == sum(
+            (abs(e["excl"]) for e in credits_), D(0)), side
     unclear = [e for k in months for e in reports[k]["documents"] if e["side"] == "unclear"]
-    assert apart["unclear"]["count"] + apart["outliers_unclear"]["count"] == sum(1 for e in unclear if e["kind"] != "credit")
+    for line, out, kind in (("unclear", "outliers_unclear", "invoice"), ("credits_unclear", "outlier_credits_unclear", "credit")):
+        mine = [e for e in unclear if (e["kind"] == "credit") == (kind == "credit")]
+        assert apart.get(line, {"count": 0})["count"] + apart[out]["count"] == len(mine), line
+        assert apart.get(line, {"money": D(0)})["money"] + apart[out]["money"] == sum((abs(e["excl"]) for e in mine), D(0)), line
 
 
 def test_0351_a_held_part_a_cut_and_a_part_of_before_0351():
@@ -453,10 +494,56 @@ def test_0351_a_held_part_a_cut_and_a_part_of_before_0351():
     may = [r for r in rows if r["key"] == "2026-05"]
     cut = sm.books_invoices(may, 2026, part["invoices"], "ok", None, "", cut=True)
     assert {a["key"]: a["count"] for a in cut["apart"] if "outlier" in a["key"]} == {"outliers_b2b": 1, "outlier_credits_b2b": 1}
-    # a series computed before 0351 holds no `outliers`: no line, and nothing breaks
-    old = dict(part["invoices"], series={k: v for k, v in part["invoices"]["series"].items() if k != "outliers"})
+    # a series computed before 0351 held its outliers in its cells, and no `outliers`: May's cell holds the two, as it did,
+    # and no line says them (the hostile review of 16.12: dropping `outliers` from a new series lost them, and passed)
+    series = part["invoices"]["series"]
+    cells = {p: {m: dict(c) for m, c in series[p].items()} for p in invoices_mod.SERIES_PARTS}
+    for p_ in invoices_mod.SERIES_PARTS:
+        for m, c in series["outliers"][p_].items():
+            for f, v in c.items():
+                cells[p_][m][f] += v
+    old = dict(part["invoices"], series=dict({k: v for k, v in series.items() if k != "outliers"}, **cells))
     got = sm.books_invoices(rows, 2026, old, "ok", None, "")
-    assert got["months"] and not [a for a in got["apart"] if "outlier" in a["key"]]
+    assert by_key(got)["2026-05"]["b2b"] == {"count": 1, "money": D("12000000")}
+    assert {a["key"]: (a["count"], a["money"]) for a in got["apart"] if a["key"] == "credits_b2b"}["credits_b2b"][0] == (
+        1 + {a["key"]: a["count"] for a in issued(laid(part, view))["apart"]}["credits_b2b"])
+    assert not [a for a in got["apart"] if "outlier" in a["key"]]
+
+
+def test_review_1612_an_undated_or_later_document_of_a_million_is_counted_in_those_lines_never_in_a_months_line():
+    """The hostile review of 16.12: the legend said every document of a million ₪ or more is in its own line with its
+    month. One with no date, or dated after the current month, has none: it is counted in those two lines, as any
+    document, and summed nowhere; the legend now says so."""
+    docs = DOCS + [company(50698, excl="5000000", total="5900000", day=None),
+                   company(50699, excl="4000000", total="4720000", day="2026-12-02")]
+    part, view, _r = run([], docs, keys=KEYS)
+    got = issued(laid(part, view))
+    plain = issued(laid(run([], DOCS, keys=KEYS)[0], view))
+    assert got["months"] == plain["months"] and not [a for a in got["apart"] if "outlier" in a["key"]]
+    lines = {a["key"]: a for a in got["apart"]}
+    assert (lines["undated"]["count"], lines["undated"]["money"]) == (1, None)
+    assert (lines["later"]["count"], lines["later"]["money"]) == (
+        {a["key"]: a["count"] for a in plain["apart"]}.get("later", 0) + 1, None)
+    legend = {i["term"]: i["text"] for part_ in sm.summary_legend(TODAY) for i in part_["items"]}[sm.INV_OUT]
+    assert "באחד מחודשי הטבלה" in legend and "נספרים, ולא בסכום, גם של מיליון ₪ ומעלה" in legend
+
+
+def test_review_1612_a_held_part_of_last_month_says_nothing_of_a_million_in_the_current_month():
+    """A part held from October's reading, shown in November: November is not in its series (an empty column), its
+    documents were "after the current month" then. One of a million ₪ or more there is in no line - none of the series'
+    months holds it, and the "later" line of another month is not said (its later is the table's November)."""
+    docs = DOCS + [company(50698, excl="5000000", total="5900000", day="2026-11-03")]
+    reading = reading_of(snap([], []))
+    october = fd.build_view(reading, date(2026, 10, 20))
+    old = db.compute(reading, october, copy(docs), KEYS)
+    _p, view, _r = run([], DOCS, keys=KEYS)
+    got = issued(laid(old, view, "held", ["copy_stale"]))
+    assert by_key(got)["2026-11"]["b2b"] is None
+    assert not [a for a in got["apart"] if "outlier" in a["key"] or a["key"] == "later"]
+    # and the same document in a part of November is November's line
+    now, view2, _r2 = run([], docs, keys=KEYS)
+    lines = [(a["key"], a["month"], a["money"]) for a in issued(laid(now, view2))["apart"] if "outlier" in a["key"]]
+    assert lines == [("outliers_b2b", "2026-11", D("5000000"))]
 
 
 def test_0351_the_words_say_a_million_as_the_rule_counts_it():
@@ -520,7 +607,9 @@ from tests.test_desk_browser import PW_ROOT, fake_sdk, qa_visit, serve  # noqa: 
 def test_0351_in_a_browser_every_amount_keeps_its_shekel_on_its_line_on_every_tab(serve, page_view):  # noqa: F811
     """QA 16.12: "8,051" at the end of a line under "עוד צפוי להיגבות" and its ₪ on the next. Every amount the page draws
     with `money` or `money2` is one unbreakable piece (`fin-nw`): on each tab, at both of monday's widths, each is nowrap in
-    the page's own CSS and one box on the screen."""
+    the page's own CSS and one box on the screen. And no other amount on the page - one written into a sentence, by the
+    page (`amountText`) or by the server (cards.money_text) - has a breakable space before its ₪ (the hostile review of
+    16.12: the browser test saw the `bdi`s alone)."""
     base, _log = serve(big_view(page_view))
     got = qa_visit(r"""
   const amounts = () => page.evaluate(() => {
@@ -531,6 +620,10 @@ def test_0351_in_a_browser_every_amount_keeps_its_shekel_on_its_line_on_every_ta
       if (getComputedStyle(el).whiteSpace !== "nowrap") { out.free.push(el.textContent); }
       if (el.getClientRects().length !== 1) { out.wrapped.push(el.textContent); }
     }
+    // every other amount: no ordinary space between a digit and its shekel, in the text or in a title
+    const rest = document.querySelector("#fin-root").innerHTML.replace(/<bdi class="fin-nw">[^<]*<\/bdi>/g, "");
+    out.plain = rest.match(/.{0,40}\d ₪/g) || [];
+    out.sentences = (rest.match(/\d&nbsp;₪/g) || []).length;
     return out;
   });
   out.steps[at] = {};
@@ -546,5 +639,27 @@ def test_0351_in_a_browser_every_amount_keeps_its_shekel_on_its_line_on_every_ta
         st = got["steps"][size]
         for tab in ("b2c", "b2b", "summary"):
             x = st[tab]
-            assert x["n"] > 3 and x["free"] == [] and x["wrapped"] == [], (size, tab, x)
+            assert x["n"] > 3 and x["free"] == [] and x["wrapped"] == [] and x["plain"] == [], (size, tab, x)
+        # the sentences with an amount are there to be seen: the details' and the lists' (cohorts' notes, the books' marks)
+        assert sum(st[tab]["sentences"] for tab in ("b2c", "b2b", "summary")) > 0, st
         assert "של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026): 12,000,000.00 ₪" in st["out"], (size, st["out"])
+
+
+def test_review_1612_every_amount_the_server_writes_into_a_sentence_keeps_its_shekel_on_its_line():
+    """The hostile review of 16.12 found the page's sentences (`amountText`) breaking a line between an amount and its ₪;
+    the server's sentences wrote them so too - a mark's whole words and its sentence, a proposal's, a payment's evidence.
+    One helper writes them all, with a no-break space (cards.money_text), and no other format in the server writes an
+    amount before a ₪."""
+    import pathlib
+
+    from app.recon import cards
+
+    assert cards.money_text(D("1234.5")) == "1,234.50\u00a0₪" and db.money_text is cards.money_text
+    part, _v, _r = run([pay(1, "62700", paid="4000")], [doc(62700, total="3000")])
+    words = [w for m in part["marks"]["1"] for w in (m["long"], m["text"])]
+    assert words and all("4,000.00\u00a0₪" in w or "3,000.00\u00a0₪" in w for w in words)
+    assert not [w for w in words if re.search(r"\d ₪", w)]
+    fmt = re.compile(r"(\}|%[sdf]) ₪")
+    hits = [(str(f), i) for f in sorted(pathlib.Path("app").rglob("*.py"))
+            for i, line in enumerate(f.read_text(encoding="utf-8").split("\n"), 1) if fmt.search(line)]
+    assert hits == []
