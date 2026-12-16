@@ -1272,7 +1272,7 @@ def test_review_the_books_card_says_a_held_part_in_words_true_of_the_card():
 
 def test_review_the_part_that_failed_says_what_is_missing_never_that_its_tab_is_not_shown():
     """Finding 11: the sentence is drawn inside the tab "סיכום", chosen; it said that very tab was not shown."""
-    assert sm.CRASHED_SAID == ('לא ניתן להציג את המספרים של "סיכום": החישוב שלהם נכשל. יש לפנות לנדב לבדיקת התקלה בשרת. '
+    assert sm.CRASHED_SAID == ('לא ניתן להציג את המספרים של "סיכום": החישוב שלהם נכשל. יש לפתוח פנייה בפורטל אנליזה לבדיקת התקלה בשרת. '
                                'שתי הלשוניות האחרות מוצגות כרגיל.')
     assert "לא מוצגת" not in sm.CRASHED_SAID and sm.not_built(TODAY)["said"] == sm.CRASHED_SAID
 

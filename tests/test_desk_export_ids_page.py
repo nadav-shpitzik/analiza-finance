@@ -288,7 +288,7 @@ RATE = {"errors": [{"message": "Complexity budget exhausted, query cost 30001 bu
 @pytest.mark.parametrize("plan, extra, code, words", [
     ([{}, RATE], {}, "rate_limited", "יותר מדי בקשות למאנדיי. אפשר לנסות שוב בעוד דקה"),          # cut on its second page
     ([{"noBoard": True}], {}, "denied", "אין לך גישה ללוח הלידים במאנדיי"),
-    ([{"noColumn": True}], {}, "columns_changed", "העמודה ת.ז לא נמצאה בלוח הלידים. יש לפנות לנדב"),
+    ([{"noColumn": True}], {}, "columns_changed", "העמודה ת.ז לא נמצאה בלוח הלידים. יש לפתוח פנייה בפורטל אנליזה"),
     ([{"errors": [{"message": "Missing required permission scope: boards:read"}]}], {}, "no_scope",
      "לאפליקציה אין הרשאה לקרוא את לוח הלידים"),
     ([{"hold": True}], {"mondayWaitMs": 40, "wait": 120}, "timeout", "מאנדיי לא ענתה בזמן"),

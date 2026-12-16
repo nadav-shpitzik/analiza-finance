@@ -348,18 +348,34 @@ def test_the_page_never_calls_a_path_under_api_finance():
     assert not [p for p in paths if p.startswith("/api/finance")]
 
 
+def test_every_way_to_ask_sends_her_to_the_portal_and_names_no_person():
+    """Nadav 16.12: the desk sent its reader to ask in two ways that are gone - the request form on the technical board
+    (turned off on 07.12, when פורטל אנליזה took the requests) and a person's name in a dozen messages. The link at the
+    foot opens the portal, every message that sends her to ask names the portal, and no code of the page or message of the
+    server holds a name to turn to; a comment may still tell the history."""
+    from app.desk import cohorts as ch, summary as sm
+    page = code_of(PAGE)
+    assert "נדב" not in page
+    assert "5098225215" not in page and "51829235" not in page
+    assert 'var ASK_URL = ACCOUNT_URL + "/boards/5107467853/views/60544626";' in page
+    assert page.count("פנייה בפורטל אנליזה") == 11
+    for said in (ch.NOT_TIED, ch.CRASHED_SAID, sm.CRASHED_SAID):
+        assert "נדב" not in said and "יש לפתוח פנייה בפורטל אנליזה לבדיקת התקלה בשרת." in said
+
+
 def test_the_unfilter_button_is_gone_and_the_link_to_ask_nadav_is_back():
     """D2, 2.1 (the desk move plan §1b, 24.11): "חיפוש ללא סינון" (pressed 0 times; since 1.2 a search looks at every row by
     itself) is gone - its words, its code, its hook. D2's 2.2 took "חסר כאן משהו? פנייה לנדב" out too; changed deliberately
     with the QA of 26.11 (G): it is back at the foot of the desk, her way to report a problem, as analiza-metrics' desk had
     it at da671b2 - the same words, the same form on the technical board (backlog 0273), a new tab, and a press counted as
-    the usage word `ask`, nothing else."""
+    the usage word `ask`, nothing else. Since 16.12 it opens the portal (the form was turned off on 07.12) and says
+    "פנייה בפורטל אנליזה": no person's name."""
     page = code_of(PAGE)
     for gone in ("data-unfilter", "unfilter(", "UNFILTER", "_unfilter", "חיפוש ללא סינון"):
         assert gone not in page, gone
     assert "_unfilter" not in node(LOAD + "console.log(JSON.stringify(Object.keys(F)));", None)
-    link = ('<a class="fin-ask" data-ask="1" href="https://analiza-college-group.monday.com/boards/5098225215/views/51829235" '
-            'target="_blank" rel="noopener">חסר כאן משהו? פנייה לנדב</a></div></div>')
+    link = ('<a class="fin-ask" data-ask="1" href="https://analiza-college-group.monday.com/boards/5107467853/views/60544626" '
+            'target="_blank" rel="noopener">חסר כאן משהו? פנייה בפורטל אנליזה</a></div></div>')
     assert ".fin-ask { text-decoration: none; white-space: nowrap; }" in (FRONT / "finance.css").read_text(encoding="utf-8")
     got = drive(answer(), [
         {"show": {"tab": "b2c", "query": "zzz", "sc": {"state": "tasks", "period": "2026-11", "open": {}}}},
@@ -1278,7 +1294,7 @@ def test_a_label_renamed_in_monday_stops_the_whole_batch_before_anything_is_writ
     got = drive(steps=[{"show": TASKS}, {"click": [{"pick": "sc:3102"}]}, {"click": [{"batch": "receipt_sent"}]}],
                 monday=monday, context=WRITES, answers=batch_answers(receipts_view()))
     failed = got["steps"][2]["batch"]
-    said = "תווית שהפעולה מעדכנת השתנתה במאנדיי. יש לפנות לנדב. לא נשמרו שינויים."
+    said = "תווית שהפעולה מעדכנת השתנתה במאנדיי. יש לפתוח פנייה בפורטל אנליזה. לא נשמרו שינויים."
     assert failed["phase"] == "failed" and failed["error"] == said
     assert writes_of(got) == [] and "data-batch-go" not in got["steps"][2]["html"]
     # QA 26.11 (1): said by the batch's box alone - no flash says it again
@@ -1461,7 +1477,7 @@ def test_a_payments_details_show_its_leads_id_number_read_as_the_person_never_fr
 @pytest.mark.parametrize("first, words", [
     # no CRM seat: the board answers nothing - and since D2 no Excel file holds the number either
     ({"noBoard": True}, "אין לך גישה ללוח הלידים במאנדיי"),
-    ({"noColumn": True}, "העמודה ת.ז לא נמצאה בלוח הלידים. יש לפנות לנדב"),
+    ({"noColumn": True}, "העמודה ת.ז לא נמצאה בלוח הלידים. יש לפתוח פנייה בפורטל אנליזה"),
     ({"noItems": True}, "הליד לא נמצא בלוח הלידים"),
     ({"reject": {"message": "Unauthorized field or type"}}, "לאפליקציה אין הרשאה לקרוא את לוח הלידים"),
     ({"reject": {"message": "User unauthorized to perform action"}}, "אין לך גישה ללוח הלידים במאנדיי"),
@@ -1571,7 +1587,7 @@ def test_a_refund_to_executes_bank_account_is_read_as_the_person_only_when_its_d
 
 @pytest.mark.parametrize("first, words", [
     ({"noBoard": True}, "אין לך גישה לפרטי החשבון במאנדיי"),
-    ({"noColumn": True}, "עמודה של פרטי החשבון לא נמצאה בלוח Student Charge. יש לפנות לנדב"),
+    ({"noColumn": True}, "עמודה של פרטי החשבון לא נמצאה בלוח Student Charge. יש לפתוח פנייה בפורטל אנליזה"),
     ({"noItems": True}, "התקבול לא נמצא בלוח Student Charge"),
     ({"reject": {"message": "Unauthorized field or type"}}, "לאפליקציה אין הרשאה לקרוא את לוח Student Charge"),
     ({"reject": {"message": "Rate limit exceeded"}}, "יותר מדי בקשות למאנדיי. אפשר לנסות שוב בעוד דקה"),
@@ -1621,7 +1637,7 @@ def test_a_companys_vat_id_is_read_as_the_person_only_when_its_ledger_shows_the_
 
 @pytest.mark.parametrize("monday, words", [
     ({"answers": [{"noBoard": True}]}, "אין לך גישה ללוח החברות במאנדיי"),
-    ({"answers": [{"noColumn": True}]}, "העמודה ח.פ לא נמצאה בלוח החברות. יש לפנות לנדב"),
+    ({"answers": [{"noColumn": True}]}, "העמודה ח.פ לא נמצאה בלוח החברות. יש לפתוח פנייה בפורטל אנליזה"),
     ({"answers": [{"noItems": True}]}, "החברה לא נמצאה בלוח החברות"),
     ({"answers": [{"reject": {"message": "Your app is missing the required scopes: boards:read"}}]},
      "לאפליקציה אין הרשאה לקרוא את לוח החברות"),
@@ -1768,7 +1784,7 @@ def test_details_changed_in_monday_after_the_form_was_read_are_shown_and_never_w
 def test_terms_whose_labels_moved_in_monday_are_never_written_and_the_other_details_still_are():
     renamed = [dict(x, name="30 יום") if x["id"] == 2 else x for x in TERMS_LABELS]
     got = drive(steps=bill_steps(("terms", "2"), save=False), monday=billing_world(labels=renamed), board=B2_BOARD, context=WRITES)
-    assert got["steps"][-1]["bill"]["error"] == "התוויות של תנאי תשלום השתנו במאנדיי, ולכן לא נשמרו שינויים. יש לפנות לנדב."
+    assert got["steps"][-1]["bill"]["error"] == "התוויות של תנאי תשלום השתנו במאנדיי, ולכן לא נשמרו שינויים. יש לפתוח פנייה בפורטל אנליזה."
     got = drive(steps=bill_steps(("hash_key", "10269")), monday=billing_world(labels=renamed), board=B2_BOARD, context=WRITES)
     assert writes_of(got) == [(ACCOUNTS_BOARD, "7703", {HASH_COL: "10269"})]
 
@@ -1879,7 +1895,7 @@ def test_a_reading_whose_view_could_not_be_built_is_said_as_the_servers_fault_wi
     crashed = answer(None, view_error="crashed", taken_at="2026-11-24T08:00:00+00:00",
                      last_attempt={"taken_at": "2026-11-24T08:00:00+00:00", "ok": True, "error": None})
     first = drive(crashed, [], monday=world())["first"]
-    assert '<p class="fin-msg">הנתונים נטענו ממאנדיי, אך התצוגה לא נוצרה. יש לפנות לנדב לבדיקת התקלה בשרת.</p>' in first
+    assert '<p class="fin-msg">הנתונים נטענו ממאנדיי, אך התצוגה לא נוצרה. יש לפתוח פנייה בפורטל אנליזה לבדיקת התקלה בשרת.</p>' in first
     assert "הנתונים עוד לא נקראו" not in first and "data-refresh" not in first and "<button" not in first
     assert "fin-tabs" not in first
     # a view on the screen: a refresh answered with a view that could not be built keeps it, and says why
@@ -1887,7 +1903,7 @@ def test_a_reading_whose_view_could_not_be_built_is_said_as_the_servers_fault_wi
                 answers={"GET /api/desk": [{"body": answer()}], "POST /api/desk/refresh": [{"body": crashed}]})
     assert "fin-tabs" in got["steps"][0]["html"] and "התצוגה לא נוצרה" not in got["steps"][0]["html"]
     assert got["toasts"] == ["נתונים חדשים נטענו ממאנדיי, אך התצוגה לא נוצרה מהם, ולכן מוצגים הנתונים הקודמים. "
-                             "יש לפנות לנדב לבדיקת התקלה בשרת."]
+                             "יש לפתוח פנייה בפורטל אנליזה לבדיקת התקלה בשרת."]
     # and an answer with no reading at all is still "not read yet", with its refresh
     assert "הנתונים עוד לא נקראו" in drive(answer(None), [], monday=world())["first"]
 

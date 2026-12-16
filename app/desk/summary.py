@@ -282,7 +282,7 @@ VAT_SAID = 'כל הסכומים ללא מע"מ'
 VOUCHERS_NOT_IN = "השוברים לא נכללו בסכום, כי התצוגה %s לא מוצגת בקריאה הזו." % _q(ch.VIEW_WORD)
 # said in the tab when its own computation failed (view.py `_summary_of`): a fault of the server's. The tab itself is
 # drawn and chosen, so it says what is missing, never that the tab is (the review of 02.12)
-CRASHED_SAID = ("לא ניתן להציג את המספרים של %s: החישוב שלהם נכשל. יש לפנות לנדב לבדיקת התקלה בשרת. שתי הלשוניות "
+CRASHED_SAID = ("לא ניתן להציג את המספרים של %s: החישוב שלהם נכשל. יש לפתוח פנייה בפורטל אנליזה לבדיקת התקלה בשרת. שתי הלשוניות "
                 "האחרות מוצגות כרגיל." % _q(TAB_WORD))
 # what the books' card says after a held part's reasons: books.HELD_SAID ("מוצגים הסימונים...") is true beside the tabs'
 # lists, where it is drawn, and not on this card, which counts nothing of a held part (the review of 02.12)
