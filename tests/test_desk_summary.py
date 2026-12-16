@@ -718,8 +718,9 @@ def test_review_1612_a_lines_billing_state_is_read_by_its_index_never_by_its_lab
     """The review of 16.12, finding 1: a line of the billing forecast said its "מצב חיוב" by the label's text, so a label
     renamed in monday (its index the same: the desk counts it as drift and reads it by its index) said "חריג, לבדיקה"
     while its charge was counted in its column, and an index whose label has no name said the same. Read by its index:
-    the desk's word for a known index whatever its text, "חריג, לבדיקה" for an index the desk does not know, nothing for
-    none. And each line names its charge (the review of 16.12: lines of one company in one column read alike)."""
+    the desk's word for a known index whatever its text, "חריג, לבדיקה" for an index the desk does not know, and for none
+    its own word, "ללא מצב חיוב" (the desk check of 16.12: a line with no word read as a state the page had missed). And
+    each line names its charge (the review of 16.12: lines of one company in one column read alike)."""
     renamed = charge(40, billing="9", amount="", account="A6", demand="2026-11-20", invoice="")
     renamed[fd.B2["billing"]] = "ממתין לנתונים"            # the same index, another text: drift
     unnamed = charge(41, billing="7", amount="", account="A6", demand="2026-12-05", invoice="")
@@ -734,15 +735,22 @@ def test_review_1612_a_lines_billing_state_is_read_by_its_index_never_by_its_lab
     a6 = cust(s, "A6")["bill"]
     assert [(x["id"], x["col"], x["billing"], x["name"]) for x in a6["lines"]] == [
         ("40", "m0", "ממתין לסכום", "קורס א · מקדמה"), ("41", "m1", "בספירת תלמידים", "קורס א · 2026-12"),
-        ("42", "m1", "חריג, לבדיקה", "קורס ב"), ("43", "m1", "", "קורס ג")]
+        ("42", "m1", "חריג, לבדיקה", "קורס ב"), ("43", "m1", sm.BILL_NO_STATE_WORD, "קורס ג")]
     # each counted in its month's cell, whatever its label says
     assert (a6["cells"]["m0"]["no_amount"], a6["cells"]["m1"]["no_amount"], a6["no_amount"]) == (1, 3, 4)
     # every word a line says is a term of the legend
     terms = sm.legend_terms(s["legend"])
-    assert {x["billing"] for x in a6["lines"]} - {""} <= terms
+    assert {x["billing"] for x in a6["lines"]} <= terms
     assert [sm.bill_chip(i) for i in ("0", "1", "7", "9", "31", "")] == [
-        fd.BILLING["0"], fd.BILLING["1"], fd.BILLING["7"], fd.BILLING["9"], fd.B2B_STATES["exception"]["label"], ""]
-    assert set(sm.BILL_LABELS) <= terms
+        fd.BILLING["0"], fd.BILLING["1"], fd.BILLING["7"], fd.BILLING["9"], fd.B2B_STATES["exception"]["label"],
+        "ללא מצב חיוב"]
+    assert set(sm.BILL_LABELS) | {sm.BILL_NO_STATE_WORD} <= terms
+    # the legend says what the word means and where the companies' tab holds such a charge
+    item = [i for part in s["legend"] for i in part["items"] if sm.BILL_NO_STATE_WORD in i["term"].split(" · ")]
+    assert len(item) == 1
+    assert '"ללא מצב חיוב": מצב החיוב ריק בלוח' in item[0]["text"]
+    assert 'ב"%s"' % fd.B2B_STATES["pending"]["label"] in item[0]["text"]
+    assert "בלי מילה לידו" not in item[0]["text"]
 
 
 def test_review_1612_the_legend_and_the_lines_under_the_titles_say_what_the_tab_does():

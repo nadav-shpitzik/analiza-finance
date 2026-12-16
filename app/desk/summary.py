@@ -257,6 +257,9 @@ FC_TO_BE_WORD = "לחיוב"
 BILL_WORD = "צפי חיובים לפי חודש"
 BILL_PAST_WORD = "מחודשים שעברו"
 NO_AMOUNT_WORD = "ללא סכום"
+# beside a line of the billing forecast whose "מצב חיוב" is empty (the desk check of 16.12 read a line with no word as a
+# state the page had missed); the companies' tab holds such a charge in "ממתין לנתונים"
+BILL_NO_STATE_WORD = "ללא מצב חיוב"
 # rule 15: the month cut - its select, "every month", the revenue's name in a cut, and what a cut says of the students'
 # money and of the vouchers
 CUT_WORD = "חודש החשבונית"
@@ -643,11 +646,11 @@ def bill_chip(idx: str) -> str:
     status (view._check_label: a label renamed in monday is counted as drift and still read by its index; the review of
     16.12 found a renamed "ממתין לסכום" called "חריג, לבדיקה" here while it was counted in its cell) - the desk's own word
     of one of the four a charge not billed yet holds (`BILL_LABELS`), every one a term of the legend; an index the desk
-    does not know is its state's, "חריג, לבדיקה"; none set says none. Never a word of the board the legend does not
-    define."""
+    does not know is its state's, "חריג, לבדיקה"; none set says so, `BILL_NO_STATE_WORD` (the desk check of 16.12: a line
+    with no word beside it read as a state the page had missed). Never a word of the board the legend does not define."""
     if idx in BILLABLE:
         return BILLING[idx]
-    return B2B_STATES["exception"]["label"] if idx else ""
+    return B2B_STATES["exception"]["label"] if idx else BILL_NO_STATE_WORD
 
 
 def _bill_line(f: dict) -> dict:
@@ -1476,12 +1479,13 @@ def summary_legend(today: date, cut: bool = False) -> list[dict]:
          % (_q(BILL_PAST_WORD), _q(LATER_BOX), _q(NO_MONTH_WORD), _q(B2B_STATES["to_bill"]["label"]),
             _q(B2B_STATES["planned"]["label"]),
             _q(B2B_STATES["pending"]["label"]), _q(BILLING["7"]), _q(BILLING["9"]), _q(TO_BE_WORD), exception)),
-        (" · ".join(BILL_LABELS + (B2B_STATES["exception"]["label"],)),
+        (" · ".join(BILL_LABELS + (B2B_STATES["exception"]["label"], BILL_NO_STATE_WORD)),
          "ליד כל חיוב שנפתח ב%s: מצב החיוב שלו בלוח B2B Charge. %s ו%s: עבר להנהלת החשבונות, ומחכה לחיוב. %s ו%s: "
          "עוד לא הגיע ל%s, ולרוב עוד אין לו סכום. %s: מצב חיוב שהמסך לא מכיר, וליד החיוב בלשונית הלקוחות העסקיים כתוב "
-         "מה לבדוק. חיוב בלי מצב חיוב מופיע בלי מילה לידו."
+         "מה לבדוק. %s: מצב החיוב ריק בלוח, ובלשונית הלקוחות העסקיים חיוב כזה נמצא ב%s."
          % (_q(BILL_WORD), _q(BILLING[BILLABLE[0]]), _q(BILLING[BILLABLE[1]]), _q(BILLING[BILLABLE[2]]),
-            _q(BILLING[BILLABLE[3]]), _q(BILLING[BILLABLE[0]]), _q(B2B_STATES["exception"]["label"]))),
+            _q(BILLING[BILLABLE[3]]), _q(BILLING[BILLABLE[0]]), _q(B2B_STATES["exception"]["label"]),
+            _q(BILL_NO_STATE_WORD), _q(B2B_STATES["pending"]["label"]))),
         (term("inv_title", "inv_count", "inv_money"),
          "מחשבשבת ולא ממאנדיי, מעותק הנתונים שהשולחן קורא: בכל חודש, לפי תאריך המסמך, כמה חשבוניות מס וחשבוניות "
          "מס/קבלה תקפות הופקו לכל צד, והסכום שלהן ללא מע\"מ כפי שנרשם בחשבשבת. לקוחות עסקיים: בכרטיס של חברה, כמו "

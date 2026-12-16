@@ -1836,7 +1836,7 @@ def test_review_1612_a_search_on_accounting_says_what_it_marks_there_and_what_it
     go = 'מעבר ל"%s"' % w["sub_cash"]
     assert text_of(billfound(by_ref)) == 'אין חברה שמתאימה לחיפוש בטבלה הזו. ב"%s": חשבונית אחת מתאימה. %s %s' % (
         w["sub_cash"], "הסכומים לא משתנים בחיפוש.", go)
-    assert '<button type="button" class="fin-linkbtn" data-sum-sub="cash">' in billfound(by_ref)
+    assert '<button type="button" class="fin-linkbtn" data-sum-sub="cash" data-sum-go="found">' in billfound(by_ref)
     a3 = cust(s, "A3")
     assert a3["bill"]["lines"] and len(a3["invoices"]) == 1
     assert text_of(billfound(by_name)) == 'חברה אחת מתאימה לחיפוש בטבלה הזו. ב"%s": חשבונית אחת מתאימה. %s %s' % (
@@ -1892,7 +1892,10 @@ def test_review_1612_in_a_browser_the_search_lines_button_opens_cash_with_the_in
     return { w: r.width, inside: r.left >= 0 && r.right <= innerWidth }; });
   await page.click(".fin-sum-billfound button");
   await page.waitForSelector('[data-sum-sub="cash"][aria-selected="true"]');
-  out.steps[at] = { line: line, box: box,
+  // the desk check of 16.12: the screen stayed on the table above, and the invoice was found only by scrolling
+  const seen = await page.$eval("tr.fin-subrow-found", (el) => { const r = el.getBoundingClientRect();
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: innerHeight, inside: r.top >= 0 && r.bottom <= innerHeight }; });
+  out.steps[at] = { line: line, box: box, seen: seen,
     marked: await page.$$eval('tr[data-sum-row="A5"][aria-expanded="true"] ~ tr mark.fin-mark', (els) => els.map((e) => e.innerText)),
     query: await page.$eval("#fin-q", (el) => el.value), found: await page.$$eval(".fin-sum-billfound", (els) => els.length) };
 """, base, fake_sdk({}), sizes=((1280, 748), (1400, 748)))
@@ -1902,3 +1905,38 @@ def test_review_1612_in_a_browser_the_search_lines_button_opens_cash_with_the_in
         assert st["line"].startswith("אין חברה שמתאימה לחיפוש בטבלה הזו.") and st["line"].endswith('מעבר ל"תזרים"'), (size, st)
         assert st["box"]["inside"] is True and st["box"]["w"] > 0, (size, st)
         assert "509" in st["marked"] and st["query"] == "509" and st["found"] == 0, (size, st)
+        # the invoice it found is brought into view, not left below the tables above it
+        assert st["seen"]["inside"] is True, (size, st["seen"])
+
+
+@pytest.mark.skipif(PW_ROOT is None, reason="node with playwright is not installed")
+def test_desk_check_1612_the_button_brings_the_invoice_into_view_in_the_list_of_all_invoices_too(serve, page_view):  # noqa: F811
+    """The desk check of 16.12 ran on "כל החשבוניות הפתוחות": the button kept that list (the person's choice), marked the
+    invoice in it, and left the screen on the table above, so the invoice was found only by scrolling. In that list the
+    marked row is the invoice itself, and it is brought into view as it is in a company's invoices."""
+    base, _log = serve(page_view)
+    got = qa_visit(r"""
+  await page.click('[data-fintab="summary"]');
+  await page.waitForSelector(".fin-sum");
+  await page.click('[data-sum-sub="cash"]');
+  await page.waitForSelector('[data-sum-sub="cash"][aria-selected="true"]');
+  await page.click('[data-sum-view="all_invoices"]');
+  await page.waitForSelector('[data-sum-view="all_invoices"].on');
+  await page.click('[data-sum-sub="accounting"]');
+  await page.waitForSelector('[data-sum-sub="accounting"][aria-selected="true"]');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.fill("#fin-q", "509");
+  await page.waitForSelector(".fin-sum-billfound button");
+  await page.click(".fin-sum-billfound button");
+  await page.waitForSelector('[data-sum-sub="cash"][aria-selected="true"]');
+  const seen = await page.$eval("tr.fin-subrow-found", (el) => { const r = el.getBoundingClientRect();
+    return { inside: r.top >= 0 && r.bottom <= innerHeight, all: !el.classList.contains("fin-subrow"),
+             text: el.innerText.indexOf("509") !== -1 }; });
+  out.steps[at] = { seen: seen, view: await page.$$eval('[data-sum-view="all_invoices"].on', (els) => els.length) };
+""", base, fake_sdk({}), sizes=((1280, 748), (1400, 748)))
+    assert got["errors"] == [], got["errors"]
+    for size in ("1280x748", "1400x748"):
+        st = got["steps"][size]
+        # the list stays the person's choice, and the marked row in it is the invoice, in view
+        assert st["view"] == 1 and st["seen"]["all"] is True and st["seen"]["text"] is True, (size, st)
+        assert st["seen"]["inside"] is True, (size, st)

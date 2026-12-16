@@ -3552,7 +3552,7 @@
       found = "<div class=\"fin-subtle fin-sum-billfound\" role=\"status\">" + esc((n ? plural(n, "חברה אחת מתאימה", "חברות מתאימות")
         : "אין חברה שמתאימה") + " לחיפוש בטבלה הזו." + (m ? " ב\"" + w.sub_cash + "\": " + plural(m, "חשבונית אחת מתאימה",
         "חשבוניות מתאימות") + "." : "") + " הסכומים לא משתנים בחיפוש.") + (m ? " <button type=\"button\" class=\"fin-linkbtn\" " +
-        "data-sum-sub=\"cash\">" + esc("מעבר ל\"" + w.sub_cash + "\"") + "</button>" : "") + "</div>";
+        "data-sum-sub=\"cash\" data-sum-go=\"found\">" + esc("מעבר ל\"" + w.sub_cash + "\"") + "</button>" : "") + "</div>";
     }
     var head = "<div class=\"fin-listhead\"><div><h2>" + esc(w.bill) + "</h2><p class=\"fin-about\">" + esc(w.bill_about) +
       "</p>" + found + "</div></div>";
@@ -6298,13 +6298,17 @@
       redraw(); return;
     }
     /* the sub-tabs (16.12): "חשבונאי" or "תזרים", said as a `state` event with its word as `st`; and a company's line of
-       the billing forecast opened to its charges */
+       the billing forecast opened to its charges. From the search's line (`data-sum-go`), the first invoice it marks is
+       brought into view (the desk check of 16.12: the screen stayed on the table above it) */
     if (el.dataset.sumSub) {
+      var goFound = el.dataset.sumGo === "found";
       if (el.dataset.sumSub !== state.sum.sub && SUM_SUBS.indexOf(el.dataset.sumSub) !== -1) {
         state.sum.sub = el.dataset.sumSub;
         use("state");
       }
-      redraw(); return;
+      redraw();
+      if (goFound) { foundInView(); }
+      return;
     }
     if (el.dataset.sumBill) {
       if (ev.target.closest("a,button,input,label")) { return; }
@@ -6418,6 +6422,13 @@
   }
   /* a charge's row in the list on the screen, brought to the middle of the view (an invoice opened from the summary); false
      where there is none, or no document to scroll (node) */
+  /* the search's first marked invoice, in whichever list of "תזרים" holds it (a company's invoices or all of them) */
+  function foundInView() {
+    var tr = root.querySelector ? root.querySelector("tr.fin-subrow-found") : null;
+    if (!tr || !tr.scrollIntoView) { return false; }
+    tr.scrollIntoView({ block: "center" });
+    return true;
+  }
   function rowInView(id) {
     var tr = root.querySelector ? root.querySelector("tr[data-row=\"" + String(id).replace(/["\\]/g, "\\$&") + "\"]") : null;
     if (!tr || !tr.scrollIntoView) { return false; }

@@ -690,11 +690,13 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   סכום": counted, never summed, the note `no_amount`); each company's cells sum to its "עוד יידרש", the companies' to the
   part's (`to_be_months` is gone: this table replaces it). A company opens (`data-sum-bill`, `state.sum.bopen`, usage
   `row` `sum_billing`) to its charges, each named as the companies' tab names it (`label`), its "מצב חיוב" read by its index
-  (`bill_chip`), its month and demand day, its amount in its column alone ("ללא סכום" when none), and opens in the
+  (`bill_chip`; an empty one "ללא מצב חיוב", `BILL_NO_STATE_WORD`, the companies' tab's "ממתין לנתונים": the desk check
+  of 16.12 read a line with no word beside it as a state missed), its month and demand day, its amount in its column alone ("ללא סכום" when none), and opens in the
   companies' tab as an invoice does. What no cell holds (an exception not billed with an amount) is said under the table
   (`bill.said`). A search on "חשבונאי" marks the companies it finds by name, and the table's head says how many, how many
   invoices it finds in "תזרים" and a button to it (`.fin-sum-billfound`; the review of 16.12: the tab opens on "חשבונאי",
-  and a search for an invoice there said nothing); `searchCounts` counts the companies on "חשבונאי", the invoices on
+  and a search for an invoice there said nothing), which brings the first invoice it marks into view, in whichever list
+  "תזרים" shows (`data-sum-go`, `foundInView`; the desk check of 16.12: the screen stayed on the table above it); `searchCounts` counts the companies on "חשבונאי", the invoices on
   "תזרים". The hostile review of 16.12 (one bug, three misleading, nine nits; the fixes each a `test_review_1612_*` in
   tests/test_desk_summary.py and tests/test_desk_summary_page.py, the rest left as drawn). No schema change, no read of its
   own, no /health field. Tests: those two files (`test_rule_18_*`, section 14 of the page's: the tab list, each sub-tab's
