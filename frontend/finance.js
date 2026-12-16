@@ -385,7 +385,7 @@
   };
   /* an answer whose error the page has no words for: said without its code (the texts' review of 26.11: "(view_error)"
      reached the screen); the code goes to the usage events as it always did */
-  var ERROR_ANY = "לא הצלחנו לטעון את הנתונים. אפשר לנסות שוב בעוד רגע, ואם זה חוזר, לפתוח פנייה בפורטל אנליזה.";
+  var ERROR_ANY = "לא הצלחנו לטעון את הנתונים. אפשר לנסות שוב בעוד רגע, ואם זה חוזר, יש לפתוח פנייה בפורטל אנליזה.";
 
   var deps = null, root = null, VIEW = null, BODY = null;
   var ROWS = { sc: [], b2: [] };
