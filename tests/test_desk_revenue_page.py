@@ -37,7 +37,7 @@ def page_view() -> dict:
 def rcase(month: str = "", docs: bool = False, company: str = "", query: str = "", legend: bool = False) -> dict:
     return {"tab": "summary", "query": query, "legend": legend,
             "sum": {"company": company, "from": "", "to": "", "view": "by_customer", "open": {}, "rev": month,
-                    "revDocs": docs}}
+                    "revDocs": docs, "sub": "accounting"}}
 
 
 def report_of(v: dict) -> dict:

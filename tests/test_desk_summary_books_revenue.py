@@ -186,12 +186,16 @@ def test_its_words_and_the_four_ways_of_counting_are_the_legends():
         assert w["revenue_books"] in terms and set(sm.BASES) <= terms
         # each card's basis line names the legend's terms
         assert sm.BASIS_DEMAND in w["revenue_basis"] and sm.BASIS_RECEIPTS in w["revenue_basis"]
-        assert w["revenue_basis_company"] == sm.BASIS_DEMAND + "." and w["revenue_books_basis"].startswith(sm.BASIS_BOOKS)
+        assert w["revenue_basis_company"] == sm.BASIS_DEMAND + "." and w["revenue_books_basis"] == "לפי תאריך המסמך."
     w = sm.summary_words(TODAY)
     assert w["revenue_books"] == "הכנסות 2026 לפי חשבשבת"
     items = {x["term"]: x["text"] for p in sm.summary_legend(TODAY) for x in p["items"]}
-    # the cash flow: no figure on the tab is one, and the legend says what comes nearest
-    assert "לא מציגה תזרים" in items[sm.BASIS_CASH] and sm.FORECAST_WORD in items[sm.BASIS_CASH]
+    # the cash flow (16.12): its sub-tab, what it holds, and that it is the money coming in only - no expense is here
+    assert items[sm.BASIS_CASH].startswith("תת-הלשונית של הכסף שעוד צפוי להיכנס")
+    assert sm.FORECAST_WORD in items[sm.BASIS_CASH] and "ההוצאות עוד לא כאן" in items[sm.BASIS_CASH]
+    # what came in is not in it, and the legend says where it is (the review of 16.12: "תזרים" read as the whole cash flow)
+    assert 'מה שכבר נכנס מסטודנטים נמצא ב"%s" ב"%s"' % (w["revenue"], w["sub_accounting"]) in items[sm.BASIS_CASH]
+    assert items[sm.BASIS_BOOKS].startswith("תת-הלשונית של מה שחויב") and sm.BILL_WORD in items[sm.BASIS_BOOKS]
     # the accounting count names the profit and loss as the whole of it, and the gap
     assert rv.TITLE in items[sm.BASIS_BOOKS] and "פקודות יומן" in items[sm.BASIS_BOOKS]
     # a company chosen takes the figure off the screen, and the legend says so
@@ -211,20 +215,22 @@ def page_view() -> dict:
 
 
 def books_card(html: str) -> str:
+    """The card, to the next card or the next panel: on "חשבונאי" it is the last of its row (16.12)."""
     body = tab_body(html)
     at = body.index('data-sum-fig="books"')
-    return body[at:body.index('<div class="fin-sum-fig"', at)]
+    return body[at:min(e for e in (body.find(x, at) for x in ('<div class="fin-sum-fig"', 'class="fin-panel')) if e != -1)]
 
 
 @pytestmark_page
 def test_the_card_sits_beside_the_revenue_with_its_basis_time_and_every_number_the_parts(page_view):
     s = page_view["summary"]
     w, rb = s["words"], s["revenue_books"]
-    html, = render([case()], page_view)
+    html, = render([case(sub="accounting")], page_view)
     body = tab_body(html)
-    assert 'class="fin-sum-figs fin-sum-four"' in body
+    # on "חשבונאי", beside the revenue, two cards in a row (16.12: the debts and the expected are "תזרים"'s)
+    assert 'class="fin-sum-figs fin-sum-two"' in body
     figs = figures(html)
-    assert [f[0][0] for f in figs] == [w["revenue"], w["revenue_books"], w["debts"], w["expected"]]
+    assert [f[0][0] for f in figs] == [w["revenue"], w["revenue_books"]]
     assert figs[1][0] == (w["revenue_books"], money(rb["total"]))
     card = books_card(html)
     # its basis, then when the books were read (muted while the part is current)
@@ -238,11 +244,11 @@ def test_the_card_sits_beside_the_revenue_with_its_basis_time_and_every_number_t
 @pytestmark_page
 def test_a_company_chosen_takes_the_card_off_and_its_revenue_says_its_own_basis(page_view):
     s = page_view["summary"]
-    html, = render([case(company="A1")], page_view)
+    html, = render([case(sub="accounting", company="A1")], page_view)
     body = tab_body(html)
-    assert 'data-sum-fig="books"' not in body and "fin-sum-four" not in body
+    assert 'data-sum-fig="books"' not in body
     assert '<p class="fin-sum-basis">%s</p>' % s["words"]["revenue_basis_company"] in body
-    assert [f[0][0] for f in figures(html)] == [s["words"]["revenue"], s["words"]["debts"], s["words"]["expected"]]
+    assert [f[0][0] for f in figures(html)] == [s["words"]["revenue"]]
 
 
 @pytestmark_page
@@ -250,26 +256,26 @@ def test_held_is_red_with_its_time_and_no_total_is_a_dash_and_its_sentence(page_
     v = copy.deepcopy(page_view)
     rb = v["summary"]["revenue_books"]
     rb.update(state="held", said="עותק נתוני חשבשבת לא התעדכן יותר משלוש שעות. " + sm.BYR_HELD_SAID)
-    held = books_card(render([case()], v)[0])
+    held = books_card(render([case(sub="accounting")], v)[0])
     assert '<p class="fin-sum-said fin-badtext" data-sum-books-asof="1">' in held and sm.BYR_HELD_SAID in text_of(held)
     assert money(page_view["summary"]["revenue_books"]["total"]) in text_of(held)
     rb.update(state="none", said=sm.BYR_NONE_SAID, total=None, sides=None, month=None, notes_said=[])
-    none = render([case()], v)[0]
+    none = render([case(sub="accounting")], v)[0]
     assert figures(none)[1] == [(v["summary"]["words"]["revenue_books"], "-")]
     assert sm.BYR_NONE_SAID in text_of(books_card(none)) and "fin-badtext" in books_card(none)
     v["summary"]["revenue_books"] = None    # off: Demo, or no database
-    off = tab_body(render([case()], v)[0])
-    assert 'data-sum-fig="books"' not in off and "fin-sum-four" not in off and len(figures(off)) == 3
+    off = tab_body(render([case(sub="accounting")], v)[0])
+    assert 'data-sum-fig="books"' not in off and len(figures(off)) == 1
 
 
 @pytestmark_page
 def test_the_unclear_line_only_when_it_holds_a_document_and_the_notes_under_it(page_view):
     v = copy.deepcopy(page_view)
     rb, w = v["summary"]["revenue_books"], v["summary"]["words"]
-    assert rb["sides"]["unclear"]["count"] and w["rev_type_unclear"] in [x[0] for x in figures(render([case()], v)[0])[1]]
+    assert rb["sides"]["unclear"]["count"] and w["rev_type_unclear"] in [x[0] for x in figures(render([case(sub="accounting")], v)[0])[1]]
     rb["sides"]["unclear"] = {"money": "0", "count": 0}
     rb["notes_said"] = ["הערה ראשונה.", "הערה שנייה."]
-    html, = render([case()], v)
+    html, = render([case(sub="accounting")], v)
     assert w["rev_type_unclear"] not in [x[0] for x in figures(html)[1]]
     assert re.findall(r'<p class="fin-sum-said">(.*?)</p>', books_card(html)) == ["הערה ראשונה.", "הערה שנייה."]
 
@@ -369,15 +375,15 @@ def test_review_1612_the_card_says_how_many_documents_of_a_million_it_holds_and_
 def test_review_1612_the_card_draws_them_after_its_notes_with_their_net_as_the_page_draws_money(page_view):
     v = copy.deepcopy(page_view)
     rb = v["summary"]["revenue_books"]
-    assert rb["big"] is None and "data-sum-books-big" not in books_card(render([case()], v)[0])
+    assert rb["big"] is None and "data-sum-books-big" not in books_card(render([case(sub="accounting")], v)[0])
     rb["notes_said"] = ["הערה ראשונה."]
     for big, net in (({"count": 1, "said": sm.BYR_BIG[0], "money": "-12000000"}, "-12000000"),
                      ({"count": 2, "said": sm.BYR_BIG[1] % 2, "money": "0"}, "0")):
         rb["big"] = big
-        card = books_card(render([case()], v)[0])
+        card = books_card(render([case(sub="accounting")], v)[0])
         line = re.search(r'<p class="fin-sum-said" data-sum-books-big="1">(.*?)</p>', card).group(1)
         assert text_of(line) == "%s: %s ." % (big["said"], money(net))   # text_of spaces the money's closing tag
         assert '<bdi class="fin-nw">' in line and card.index("הערה ראשונה.") < card.index("data-sum-books-big")
     # no total, no line: the notes are a total's
     rb["total"] = None
-    assert "data-sum-books-big" not in books_card(render([case()], v)[0])
+    assert "data-sum-books-big" not in books_card(render([case(sub="accounting")], v)[0])

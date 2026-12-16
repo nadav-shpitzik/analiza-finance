@@ -551,17 +551,19 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 #screen-finance .fin-rcpt-todo { display: block; margin-top: 2px; }
 #screen-finance .fin-rcpt-line { margin: 4px 0 0; font-size: 13px; }
 
-/* 02.12, the summary tab ("סיכום", frontend/finance.js its block "the summary tab"): the company and the VAT note on one
-   line; three figures as cards, the year's revenue the larger by its size alone (QA 03.12: its edge in the focus colour
-   was a chosen tile's, on a card that cannot be chosen, right above chosen boxes), each with what the server says of it
-   under it, muted; the boxes of the expected date, the chosen run tinted as a chosen tile is and what is past due in a
-   light red; the debts by company or every invoice; the months, each year with its total; four small cards that open
-   their lists */
+/* 02.12, the summary tab ("סיכום", frontend/finance.js its block "the summary tab"): since 16.12 its two sub-tabs first
+   ("חשבונאי", "תזרים", the look of the other switches), then the company and the VAT note on one line; two figures as
+   cards in each sub-tab, the year's revenue the larger by its size alone (QA 03.12: its edge in the focus colour was a
+   chosen tile's, on a card that cannot be chosen, right above chosen boxes), each with what the server says of it under
+   it, muted; the boxes of the expected date, the chosen run tinted as a chosen tile is and what is past due in a light
+   red; the debts by company or every invoice; the months, each year with its total; two small cards in each sub-tab that
+   open their lists */
 #screen-finance .fin-sum .fin-panel { margin: 0 0 16px; }
 #screen-finance .fin-sum-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 14px; }
 #screen-finance .fin-sum-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
-/* four with the books' revenue beside the year's (15.12): two by two where four would crowd */
-#screen-finance .fin-sum-figs.fin-sum-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* two in each sub-tab (16.12): the revenue and the books' in "חשבונאי", the debts and the expected in "תזרים" (until then
+   four side by side, two by two where four would crowd) */
+#screen-finance .fin-sum-figs.fin-sum-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #screen-finance .fin-sum-fig { background: var(--fin-panel); border: 1px solid var(--fin-line); border-radius: 10px; padding: 14px 16px 12px;
   font-variant-numeric: tabular-nums; }
 #screen-finance .fin-sum-fig dl { margin: 0; }
@@ -656,9 +658,20 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 #screen-finance table.fin-sum-fc tr.fin-sum-fcstudents td { border-top: 1px solid var(--fin-line-strong, var(--fin-line)); }
 #screen-finance table.fin-sum-fc td.fin-sum-fcsaid { font-size: 13px; }
 #screen-finance table.fin-sum-fc .fin-chip { margin-inline-end: 6px; }
-#screen-finance .fin-sum-tobe { margin: 0; padding: 10px 16px 12px; border-top: 1px solid var(--fin-line); font-size: 13px; color: var(--fin-muted);
-  line-height: 1.7; }
-#screen-finance .fin-sum-tobe .fin-sum-lab { color: var(--fin-ink); font-weight: 600; }
+/* the billing forecast (16.12): as the forecast - each month on one line, a line before the total, the months passed red -
+   and under an amount how many charges have none yet, on one line too; what no cell holds said under the table */
+#screen-finance table.fin-sum-bill th.k-sum-bill, #screen-finance table.fin-sum-bill td.k-sum-bill,
+#screen-finance table.fin-sum-bill td.k-sum-billtotal { white-space: nowrap; }
+#screen-finance table.fin-sum-bill th.fin-sum-billpast { color: var(--fin-bad-ink); }
+#screen-finance table.fin-sum-bill .k-sum-billtotal { border-inline-start: 1px solid var(--fin-line); }
+#screen-finance table.fin-sum-bill td.n .fin-sum-noamt { white-space: nowrap; }
+#screen-finance table.fin-sum-bill .fin-chip { margin-inline-end: 6px; }
+/* a charge's line names it (the review of 16.12), on a line of its own above its state and month */
+#screen-finance table.fin-sum-bill .fin-sum-billname { display: block; margin-bottom: 2px; }
+/* a search's line in the billing forecast's head (the review of 16.12): what it marks here, and what it finds in "תזרים" */
+#screen-finance .fin-sum-billfound { margin-top: 4px; }
+#screen-finance .fin-sum-billsaid { padding: 8px 16px 12px; border-top: 1px solid var(--fin-line); }
+#screen-finance .fin-sum-billsaid p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--fin-muted); }
 #screen-finance .fin-sum-small { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 0 0 4px; }
 #screen-finance .fin-sum-card { padding: 12px 14px; border: 1px solid var(--fin-line); border-radius: 10px; background: var(--fin-panel);
   font-variant-numeric: tabular-nums; }
@@ -670,9 +683,6 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
 #screen-finance .fin-sum-go { cursor: pointer; }
 #screen-finance .fin-sum-go:hover { border-color: var(--fin-line-strong); }
 #screen-finance .fin-sum-go:focus-visible { outline: 2px solid var(--fin-ink); outline-offset: 2px; }
-@media (max-width: 1100px) {
-  #screen-finance .fin-sum-figs.fin-sum-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 900px) {
-  #screen-finance .fin-sum-figs, #screen-finance .fin-sum-figs.fin-sum-four { grid-template-columns: minmax(0, 1fr); }
+  #screen-finance .fin-sum-figs, #screen-finance .fin-sum-figs.fin-sum-two { grid-template-columns: minmax(0, 1fr); }
 }

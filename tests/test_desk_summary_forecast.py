@@ -178,7 +178,7 @@ def test_a_cut_is_the_summary_of_the_charges_of_its_months_alone(first, last):
     assert cut["debts"] == alone["debts"] and cut["to_be"] == alone["to_be"]
     assert cut["buckets"] == alone["buckets"] and cut["ranges"]["*"] == alone["ranges"]["*"]
     assert cut["forecast"]["companies"] == alone["forecast"]["companies"]
-    assert cut["to_be_months"] == alone["to_be_months"]
+    assert cut["bill"]["cells"] == alone["bill"]["cells"] and cut["bill"]["no_amount"] == alone["bill"]["no_amount"]
     assert [(c["key"], c["money"], c["to_be"], c["forecast"]) for c in cut["customers"]] == [
         (c["key"], c["money"], c["to_be"], c["forecast"]) for c in alone["customers"]]
     # its revenue: every month of it, the companies' by their demand month, the students' by their payment day

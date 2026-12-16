@@ -267,7 +267,7 @@ def test_the_page_draws_each_month_and_the_years_total_as_the_part_sends_them(pa
     s = page_view["summary"]
     p, w = s["invoices"], s["words"]
     assert p["state"] == "ok" and any(m["b2b"]["count"] for m in p["months"]) and any(m["students"]["count"] for m in p["months"])
-    html, = render([case()], page_view)
+    html, = render([case(sub="accounting")], page_view)
     body = tab_body(html)
     # under "הכנסות וחובות לפי חודש", before the four small numbers; its heading, its line and its time
     assert body.index("#sum-months") < body.index("#sum-issued") < body.index('class="fin-sum-small"')
@@ -306,7 +306,7 @@ def test_every_number_of_the_table_is_picked_from_the_part_never_added_in_the_pa
     for side in ("b2b", "students"):
         put(p["months_total"][side], "money")
     put(p["months_total"], "total")
-    html, = render([case()], v)
+    html, = render([case(sub="accounting")], v)
     tbl = table(html, "issued")
     w = v["summary"]["words"]
     assert drawn_rows(tbl) == [line_cells(m["label"], m, w["now"] if m["now"] else "") for m in p["months"]]
@@ -318,7 +318,7 @@ def test_a_month_the_part_does_not_hold_is_a_dash_in_its_count_and_so_is_its_yea
     p = v["summary"]["invoices"]
     p["months"][-1].update(b2b=None, students=None, total=None)
     p["months_total"] = None
-    html, = render([case()], v)
+    html, = render([case(sub="accounting")], v)
     tbl = table(html, "issued")
     assert drawn_rows(tbl)[-1][1:] == ["-"] * 5 and foot(tbl)[1:] == ["-"] * 5
     # a month that holds none is 0, never "-": the count says the two apart
@@ -336,25 +336,25 @@ def test_a_held_part_is_drawn_with_its_time_in_red_and_one_not_computed_says_why
     held = fd.json_safe(issued_part(view, reading, state="held", reasons=["copy_stale"]))
     v = _copy.deepcopy(page_view)
     v["summary"]["invoices"] = held
-    html, = render([case()], v)
+    html, = render([case(sub="accounting")], v)
     body = tab_body(html)
     asof = re.search(r'<p class="fin-books-asof fin-badtext">(.*?)</p>', body[body.index(w["inv_title"]):], re.S)
     assert asof and sm.INV_HELD_SAID in text_of(asof.group(1)) and "#sum-issued" in body
     for state, said in (("none", "עותק נתוני חשבשבת עוד לא הושלם אף פעם. " + sm.INV_NONE_SAID), ("error", sm.INV_FAILED_SAID)):
         v["summary"]["invoices"] = {"state": state, "as_of": None, "said": said, "months": None, "months_total": None,
                                     "last_year": None, "apart": []}
-        html, = render([case()], v)
+        html, = render([case(sub="accounting")], v)
         body = tab_body(html)
         assert "<h2>%s</h2>" % w["inv_title"] in body and "#sum-issued" not in body and said in text_of(body), state
     # off (Demo, no database): nothing of it
     v["summary"]["invoices"] = None
-    html, = render([case()], v)
+    html, = render([case(sub="accounting")], v)
     assert w["inv_title"] not in tab_body(html)
 
 
 def test_a_company_chosen_takes_the_table_off_the_tab(page_view):
     s = page_view["summary"]
-    every, one = render([case(), case(company=s["customers"][0]["key"])], page_view)
+    every, one = render([case(sub="accounting"), case(sub="accounting", company=s["customers"][0]["key"])], page_view)
     assert "#sum-issued" in every and "#sum-issued" not in one and s["words"]["inv_title"] not in tab_body(one)
 
 
@@ -369,7 +369,7 @@ def test_in_january_the_year_before_is_its_months_then_its_total_line_then_the_y
     v = fd.json_safe(fd.visible_part(view, True, True))
     s = v["summary"]
     p, w = s["invoices"], s["words"]
-    html, = render([case()], v)
+    html, = render([case(sub="accounting")], v)
     rows = drawn_rows(table(html, "issued"))
     assert len(rows) == 14 and rows[12] == line_cells(p["last_year"]["label"], p["last_year"])
     assert rows[0] == line_cells("ינואר 2026", p["months"][0]) and rows[0][1:3] == ["1", money2("10000")]
@@ -586,7 +586,7 @@ def big_view(page_view: dict) -> dict:
 def test_0351_the_page_draws_the_line_of_a_million_or_more_under_the_table_and_may_as_a_month(page_view):
     v = big_view(page_view)
     p = v["summary"]["invoices"]
-    html, = render([case()], v)
+    html, = render([case(sub="accounting")], v)
     body = tab_body(html)
     out = body[body.index("fin-sum-issued-out"):]
     assert ('<p>חשבונית אחת של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026): '

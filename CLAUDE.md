@@ -560,14 +560,15 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   when the server sends `tabs.summary` and the part (`tabOffered`; an answer without it draws the two tabs, and a summary
   chosen falls back as any tab does), its words the part's own (`words`) and its legend the part's (`legendHtml` draws
   `VIEW.summary.legend` unchanged, under its own line, `legend_about`). From the top: "חברה" (a select, "כל החברות" then each company by name, "ללא חברה"
-  last); three figures as cards (four since 15.12: the books' revenue second, rule 17); the boxes of "מועד העברה צפוי" (a box pressed chooses it, again every date; "ללא מועד"
+  last); since 16.12 two sub-tabs under it, "חשבונאי" and "תזרים" (the bullet below says what each holds), two figures as
+  cards on each (the books' revenue the second on "חשבונאי", rule 17); the boxes of "מועד העברה צפוי" (a box pressed chooses it, again every date; "ללא מועד"
   only when it holds a debt); "חובות לפי לקוח" / "כל החשבוניות הפתוחות" with the two lists of the run (the second from the
   first box on); the months - the year before's, never before 2026, and its total line, then the year's with its total at
-  the foot - what falls outside the table said under it with its count, and "עוד יידרש" by month, a month and its amount
-  apart by a colon; "חשבוניות שהופקו לפי חודש" (`sumIssued`, 07.12: each side's "חשבוניות" and "סכום" under its name, and
+  the foot - what falls outside the table said under it with its count (its revenue on "חשבונאי", its debts on "תזרים",
+  `months_debts`); "חשבוניות שהופקו לפי חודש" (`sumIssued`, 07.12: each side's "חשבוניות" and "סכום" under its name, and
   "סה"כ"; a count is always a number, so "-" in it is a month the part does not hold; the books' time above it, red when
   held; its sentence in its place when none or failed; off the tab with a company chosen; tests/test_desk_summary_invoices.py);
-  four small cards (the receipts' red line: how many waited a week or more, and the oldest). Under "עוד צפוי להיגבות", the
+  two small cards on each sub-tab (the receipts' red line: how many waited a week or more, and the oldest). Under "עוד צפוי להיגבות", the
   vouchers' parts not counted, each with its money ("שוברים שלא נכללו"), each part one piece with its money and its dot
   (`fin-sum-pair`; QA 16.12: a part ended a line and its money began the next). Each figure says its notes under it (`sumSaid`), the red past due its no-terms share beside it, "(מזה X בלי תנאי תשלום)"
   (`sumLateFig`, as the companies' tab says its "בפיגור"), and each box its count; nothing at the foot. An invoice under
@@ -595,7 +596,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   summary, its way back, a small card - closes an open "לא פער" confirmation as its "ביטול" would (`leaveTab`). A small card opens its list (`sumGo`: "לפי מחזור",
   "החזר לביצוע", "שולם, קבלה לטיפול", each tab's "לטיפול"). A search marks a company by its name and an invoice by its
   number or amount, opens its company (closed under that search only, `SUM_SHUT`) and changes no number; `searchCounts`
-  counts the invoices it finds. Usage: `use()` sends `st` "" on the tab; `sum_company` (`pick`), `sum_due` (`first`,
+  counts the invoices it finds. Usage: `use()` sends `st` the sub-tab on the tab (`accounting`, `cash`: usage.py
+  `SUMMARY_SUBS`, 16.12); `sum_company` (`pick`), `sum_due` (`first`,
   `last`, `by`, written as literal chains for the static check: `sumDueUsed`), `view` (`by_customer`, `all_invoices`), `row`
   (`sum_customer`), `customer` (`summary`, `summary_invoice`), sent on the summary's own tab; `PAGE_OWES` is empty again.
   New controls join onClick, onKey, onChange, KEEP and listKey (each table its own scroll key). The page view of the tests is
@@ -671,6 +673,32 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   `revenue_books_basis`). The page (finance.js `sumBooksFig`, `sumBasis`): the second of four cards (`fin-sum-four`, two
   by two under 1100 px), its time red when held; each line rounded to the shekel, as the legend says. No schema change. Tests:
   `tests/test_desk_summary_books_revenue.py`, the hostile review of 15.12 each finding a `test_review_*`.
+- **The summary's two sub-tabs and the billing forecast (16.12; Pini, through Nadav: "כרגע העמוד סיכום מבלבל תזרים וסיכום
+  חשבונאי"; Nadav: "להפריד מה שיש לשני תת טאבים, אחד זה חשבונאי אחד תזרים ... לא לכתוב מאנדיי או חשבשבת - זה לא רק או
+  רק. הדבר היחידי זה להוסיף בחשבונאי צפי לחודש של מה שאין לו עדיין סכומים כמה כאלה יהיו ללקוח"), read only:** the page
+  draws the summary in two sub-tabs (finance.js `SUM_SUBS`, `sumSubs`: a tab list, `state.sum.sub`, an unknown one the first;
+  the panel a tabpanel named by its sub-tab), "חשבונאי" first: its two figures ("הכנסות <year>", "הכנסות <year> לפי חשבשבת"), "צפי
+  חיובים לפי חודש", "הכנסות לפי חודש", "חשבוניות שהופקו לפי חודש", the month's revenue report, and the small cards "שולם,
+  קבלה לטיפול" and "פערים מול חשבשבת"; "תזרים": "חובות לקוחות" and "עוד צפוי להיגבות", "צפי גבייה לפי חודש", the boxes,
+  the two lists of debts, "חובות לפי חודש" (the months' open and past due, `months_debts`), and the cards "שוברים פתוחים"
+  and "החזר לביצוע". "חברה" and the month cut stand above both. Nothing is computed for one sub-tab alone: the split is
+  the page's, and its words name neither monday nor the books (`SUBS` in summary.py, each sub-tab a legend term: each holds
+  both; `revenue_books_basis` is "לפי תאריך המסמך." so "חשבונאי" names one thing). **The billing forecast** (summary.py
+  rule 18, `BILL_COLUMNS`, `bill`, its legend term `BILL_WORD`): the charges not billed yet, per company by their month
+  (rule 2) against the current one - "מחודשים שעברו" (red), the current month, the next two, "מאוחר יותר", "ללא חודש" - each
+  cell the money of what is to be demanded (rule 8) and under it how many charges not billed yet have no amount ("N ללא
+  סכום": counted, never summed, the note `no_amount`); each company's cells sum to its "עוד יידרש", the companies' to the
+  part's (`to_be_months` is gone: this table replaces it). A company opens (`data-sum-bill`, `state.sum.bopen`, usage
+  `row` `sum_billing`) to its charges, each named as the companies' tab names it (`label`), its "מצב חיוב" read by its index
+  (`bill_chip`), its month and demand day, its amount in its column alone ("ללא סכום" when none), and opens in the
+  companies' tab as an invoice does. What no cell holds (an exception not billed with an amount) is said under the table
+  (`bill.said`). A search on "חשבונאי" marks the companies it finds by name, and the table's head says how many, how many
+  invoices it finds in "תזרים" and a button to it (`.fin-sum-billfound`; the review of 16.12: the tab opens on "חשבונאי",
+  and a search for an invoice there said nothing); `searchCounts` counts the companies on "חשבונאי", the invoices on
+  "תזרים". The hostile review of 16.12 (one bug, three misleading, nine nits; the fixes each a `test_review_1612_*` in
+  tests/test_desk_summary.py and tests/test_desk_summary_page.py, the rest left as drawn). No schema change, no read of its
+  own, no /health field. Tests: those two files (`test_rule_18_*`, section 14 of the page's: the tab list, each sub-tab's
+  parts, the table, its lines, its search, Playwright at 1280 and 1400).
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other

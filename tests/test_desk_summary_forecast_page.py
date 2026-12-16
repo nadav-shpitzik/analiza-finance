@@ -44,10 +44,13 @@ def cuts():
     return {(a, b): summary_cut(a, b) for a, b in (("2026-10", "2026-10"), ("2026-10", "2026-11"), ("2026-11", "2026-11"))}
 
 
-def case(company="", first="", last="", mfrom="", mto="", fopen=None, open_=None, query="", legend=False, cut=None) -> dict:
+def case(company="", first="", last="", mfrom="", mto="", fopen=None, open_=None, query="", legend=False, cut=None,
+         sub="cash") -> dict:
+    """A state of the tab: on "תזרים" unless said (16.12), where the forecast is; the cut's revenue, months and invoices
+    issued are "חשבונאי"'s (`sub="accounting"`)."""
     out = {"tab": "summary", "query": query, "legend": legend,
            "sum": {"company": company, "from": first, "to": last, "view": "by_customer", "open": open_ or {},
-                   "mfrom": mfrom, "mto": mto, "fopen": fopen or {}}}
+                   "mfrom": mfrom, "mto": mto, "fopen": fopen or {}, "sub": sub}}
     if cut is not None:
         out["cut"] = cut
     return out
@@ -242,22 +245,25 @@ def test_a_month_cut_is_asked_once_said_while_on_its_way_and_drawn_as_the_server
                cut_path("2026-10", "2026-10"): [{"hold": True, "body": {"summary": oct_, "taken_at": TAKEN}}],
                cut_path("2026-10", "2026-11"): [{"body": {"summary": both, "taken_at": TAKEN}}]}
     steps = [{"show": case()}, {"choose": [{"sumMfrom": "1"}, "2026-10"]}, {"land": cut_path("2026-10", "2026-10")},
-             {"show": {}}, {"choose": [{"sumMto": "1"}, "2026-11"]}, {"choose": [{"sumMfrom": "1"}, ""]}]
+             {"show": {}}, {"show": {"sum": {"sub": "accounting"}}},
+             {"choose": [{"sumMto": "1"}, "2026-11"]}, {"choose": [{"sumMfrom": "1"}, ""]}]
     got = drive(None, steps, answers=answers, useFlushMs=0)
-    waiting, drawn, again, wider, whole = (got["steps"][i]["html"] for i in (1, 2, 3, 4, 5))
+    waiting, drawn, again, accounting, wider, whole = (got["steps"][i]["html"] for i in (1, 2, 3, 4, 5, 6))
     # on its way: the top with both lists, the sentence, and nothing of a part
     assert w["cut_wait"] in text_of(waiting) and "fin-sum-figs" not in waiting and "#sum-forecast" not in waiting
     assert '<option value="2026-10" selected>' in waiting and 'data-sum-mto="1"' in waiting
-    # landed: the cut's own figures, words and tables; no small numbers; "החודש עד כה" only with the current month
-    figs = figures(tab_body(drawn))
-    assert figs[0][0] == (oct_["words"]["revenue"], money(oct_["revenue"]["total"]))
-    assert w["revenue_month"] not in [x[0] for x in figs[0]]
-    assert sm.CUT_STUDENTS_SAID in text_of(drawn) and sm.VOUCHERS_CUT_SAID in text_of(drawn)
+    # landed, on "תזרים": the cut's forecast, the vouchers out, no small numbers
+    assert sm.VOUCHERS_CUT_SAID in text_of(drawn)
     assert "fin-sum-small" not in drawn and fc_foot(table(drawn, "forecast"))[-1] == money2(oct_["forecast"]["money"])
     assert [k for k, _, _ in fc_rows(table(drawn, "forecast"))] == order(oct_)
-    months = table(drawn, "months")
-    assert months.count('<td class="k-sum-month">') == 1 + 1 and "אוקטובר 2026" in months   # its month and its year's line
     assert again == drawn   # a drawing again asks nothing again
+    # and on "חשבונאי": its own figures, words and tables; "החודש עד כה" only with the current month
+    figs = figures(tab_body(accounting))
+    assert figs[0][0] == (oct_["words"]["revenue"], money(oct_["revenue"]["total"]))
+    assert w["revenue_month"] not in [x[0] for x in figs[0]]
+    assert sm.CUT_STUDENTS_SAID in text_of(accounting) and "fin-sum-small" not in accounting
+    months = table(accounting, "months")
+    assert months.count('<td class="k-sum-month">') == 1 + 1 and "אוקטובר 2026" in months   # its month and its year's line
     figs = figures(tab_body(wider))
     assert figs[0][0] == (both["words"]["revenue"], money(both["revenue"]["total"]))
     assert (w["revenue_month"], money(both["revenue"]["month"])) in figs[0]
@@ -373,7 +379,7 @@ def test_review_a_newer_reading_keeps_the_cut_on_the_screen_until_its_own_cut_la
                "POST /api/desk/refresh": [{"body": answer(page_view, taken_at=NEWER)}],
                cut_path("2026-10", "2026-10"): [{"body": {"summary": oct_, "taken_at": TAKEN}}],
                cut_path("2026-10", "2026-10", taken=NEWER): [{"hold": True, "body": {"summary": fresh, "taken_at": NEWER}}]}
-    steps = [{"show": case()}, {"choose": [{"sumMfrom": "1"}, "2026-10"]}, {"click": [{"refresh": "1"}]},
+    steps = [{"show": case(sub="accounting")}, {"choose": [{"sumMfrom": "1"}, "2026-10"]}, {"click": [{"refresh": "1"}]},
              {"land": cut_path("2026-10", "2026-10", taken=NEWER)}]
     got = drive(None, steps, answers=answers)
     shown, kept, landed_ = (got["steps"][i]["html"] for i in (1, 2, 3))
@@ -390,7 +396,7 @@ def test_review_a_newer_reading_keeps_the_cut_on_the_screen_until_its_own_cut_la
 
 def test_a_cut_draws_its_own_months_and_invoices_issued_and_a_year_before_only_has_no_line_of_the_year(page_view, cuts):
     both = cuts[("2026-10", "2026-11")]
-    html, = render([case(mfrom="2026-10", mto="2026-11", cut=landed(both))], page_view)
+    html, = render([case(mfrom="2026-10", mto="2026-11", cut=landed(both), sub="accounting")], page_view)
     for name in ("months", "issued"):
         tbl = table(html, name)
         body = tbl[tbl.index("<tbody>"):tbl.index("</tbody>")]
@@ -399,7 +405,7 @@ def test_a_cut_draws_its_own_months_and_invoices_issued_and_a_year_before_only_h
     # in February 2027, a cut of the autumn of 2026: its months and the year before's line, and no line of 2027
     v = summary_view_at("2027-02-01")
     autumn = summary_cut("2026-09", "2026-11", today="2027-02-01")
-    html, = render([case(mfrom="2026-09", mto="2026-11", cut=landed(autumn))], v)
+    html, = render([case(mfrom="2026-09", mto="2026-11", cut=landed(autumn), sub="accounting")], v)
     for name in ("months", "issued"):
         tbl = table(html, name)
         assert "<tfoot>" not in tbl and 'סה&quot;כ 2026' in tbl and "2027" not in text_of(tbl), name
@@ -479,6 +485,8 @@ def test_in_a_browser_the_forecast_and_a_cut_fit_and_open_by_click_and_key(serve
     got = qa_visit(FITS + r"""
   await page.click('[data-fintab="summary"]');
   await page.waitForSelector(".fin-sum");
+  await page.click('[data-sum-sub="cash"]');
+  await page.waitForSelector('[data-sum-sub="cash"][aria-selected="true"]');
   out.steps[at] = { first: await fits() };
   await page.click('tr[data-sum-fc="A1"] td.k-sum-fc');
   await page.waitForSelector('tr[data-sum-fc="A1"][aria-expanded="true"]');
@@ -496,17 +504,22 @@ def test_in_a_browser_the_forecast_and_a_cut_fit_and_open_by_click_and_key(serve
   out.steps[at].cut = await fits();
   out.steps[at].small = await page.$$eval(".fin-sum-small", (x) => x.length);
   out.steps[at].total = await page.$eval('[data-list$="#sum-forecast"] tfoot .k-sum-fctotal', (el) => el.innerText.trim());
+  /* the same cut on "חשבונאי" (16.12): its months, what was issued, and the month's report fit too */
+  await page.click('[data-sum-sub="accounting"]');
+  await page.waitForSelector('[data-sum-sub="accounting"][aria-selected="true"]');
+  out.steps[at].cutAcc = await fits();
+  out.steps[at].smallAcc = await page.$$eval(".fin-sum-small", (x) => x.length);
 """, base, fake_sdk({}), sizes=((1280, 748), (1400, 748)))
     assert got["errors"] == [], got["errors"]
     s, both = part_of(page_view), cuts[("2026-10", "2026-11")]
     for size in ("1280x748", "1400x748"):
         st = got["steps"][size]
-        for name in ("first", "opened", "cut"):
+        for name in ("first", "opened", "cut", "cutAcc"):
             x = st[name]
             assert x["page"] <= 0 and not x["over"], (size, name, x)
             assert x["tables"] and all(t <= f and side <= 0 for t, f, side in x["tables"]), (size, name, x)
         assert st["lines"] == sum(len(cust(s, k)["invoices"]) + len(cust(s, k)["to_be_lines"]) for k in ("A1", "A4"))
-        assert st["focused"] == "A4" and st["small"] == 0
+        assert st["focused"] == "A4" and st["small"] == st["smallAcc"] == 0
         assert st["total"] == money2(both["forecast"]["money"])
     assert asked == [("2026-10", "2026-10"), ("2026-10", "2026-11")] * 2
 

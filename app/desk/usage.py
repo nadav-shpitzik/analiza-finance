@@ -9,7 +9,9 @@ the summary tab's (02.12, app/desk/summary.py): its `tab` word, its two filters 
 are closed lists of their own (CHOICES), and the words it sends under kinds of before (SUMMARY_WORDS); and since 03.12 a
 failure's cause (FAIL_WORDS), and a re-read the page made on its own that failed (`reread_failed`); and since 09.12 its
 month cut (`sum_cut`) and its forecast's company line (`sum_forecast`); and its revenue report's month and documents
-(`sum_revenue`, 08.12).
+(`sum_revenue`, 08.12); and since 16.12 its two sub-tabs, "חשבונאי" and "תזרים": each summary event's `st` is the sub-tab
+it was sent on (`accounting` or `cash`, a word as any `st`; a sub-tab pressed is a `state` event), and the billing
+forecast's company line (`sum_billing`).
 Since the
 review of D2 (a32395f), three alphabets are narrower than analiza-metrics', each to what its page sends: the visit's id is
 letters only, a word carries no number (WORD_RUN, WORD_DIGITS), and a period is a period key the page can name - so a
@@ -128,10 +130,14 @@ CHOICES = {"pick": ("one", "all"), "first": ("",) + SUMMARY_BOXES, "last": ("",)
            "by": ("box", "select", "all")}
 # the words the summary tab sends under kinds of before ({kind: {detail key: words}}): the switch between its two views
 # ("חובות לפי לקוח", "כל החשבוניות הפתוחות"), a company's line opened or closed (in the debts' table, or since 09.12 in the
-# forecast's, `sum_forecast`), and a company opened in the companies' tab from the summary (its name, or one of its
+# forecast's, `sum_forecast`, and since 16.12 in the billing forecast's, `sum_billing`), and a company opened in the
+# companies' tab from the summary (its name, or one of its
 # invoices). Each passes this module's alphabet; docs/usage-data.md names them
-SUMMARY_WORDS = {"view": {"view": ("by_customer", "all_invoices")}, "row": {"state": ("sum_customer", "sum_forecast")},
+SUMMARY_WORDS = {"view": {"view": ("by_customer", "all_invoices")},
+                 "row": {"state": ("sum_customer", "sum_forecast", "sum_billing")},
                  "customer": {"from": ("summary", "summary_invoice")}}
+# the summary's sub-tabs (16.12, app/desk/summary.py SUBS: held equal by a test): the `st` of every event sent on the tab
+SUMMARY_SUBS = ("accounting", "cash")
 # a word: a state, an action, a code, a kind of search - lowercase Latin, digits and "_" after a first letter, or empty
 WORD = re.compile(r"(?:[a-z][a-z0-9_]{0,39})?")
 # ... and never a number: no run of WORD_RUN digits or more, and at most WORD_DIGITS digits in all, so an ID number, an item

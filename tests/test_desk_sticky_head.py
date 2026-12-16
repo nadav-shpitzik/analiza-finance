@@ -96,7 +96,7 @@ SCRIPT = r"""
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.click('[data-fintab="summary"]');
   await page.waitForSelector('.fin-tab.on[data-fintab="summary"]');
-  await each("summary");
+  await views("data-sum-sub", ["accounting", "cash"]);   // its two sub-tabs (16.12)
   out.steps[at] = { dpr, seen };
 """
 
@@ -111,11 +111,12 @@ def test_qa_1612_no_row_shows_through_a_stuck_header_on_any_table_at_any_zoom(se
     st = got["steps"]["1354x748"]
     assert st["dpr"] == scale, st["dpr"]
     stuck = [s for s in st["seen"] if s["stuck"]]
-    # not vacuous: each kind of header was stuck with rows under it - one row (the lists), two rows (the aging, the
-    # summary's invoices and forecast)
+    # not vacuous: each kind of header was stuck with rows under it - one row (the lists, the billing forecast), two rows
+    # (the aging, the summary's invoices and forecast), on each of the summary's sub-tabs
     tables = {(s["where"], s["cls"]) for s in stuck}
-    for want in [("list", "fin-t"), ("customers", "fin-t fin-aging-t"), ("summary", "fin-t fin-sum-t fin-sum-issued"),
-                 ("summary", "fin-t fin-sum-t fin-sum-fc"), ("summary", "fin-t fin-sum-t fin-sum-months")]:
+    for want in [("list", "fin-t"), ("customers", "fin-t fin-aging-t"), ("accounting", "fin-t fin-sum-t fin-sum-issued"),
+                 ("accounting", "fin-t fin-sum-t fin-sum-bill"), ("accounting", "fin-t fin-sum-t fin-sum-months"),
+                 ("cash", "fin-t fin-sum-t fin-sum-fc"), ("cash", "fin-t fin-sum-t fin-sum-months")]:
         assert want in tables, (want, sorted(tables))
     assert len(stuck) >= 12, len(stuck)
     for s in stuck:

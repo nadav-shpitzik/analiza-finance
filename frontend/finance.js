@@ -394,7 +394,8 @@
        the last, "" for every date), the view of the debts, the companies opened; the revenue report's month and its documents
        opened (08.12); since 09.12 the month cut (its first and last month, "" for every month) and the companies opened in
        the forecast */
-    sum: { company: "", from: "", to: "", view: "by_customer", open: {}, rev: "", revDocs: false, mfrom: "", mto: "", fopen: {} } };
+    sum: { company: "", from: "", to: "", view: "by_customer", open: {}, rev: "", revDocs: false, mfrom: "", mto: "", fopen: {},
+      sub: "accounting", bopen: {} } };
 
   /* ---------- helpers ---------- */
   function num(x) { var n = Number(x); return isNaN(n) ? 0 : n; }
@@ -2705,6 +2706,13 @@
      opens its own list. A search marks what it finds - a company by its name, an invoice by its number or its amount - and
      opens its company: it changes no number. */
   var SUM_VIEWS = { by_customer: 1, all_invoices: 1 };
+  /* The two sub-tabs (16.12; Pini: the tab mixed the cash flow with the accounting summary; Nadav: "להפריד מה שיש לשני תת
+     טאבים, אחד זה חשבונאי אחד תזרים ... לא לכתוב מאנדיי או חשבשבת - זה לא רק או רק"): "חשבונאי" - what was billed and
+     issued in the month it belongs to, and what is still to be billed (the billing forecast, rule 18 of
+     app/desk/summary.py); "תזרים" - the money expected to come in, when, and who owes it. One part, drawn in two: the
+     company and the month cut at the top are both's; each figure, table and small card is drawn in one of them only, the
+     months' table in both, each with its own columns. Their names are the part's (`sub_accounting`, `sub_cash`) */
+  var SUM_SUBS = ["accounting", "cash"];
   /* The month cut ("חודש החשבונית" and "עד", 09.12; Nadav: "צריך להוסיף אפשרות לחתוך לפי חודשים (לפי תאריך שיצאה
      החשבונית)"): the part of those months is the server's (GET /api/desk/summary, app/desk/summary.py rule 15), built from
      the reading and the books' part the page shows - asked once per cut, reading and part, and drawn when it lands; nothing
@@ -2789,6 +2797,7 @@
     if (!f.from) { f.to = ""; }
     else if (keys.indexOf(f.to) < keys.indexOf(f.from)) { f.to = f.from; }
     if (!SUM_VIEWS[f.view]) { f.view = "by_customer"; }
+    if (SUM_SUBS.indexOf(f.sub) === -1) { f.sub = SUM_SUBS[0]; }
     return f;
   }
   /* the run of boxes chosen, as the server keys it ("m0:m1"); no choice is every box, the first to the last */
@@ -2821,7 +2830,8 @@
      "ללא חברה" holds the charges of no company and of an account monday no longer returns, and when it holds more than
      one of them its line opens none ("", rule 11 of app/desk/summary.py; the review of 02.12) */
   function sumOpens(x, invId) {
-    var i = invId ? x.invoices.concat(x.to_be_lines || []).filter(function (y) { return String(y.id) === String(invId); })[0] : null;
+    var i = invId ? x.invoices.concat(x.to_be_lines || [], (x.bill && x.bill.lines) || []).filter(function (y) {
+      return String(y.id) === String(invId); })[0] : null;
     var line = x.opens !== undefined ? x.opens : x.key;
     return invId ? (i ? i.account || line : "") : line;
   }
@@ -2850,6 +2860,14 @@
       n += sumInvs(x).filter(function (i) { return sumInvFound(x, i, q); }).length;
     });
     return n;
+  }
+  /* "חשבונאי" (16.12): the companies of the billing forecast the search finds by name - it marks them, never a number */
+  function sumBillFoundCount() {
+    if (!sumOk() || !sumPart().bill) { return 0; }
+    sumFix();
+    var q = searchQ(), c = sumCustomer(state.sum.company);
+    if (state.sum.company && !c) { return 0; }
+    return sumScope(c).filter(function (x) { return sumBillOf(x) && sumNameFound(x, q); }).length;
   }
   /* a company found by the search opens while the search shows it, and a click closes it under that search only (as a
      cohort, QA 26.11 4); otherwise as she left it, and the company chosen at the top opens by itself */
@@ -2887,8 +2905,16 @@
   function sumBad(v) { return num(v) ? "<span class=\"fin-badtext\">" + money2(v) + "</span>" : NOT_SET; }
   var SUM_OPEN_TITLE = "פתיחת החברה בלשונית הלקוחות העסקיים";
 
-  /* the top: the company, the month cut ("חודש החשבונית", and from it "עד"), and that every amount is before VAT - the
-     lists the whole part's (`s`), whatever part the tab draws */
+  /* the top: the two sub-tabs (16.12), the company, the month cut ("חודש החשבונית", and from it "עד"), and that every
+     amount is before VAT - the lists the whole part's (`s`), whatever part the tab draws; the company and the cut are both
+     sub-tabs' */
+  function sumSubs(w) {
+    return "<div class=\"fin-seg fin-sum-subs\" role=\"tablist\" aria-label=\"" + esc(w.tab) + "\">" + SUM_SUBS.map(function (k) {
+      var on = state.sum.sub === k;
+      return "<button type=\"button\" class=\"fin-btn" + (on ? " on" : "") + "\" role=\"tab\" aria-selected=\"" + on +
+        "\" data-sum-sub=\"" + k + "\">" + esc(w["sub_" + k]) + "</button>";
+    }).join("") + "</div>";
+  }
   function sumTop(s) {
     var w = s.words, f = state.sum;
     var list = s.customers.slice().sort(function (a, b) {
@@ -2904,7 +2930,7 @@
       "<option value=\"\"" + (f.mfrom ? "" : " selected") + ">" + esc(w.cut_all) + "</option>" + opts(s.months, f.mfrom) + "</select></label>" +
       (f.mfrom && at !== -1 ? "<label class=\"fin-field\"><span>" + esc(w.until) + "</span><select class=\"fin-select fin-sum-sel\" " +
         "data-sum-mto=\"1\">" + opts(s.months.slice(at), f.mto || f.mfrom) + "</select></label>" : "");
-    return "<div class=\"fin-sum-top\"><label class=\"fin-field\"><span>" + esc(w.company) + "</span><select class=\"fin-select\" " +
+    return "<div class=\"fin-sum-top\">" + sumSubs(w) + "<label class=\"fin-field\"><span>" + esc(w.company) + "</span><select class=\"fin-select\" " +
       "data-sum-company=\"1\"><option value=\"\"" + (f.company ? "" : " selected") + ">" + esc(w.all_companies) + "</option>" +
       list.map(function (x) {
         return "<option value=\"" + esc(x.key) + "\"" + (x.key === f.company ? " selected" : "") + ">" + esc(x.name) + "</option>";
@@ -2957,17 +2983,29 @@
         ? "<p class=\"fin-sum-said\" data-sum-books-big=\"1\">" + esc(p.big.said) + ": " + money(p.big.money) + ".</p>" : "")),
       false, "books");
   }
-  function sumFigures(s, c) {
+  /* the figures of a sub-tab (16.12), two cards each: "חשבונאי" the year's revenue (the larger) and beside it the books'
+     (sumBooksFig, 15.12); "תזרים" the debts and what is still expected - each with its parts under it, and under them
+     what the server says of that figure (`sumSaid`). A company chosen: its own revenue, or its debts and expected */
+  function sumFigures(s, c, sub) {
     var w = s.words, r = s.revenue, d = s.debts, e = s.expected, v = s.vouchers;
+    var two = "<div class=\"fin-sum-figs fin-sum-two\">";
     if (c) {
-      var now = c.months.filter(function (m) { return m.now; })[0];
-      return "<div class=\"fin-sum-figs\">" +
-        sumFig(w.revenue, money(c.revenue), now ? [[w.revenue_month, money(now.b2b)]] : [],
-          sumBasis(w.revenue_basis_company) + sumSaid(c.notes_said, "revenue"), true) +
+      if (sub === "accounting") {
+        var now = c.months.filter(function (m) { return m.now; })[0];
+        return two + sumFig(w.revenue, money(c.revenue), now ? [[w.revenue_month, money(now.b2b)]] : [],
+          sumBasis(w.revenue_basis_company) + sumSaid(c.notes_said, "revenue"), true) + "</div>";
+      }
+      return two +
         sumFig(w.debts, money(c.money), [[w.debts_late, sumLateFig(c.late, c.buckets.late)]],
           "<p class=\"fin-sum-count\">" + esc(sumInvCount(c.count)) + "</p>" + sumSaid(c.notes_said, "debts")) +
         sumFig(w.expected, money(c.expected), [[w.debts, money(c.money)], [w.to_be, money(c.to_be)]],
           sumSaid(c.notes_said, "expected")) + "</div>";
+    }
+    if (sub === "accounting") {
+      return two +
+        sumFig(w.revenue, money(r.total), [[w.revenue_b2b, money(r.b2b)], [w.revenue_students, money(r.students)]].concat(
+          r.month == null ? [] : [[w.revenue_month, money(r.month)]]), sumBasis(w.revenue_basis) + sumSaid(s.notes_said, "revenue"), true) +
+        sumBooksFig(s) + "</div>";
     }
     var awv = s.small.amount_with_vat;
     var debts = [[w.debts_late, sumLateFig(d.late, sumBox("late"))]];
@@ -2986,11 +3024,7 @@
         return "<span class=\"fin-sum-pair\"><bdi>" + esc(a.label) + "</bdi>\u00a0" + money(a.money) +
           (i < v.apart.length - 1 ? "\u00a0·" : "") + "</span>";
       }).join(" ") + "</p>" : "";
-    var books = sumBooksFig(s);
-    return "<div class=\"fin-sum-figs" + (books ? " fin-sum-four" : "") + "\">" +
-      sumFig(w.revenue, money(r.total), [[w.revenue_b2b, money(r.b2b)], [w.revenue_students, money(r.students)]].concat(
-        r.month == null ? [] : [[w.revenue_month, money(r.month)]]), sumBasis(w.revenue_basis) + sumSaid(s.notes_said, "revenue"), true) +
-      books +
+    return two +
       sumFig(w.debts, money(d.money), debts, "<p class=\"fin-sum-count\">" + esc(plural(d.customers, "חברה אחת", w.companies) + " · " +
         sumInvCount(d.invoices)) + "</p>" + sumSaid(s.notes_said, "debts")) +
       sumFig(w.expected, money(e.money), expected, (e.vouchers_in ? apart : "<p class=\"fin-sum-said\">" + esc(w.vouchers_not_in) + "</p>") +
@@ -3127,15 +3161,18 @@
       "<div class=\"fin-actions\">" + views + sumDueSelect(s) + "</div></div>";
     return panel(head + (f.view === "all_invoices" ? sumInvoicesTable(s, c, q) : sumCustomersTable(s, c, q)));
   }
-  /* "הכנסות וחובות לפי חודש": the table's months - January of the year before (never before January 2026) to the current
-     month - each year with its total (the year before's after its months, the year's at the foot), what falls outside the
-     table said under it with how many rows, and "עוד יידרש" by its month; a company chosen: its own months, without the
-     students (QA 03.12: on 1 January the closed year's revenue could be read nowhere on the tab) */
-  function sumMonths(s, c) {
+  /* The months' table, in each sub-tab with its own columns (16.12): "הכנסות לפי חודש" in "חשבונאי" (the companies', the
+     students' and the two together), "חובות לפי חודש" in "תזרים" (what is still open of each month's invoices, and of it
+     what is past due). The table's months - January of the year before (never before January 2026) to the current month -
+     each year with its total (the year before's after its months, the year's at the foot), and what falls outside the
+     table said under it; a company chosen: its own months, without the students (QA 03.12: on 1 January the closed year's
+     revenue could be read nowhere on the tab). Until 16.12 one table held both, and "עוד יידרש" by month under it: the
+     billing forecast (sumBilling) says that now, with the charges that have no amount yet */
+  function sumMonths(s, c, sub) {
     var w = s.words, months = c ? c.months : s.months, total = c ? c.months_total : s.months_total;
-    var last = c ? c.last_year : s.last_year;
-    var cols = c ? [["b2b", w.col_b2b], ["open", w.col_open_month], ["late", w.col_open_late]]
-      : [["b2b", w.col_b2b], ["students", w.col_students], ["total", w.col_total], ["open", w.col_open_month], ["late", w.col_open_late]];
+    var last = c ? c.last_year : s.last_year, debts = sub === "cash";
+    var cols = debts ? [["open", w.col_open_month], ["late", w.col_open_late]]
+      : c ? [["b2b", w.col_b2b]] : [["b2b", w.col_b2b], ["students", w.col_students], ["total", w.col_total]];
     function cell(k, v) { return k === "late" ? sumBad(v) : sumZero(v, k === "total" ? "<b>" + money2(v) + "</b>" : money2(v)); }
     function sums(label, t) {
       return "<td class=\"k-sum-month\">" + esc(label) + "</td>" + cols.map(function (x) {
@@ -3158,25 +3195,21 @@
       (last ? "<tr class=\"fin-total fin-sum-year\">" + sums(last.label, last) + "</tr>" : "") + mine.map(monthRow).join("");
     /* a month cut (rule 15) of the year before only: no line of the year's total under it */
     var foot = mine.length || !s.cut ? "<tfoot><tr class=\"fin-total\">" + sums(w.year_total, total) + "</tr></tfoot>" : "";
-    /* what falls outside the table - before it, after the current month, of no month - said apart with how many rows (QA
-       03.12: a note at the foot of the tab said them), never in a year's total */
+    /* what falls outside the table - before it, after the current month, of no month - said apart (QA 03.12: a note at the
+       foot of the tab said them), never in a year's total: in "חשבונאי" its revenue and how many rows it holds (every one a
+       revenue row: a debt is a charge billed with an amount), in "תזרים" its debts only - its rows are not all debts */
     var apart = (c ? c.months_outside : s.months_outside).filter(function (o) {
-      return o.count || cols.some(function (x) { return num(o[x[0]]); });
+      return (!debts && o.count) || cols.some(function (x) { return num(o[x[0]]); });
     }).map(function (o) {
       var parts = cols.filter(function (x) { return x[0] !== "total" && num(o[x[0]]); }).map(function (x) { return x[1] + " " + amountText(o[x[0]]); });
-      return "<p>" + esc(o.label + (o.count ? " (" + plural(o.count, "שורה אחת", w.rows) + ")" : "") + ": " +
+      return "<p>" + esc(o.label + (!debts && o.count ? " (" + plural(o.count, "שורה אחת", w.rows) + ")" : "") + ": " +
         (parts.length ? parts.join(" · ") : "-")) + "</p>";
     });
-    /* "עוד יידרש": the charges not billed yet, by their month (a month already past, red), the current one "החודש"; a month
-       and its amount apart by a colon, as the line's label (QA 03.12: "ינואר 2027 ₪ 1,000" read as two numbers in one) */
-    var tbm = c ? c.to_be_months : s.to_be_months, tbt = c ? c.to_be : s.to_be.money;
-    var tobe = tbm.length ? "<p class=\"fin-sum-tobe\">" + sumLab(w.to_be_line) + ": " + tbm.map(function (x) {
-      return "<span class=\"fin-nw" + (x.past ? " fin-badtext" : "") + "\">" + esc(x.now ? w.now : x.label) + ": " + money2(x.money) + "</span>";
-    }).join(" · ") + " · <span class=\"fin-nw\"><b>" + esc(w.total) + ": " + money2(tbt) + "</b></span></p>" : "";
-    return panel("<div class=\"fin-listhead\"><div><h2>" + esc(w.months) + "</h2><p class=\"fin-about\">" + esc(w.months_about) + "</p></div></div>" +
-      "<div class=\"fin-tw\" data-list=\"" + esc(listKey() + "#sum-months") + "\"><table class=\"fin-t fin-sum-t fin-sum-months\"><thead>" + head +
-      "</thead><tbody>" + body + "</tbody>" + foot + "</table></div>" +
-      (apart.length ? "<div class=\"fin-unpriced fin-sum-apart\">" + apart.join("") + "</div>" : "") + tobe);
+    return panel("<div class=\"fin-listhead\"><div><h2>" + esc(debts ? w.months_debts : w.months) + "</h2><p class=\"fin-about\">" +
+      esc(debts ? w.months_debts_about : c ? w.months_about_company : w.months_about) + "</p></div></div>" +
+      "<div class=\"fin-tw\" data-list=\"" + esc(listKey() + (debts ? "#sum-months-debts" : "#sum-months")) + "\"><table class=\"fin-t fin-sum-t fin-sum-months\"><thead>" +
+      head + "</thead><tbody>" + body + "</tbody>" + foot + "</table></div>" +
+      (apart.length ? "<div class=\"fin-unpriced fin-sum-apart\">" + apart.join("") + "</div>" : ""));
   }
   /* "חשבוניות שהופקו לפי חודש" (07.12, Chava for Pini: "כל חודש כמה יצאו חשבוניות ללקוחות עסקים וכמה לסטודנטים בסיכום
      הפיננסי"): what the books say was issued in each month of the table, to each side - its invoices' count and their sum
@@ -3363,13 +3396,18 @@
     var at = stamp(b.as_of);
     return (at ? BOOKS_AS_OF + " נכון ל-" + at + "." : "") + (b.said ? (at ? " " : "") + b.said : "");
   }
-  function sumSmall(s) {
+  /* the small cards, two in each sub-tab (16.12): "חשבונאי" the receipts to issue and the gaps against the books, "תזרים"
+     the open vouchers and the refunds to execute - each opens its own list */
+  function sumSmall(s, sub) {
     var w = s.words, sm = s.small, v = s.vouchers, b = sm.books, cards = [];
     var students = "פתיחת הרשימה בלשונית הסטודנטים";
-    cards.push(sumCard(w.small_vouchers, v.state === "ok" ? money(v.balance) : NOT_SET, v.state === "ok"
-      ? [sumLab(w.vouchers_approved) + " " + money(v.approved)].concat(v.said ? ["<span class=\"fin-badtext\">" + esc(v.said) + "</span>"] : [])
-      : ["<span class=\"fin-badtext\">" + esc(v.said) + "</span>"], "vouchers", "פתיחת \"" + COHORTS_WORD + "\" בלשונית הסטודנטים"));
-    cards.push(sumCard(w.refunds, NF.format(sm.refunds.count), [money(sm.refunds.money)], "refunds", students));
+    if (sub === "cash") {
+      cards.push(sumCard(w.small_vouchers, v.state === "ok" ? money(v.balance) : NOT_SET, v.state === "ok"
+        ? [sumLab(w.vouchers_approved) + " " + money(v.approved)].concat(v.said ? ["<span class=\"fin-badtext\">" + esc(v.said) + "</span>"] : [])
+        : ["<span class=\"fin-badtext\">" + esc(v.said) + "</span>"], "vouchers", "פתיחת \"" + COHORTS_WORD + "\" בלשונית הסטודנטים"));
+      cards.push(sumCard(w.refunds, NF.format(sm.refunds.count), [money(sm.refunds.money)], "refunds", students));
+      return "<div class=\"fin-sum-small\">" + cards.join("") + "</div>";
+    }
     var od = sm.receipts.oldest_days, rl = sm.receipts.late || 0;
     var oldest = sumLab(w.receipts_oldest) + " " + esc(od === 0 ? "מהיום" : plural(od, "יום אחד", w.days));
     cards.push(sumCard(w.receipts, NF.format(sm.receipts.count), od == null || !sm.receipts.count ? [] : [rl
@@ -3487,6 +3525,81 @@
     return panel(head + "<div class=\"fin-tw\" data-list=\"" + esc(listKey() + "#sum-forecast") + "\"><table class=\"fin-t fin-sum-t fin-sum-fc\"><thead>" +
       head1 + head2 + "</thead><tbody>" + body + studs + "</tbody>" + foot + "</table></div>");
   }
+  /* "צפי חיובים לפי חודש" (rule 18 of app/desk/summary.py, 16.12; Nadav: "להוסיף בחשבונאי צפי לחודש של מה שאין לו עדיין
+     סכומים כמה כאלה יהיו ללקוח"): the charges not billed yet, by company and by the month their payment is to be demanded
+     in - months already past (red), the current one, the next two, later, none. A cell is the amounts of the charges that
+     have one, and under it how many have none yet ("N ללא סכום"), counted, never summed. Every number is the server's:
+     the page draws and orders (a company by its money, then by how many have no amount), never adds. A line opens to its
+     charges, each in its column with its state, each opening its charge in the companies' tab; its name opens the
+     company. A company chosen: its line alone, open, no total line. What no cell holds is said under the table */
+  function sumBillOpen(x) { var o = state.sum.bopen[x.key]; return o === undefined ? x.key === state.sum.company : !!o; }
+  function sumBillCell(col, cell, w) {
+    var m = num(cell.money) || cell.count ? (col.past ? "<span class=\"fin-badtext\">" + money2(cell.money) + "</span>" : money2(cell.money)) : "";
+    var n = cell.no_amount ? "<span class=\"fin-sub-said fin-sum-noamt\">" + esc(NF.format(cell.no_amount) + " " + w.no_amount) + "</span>" : "";
+    return m || n ? m + n : NOT_SET;
+  }
+  function sumBillOf(x) { return x.bill && x.bill.lines && x.bill.lines.length ? x.bill : null; }
+  function sumBilling(s, c) {
+    var w = s.words, bill = s.bill, q = searchQ();
+    if (!bill) { return ""; }
+    var cols = bill.columns;
+    /* a search (the review of 16.12: on "חשבונאי", the tab's default, a search for an invoice marked nothing and said
+       nothing - its invoices are in "תזרים"): how many companies it marks here, and how many invoices it finds there, with
+       the way to it. It changes no number */
+    var found = "";
+    if (q) {
+      var n = sumBillFoundCount(), m = sumFoundCount();
+      found = "<div class=\"fin-subtle fin-sum-billfound\" role=\"status\">" + esc((n ? plural(n, "חברה אחת מתאימה", "חברות מתאימות")
+        : "אין חברה שמתאימה") + " לחיפוש בטבלה הזו." + (m ? " ב\"" + w.sub_cash + "\": " + plural(m, "חשבונית אחת מתאימה",
+        "חשבוניות מתאימות") + "." : "") + " הסכומים לא משתנים בחיפוש.") + (m ? " <button type=\"button\" class=\"fin-linkbtn\" " +
+        "data-sum-sub=\"cash\">" + esc("מעבר ל\"" + w.sub_cash + "\"") + "</button>" : "") + "</div>";
+    }
+    var head = "<div class=\"fin-listhead\"><div><h2>" + esc(w.bill) + "</h2><p class=\"fin-about\">" + esc(w.bill_about) +
+      "</p>" + found + "</div></div>";
+    var list = sumScope(c).filter(sumBillOf).sort(function (a, b) {
+      return num(b.to_be) - num(a.to_be) || b.bill.no_amount - a.bill.no_amount || String(a.name).localeCompare(String(b.name), "he");
+    });
+    var said = sumSaid({ expected: (c ? (c.bill || {}).said : bill.said) || [] }, "expected");
+    if (!list.length) { return panel(head + empty(c ? w.bill_empty_company : w.bill_empty) + (said ? "<div class=\"fin-sum-billsaid\">" + said + "</div>" : "")); }
+    var thead = "<tr><th class=\"k-more\"></th><th class=\"k-sum-company\">" + esc(w.col_company) + "</th>" + cols.map(function (k) {
+      return "<th class=\"k-sum-bill n" + (k.past ? " fin-sum-billpast" : "") + "\">" + esc(k.label) + "</th>";
+    }).join("") + "<th class=\"k-sum-billtotal n\">" + esc(w.total) + "</th></tr>";
+    function cellsOf(cells) {
+      return cols.map(function (k) { return "<td class=\"k-sum-bill n\">" + sumBillCell(k, cells[k.key], w) + "</td>"; }).join("");
+    }
+    function totalOf(money, count, none) { return sumBillCell({ past: false }, { money: money, count: count, no_amount: none }, w); }
+    /* a company's charges, by their column, then their month and demand day (the server's order): drawn, never summed */
+    function lines(x) {
+      return x.bill.lines.map(function (i) {
+        var none = i.money == null;
+        var amount = none ? "<span class=\"fin-sub-said fin-sum-noamt\">" + esc(w.no_amount) + "</span>" : money2(i.money);
+        return "<tr class=\"fin-subrow fin-sum-inv\" data-sum-inv=\"" + esc(i.id) + "\" data-sum-of=\"" + esc(x.key) +
+          "\" tabindex=\"0\" title=\"" + esc(SUM_OPEN_TITLE) + "\"><td class=\"k-more\"></td><td class=\"k-sum-company\">" +
+          /* its "מצב חיוב" as monday names it ("בספירת תלמידים", "ממתין לסכום"), a term of the legend - the server's closed
+             word (summary.py bill_chip): none typed, none said */
+          (i.name ? "<span class=\"fin-sum-billname\">" + label(i.name) + "</span>" : "") +
+          (i.billing ? "<span class=\"fin-chip\">" + esc(i.billing) + "</span>" : "") +
+          "<span class=\"fin-sub-said\">" + esc(i.month_label) +
+          (i.demand ? " · " + esc(d(i.demand)) : "") + "</span></td>" + cols.map(function (k) {
+            return "<td class=\"k-sum-bill n\">" + (k.key === i.col ? (none ? amount : k.past ? "<span class=\"fin-badtext\">" + amount + "</span>" : amount)
+              : "") + "</td>";
+          }).join("") + "<td class=\"k-sum-billtotal n\">" + amount + "</td></tr>";
+      }).join("");
+    }
+    var body = list.map(function (x) {
+      var open = sumBillOpen(x);
+      var name = sumOpens(x) ? "<button type=\"button\" class=\"fin-linkbtn fin-sum-co\" data-sum-co=\"" + esc(x.key) + "\" title=\"" +
+        esc(SUM_OPEN_TITLE) + "\">" + sumMark(x.name, sumNameFound(x, q) ? q : "") + "</button>" : sumMark(x.name, sumNameFound(x, q) ? q : "");
+      var row = "<tr class=\"fin-rowbtn" + (open ? " open" : "") + "\" data-sum-bill=\"" + esc(x.key) + "\" tabindex=\"0\" aria-expanded=\"" + open +
+        "\"><td class=\"k-more\">" + MORE + "</td><td class=\"k-sum-company\">" + name + "</td>" + cellsOf(x.bill.cells) +
+        "<td class=\"k-sum-billtotal n\"><b>" + totalOf(x.to_be, x.to_be_count, x.bill.no_amount) + "</b></td></tr>";
+      return row + (open ? lines(x) : "");
+    }).join("");
+    var foot = c ? "" : "<tfoot><tr class=\"fin-total\"><td class=\"k-more\"></td><td class=\"k-sum-company\">" + esc(w.total) + "</td>" +
+      cellsOf(bill.cells) + "<td class=\"k-sum-billtotal n\"><b>" + totalOf(bill.money, bill.count, bill.no_amount) + "</b></td></tr></tfoot>";
+    return panel(head + "<div class=\"fin-tw\" data-list=\"" + esc(listKey() + "#sum-billing") + "\"><table class=\"fin-t fin-sum-t fin-sum-bill\"><thead>" +
+      thead + "</thead><tbody>" + body + "</tbody>" + foot + "</table></div>" + (said ? "<div class=\"fin-sum-billsaid\">" + said + "</div>" : ""));
+  }
   /* the tab: the whole part's sentence when it was not built; the top always (its lists are the whole part's); a month cut
      on its way, failed, or not built, said under it; a company chosen that a cut holds nothing of, said; else the part */
   function summaryHtml() {
@@ -3512,9 +3625,15 @@
     if (state.sum.company && !c) { return "<div class=\"fin-sum\">" + top + panel(empty(w.cut_none_company)) + "</div>"; }
     /* a month cut: no small numbers (each is of the whole desk, never of months); the revenue report is the whole part's,
        its month its own, whatever months are cut (rule 16 of app/desk/summary.py: it is laid on the whole part only) */
-    return "<div class=\"fin-sum\">" + top + sumFigures(s, c) + sumForecast(s, c) + sumBoxes(s, c) + sumDebts(s, c) + sumMonths(s, c) +
-      (c ? "" : sumIssued(s) + sumRevenue(whole) + (s.cut ? "" : sumSmall(s))) +
-      "</div>";
+    /* "חשבונאי": the revenue, the billing forecast, the revenue by month, what the books issued, the month's revenue report;
+       "תזרים": the debts and the expected, the forecast of what comes in, the boxes, the debts' lists, the debts by month.
+       The panel is the selected sub-tab's (role tabpanel), its own words its label */
+    var sub = state.sum.sub;
+    var inner = sub === "cash"
+      ? sumFigures(s, c, sub) + sumForecast(s, c) + sumBoxes(s, c) + sumDebts(s, c) + sumMonths(s, c, sub) + (c || s.cut ? "" : sumSmall(s, sub))
+      : sumFigures(s, c, sub) + sumBilling(s, c) + sumMonths(s, c, sub) +
+        (c ? "" : sumIssued(s) + sumRevenue(whole) + (s.cut ? "" : sumSmall(s, sub)));
+    return "<div class=\"fin-sum\">" + top + "<div role=\"tabpanel\" aria-label=\"" + esc(w["sub_" + sub]) + "\">" + inner + "</div></div>";
   }
 
   /* ---------- actions from the desk (round 3, slice 3) ----------
@@ -4787,9 +4906,10 @@
   function useWord(x) { return String(x || "").toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^[^a-z]+/, "").slice(0, 40); }
   function use(kind, d) {
     if (!deps || !deps.post || USE.off || !USE.session) { return; }
-    /* the summary (02.12) has no list of states: its `st` is empty, its filters are events of their own */
+    /* the summary (02.12) has no list of states: its `st` is its sub-tab since 16.12 ("accounting", "cash"), its filters
+       events of their own */
     var ev = { k: kind, t: Math.max(0, Math.round(Date.now() - USE.at)), tab: state.tab || "",
-      st: (state.tab === "b2b" ? state.b2.state : state.tab === "summary" ? "" : state.sc.state) || "" };
+      st: (state.tab === "b2b" ? state.b2.state : state.tab === "summary" ? state.sum.sub : state.sc.state) || "" };
     if (d) {
       ev.d = {};
       Object.keys(d).forEach(function (k) { if (d[k] !== undefined && d[k] !== null) { ev.d[k] = d[k]; } });
@@ -4828,7 +4948,7 @@
   function searchCounts() {
     var q = state.query;
     /* the summary (02.12): the invoices the search finds among those its filters show - it changes no number */
-    if (state.tab === "summary") { var sn = sumFoundCount(); return { results: sn, unfiltered: sn }; }
+    if (state.tab === "summary") { var sn = state.sum.sub === "cash" ? sumFoundCount() : sumBillFoundCount(); return { results: sn, unfiltered: sn }; }
     if (state.tab === "b2b") {
       if (!VIEW.b2b) { return { results: 0, unfiltered: 0 }; }
       if (state.b2.view === "customers") { var n = customersShown(VIEW.b2b).length; return { results: n, unfiltered: n }; }
@@ -5447,7 +5567,7 @@
     "nag", "nagGo", "nagClose", "nagList", "nagUndo",
     "bill", "billEdit", "billGo", "billSave", "billBack", "billClose",
     "sumCompany", "sumFrom", "sumTo", "sumBox", "sumView", "sumRow", "sumCo", "sumInv", "sumGo", "sumRevMonth", "sumRevDocs",
-    "sumMfrom", "sumMto", "sumFc", "sumCutAgain"];
+    "sumMfrom", "sumMto", "sumFc", "sumCutAgain", "sumSub", "sumBill"];
   function focusKey() {
     var a = document.activeElement;
     if (!a || a === root || !root.contains(a) || !a.dataset) { return ""; }
@@ -5460,7 +5580,7 @@
   /* which list a table shows: the same key after a redraw is the same list, so it keeps its own scroll */
   function listKey() {
     return JSON.stringify([state.tab, state.sc.state, state.sc.period, state.sc.view, state.b2.state, state.b2.view, state.b2.customer, state.query,
-      state.sum.company, state.sum.from, state.sum.to, state.sum.view, state.sum.mfrom, state.sum.mto]);
+      state.sum.company, state.sum.from, state.sum.to, state.sum.view, state.sum.mfrom, state.sum.mto, state.sum.sub]);
   }
   /* A table wider than its frame scrolls inside it (QA 2.8; since QA 9 only such a table, fitFrames), and a redraw builds it
      anew: opening a row's details, or a newer reading landing, must not throw the reader back to the box's top. Each list
@@ -5978,7 +6098,7 @@
       "[data-bill-edit],[data-bill-go],[data-bill-save],[data-bill-back],[data-bill-close]," +
       "[data-id-copy],[data-id-retry],[data-bank-retry],[data-vat-retry],[data-ask],[data-whats-new]," +
       "[data-sum-box],[data-sum-view],[data-sum-row],[data-sum-co],[data-sum-inv],[data-sum-go],[data-sum-rev-docs],[data-sum-fc]," +
-      "[data-sum-cut-again]");
+      "[data-sum-cut-again],[data-sum-sub],[data-sum-bill]");
     if (!el || !root.contains(el)) { return; }
     /* 1.1: a row picked for a batch, every row, none; the row's own button; the batch's button, its "שמירה", its close */
     if (el.dataset.pick || el.dataset.pickAll || el.dataset.pickClear) {
@@ -6177,6 +6297,23 @@
       use("row", { state: "sum_forecast", open: !!fopen });
       redraw(); return;
     }
+    /* the sub-tabs (16.12): "חשבונאי" or "תזרים", said as a `state` event with its word as `st`; and a company's line of
+       the billing forecast opened to its charges */
+    if (el.dataset.sumSub) {
+      if (el.dataset.sumSub !== state.sum.sub && SUM_SUBS.indexOf(el.dataset.sumSub) !== -1) {
+        state.sum.sub = el.dataset.sumSub;
+        use("state");
+      }
+      redraw(); return;
+    }
+    if (el.dataset.sumBill) {
+      if (ev.target.closest("a,button,input,label")) { return; }
+      var bx = sumCustomer(el.dataset.sumBill);
+      if (!bx) { return; }
+      var bopen = state.sum.bopen[bx.key] = !sumBillOpen(bx);
+      use("row", { state: "sum_billing", open: !!bopen });
+      redraw(); return;
+    }
     if (el.dataset.sumCutAgain) {
       var again = sumCutKey();
       delete SUM_CUT[again]; delete SUM_CUT_AGAIN[again];
@@ -6320,7 +6457,7 @@
       return;
     }
     if ((ev.key === "Enter" || ev.key === " ") &&
-        ev.target.matches("[data-bstate],[data-b2state],[data-row],[data-customer],[data-sum-box],[data-sum-row],[data-sum-inv],[data-sum-go],[data-sum-fc]")) {
+        ev.target.matches("[data-bstate],[data-b2state],[data-row],[data-customer],[data-sum-box],[data-sum-row],[data-sum-inv],[data-sum-go],[data-sum-fc],[data-sum-bill]")) {
       ev.preventDefault(); ev.target.click();
     }
   }

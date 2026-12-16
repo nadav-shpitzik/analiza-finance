@@ -216,7 +216,8 @@ def oracle(v: dict, today: date) -> dict:
         if p["kind"] == "month" and p["key"] in revenue:
             students[p["key"]] = ex(p["money_in"] - p["refunded"])
     keys = {key_of(r) for r, _d in debts} | {key_of(r) for r in to_be_rows} | {
-        key_of(r) for r in live if r["billing_idx"] == "6" and r["amount_known"] and month_of(r) in revenue}
+        key_of(r) for r in live if r["billing_idx"] == "6" and r["amount_known"] and month_of(r) in revenue} | {
+        key_of(r) for r in live if not r["amount_known"] and r["billing_idx"] != "6"}     # rule 18 (16.12)
     # the students' money outside the table: each month's own, converted once; and the payments of no month, once
     converted = {p["key"]: ex(p["money_in"] - p["refunded"]) for p in v["b2c"]["periods"] if p["kind"] == "month"}
     undated = [r for r in v["b2c"]["rows"] if not r.get("month")]
@@ -279,8 +280,7 @@ def assert_ties(v: dict, today: date) -> None:
     assert sum((x["b2b"] for x in held + s["months_outside"]), D(0)) == sum((x["amount"] for x in billed), D(0))
     # what is to be demanded, by its month, and the expected: the debts, the to be demanded, the vouchers when in
     assert s["to_be"] == {"money": o["to_be"], "count": len(o["to_be_rows"])}
-    assert sum((x["money"] for x in s["to_be_months"]), D(0)) == s["to_be"]["money"]
-    assert sum(x["count"] for x in s["to_be_months"]) == s["to_be"]["count"]
+    _bill_tie(s["bill"], s["to_be"]["money"], s["to_be"]["count"], s["notes"]["no_amount"], today)
     assert s["notes"]["exception_not_billed"] == o["not_billed"]
     vin = s["vouchers"]["state"] == "ok"
     assert s["expected"] == {"money": debts["money"] + s["to_be"]["money"] + (s["vouchers"]["money"] if vin else 0),
@@ -322,6 +322,7 @@ def assert_ties(v: dict, today: date) -> None:
         assert [i["due"] or "~" for i in c["invoices"]] == sorted(i["due"] or "~" for i in c["invoices"])
         assert {k: c["notes"][k] for k in NOTE_COUNTS} == {k: o["notes"][c["key"]][k] for k in NOTE_COUNTS}, c["key"]
         assert c["notes_said"] == sm.notes_said(c["notes"])
+        _bill_tie(c["bill"], c["to_be"], c["to_be_count"], c["notes"]["no_amount"], today)
         for k in sm.BUCKETS:                                              # its no-terms share, from its own invoices
             mine_nt = [i for i in c["invoices"] if i["bucket"] == k and i["due"] and not i["terms"]]
             assert c["buckets"][k]["no_terms"] == {"money": sum((i["money"] for i in mine_nt), D(0)), "count": len(mine_nt)}
@@ -353,6 +354,13 @@ def assert_ties(v: dict, today: date) -> None:
             (row["amount"] for row in apart if o["key_of"](row) in o["keys"]), D(0)), x["key"]
     every = [i["id"] for c in s["customers"] for i in c["invoices"]]
     assert sorted(every) == sorted(row["id"] for row, _d in o["debts"])          # each debt once, under its company
+    # rule 18: the companies' billing forecasts are the whole's, cell by cell, and every charge it counts is a line of one
+    for k in sm.BILL_COLUMNS:
+        for f in ("money", "count", "no_amount"):
+            assert sum((c["bill"]["cells"][k][f] for c in s["customers"]), D(0)) == s["bill"]["cells"][k][f], (k, f)
+    lines = [x["id"] for c in s["customers"] for x in c["bill"]["lines"]]
+    assert sorted(lines) == sorted(r["id"] for r in o["live"] if r in o["to_be_rows"] or (
+        not r["amount_known"] and r["billing_idx"] != "6"))
     # rule 11: one company per key, never two of one name; each line opens its one account, and each invoice its own
     rows = {r["id"]: r for r in o["live"]}
     assert len({c["name"] for c in s["customers"]}) == len(s["customers"])
@@ -361,6 +369,34 @@ def assert_ties(v: dict, today: date) -> None:
         assert c["opens"] == (next(iter(ids)) if len(ids) == 1 else ""), c["key"]
         assert all(i["account"] == rows[i["id"]]["account_id"] and o["key_of"](rows[i["id"]]) == c["key"]
                    for i in c["invoices"]), c["key"]
+
+
+def bill_column_of(month: str, today: date) -> str:
+    """Rule 18's column, written here again: a month before the current one, the current, the next two, later, none."""
+    if not month:
+        return "no_month"
+    ahead = (int(month[:4]) - today.year) * 12 + int(month[5:7]) - today.month
+    return "past" if ahead < 0 else {0: "m0", 1: "m1", 2: "m2"}.get(ahead, "later")
+
+
+def _bill_tie(bill: dict, money, count: int, no_amount: int, today: date) -> None:
+    """Rule 18's ties for one billing forecast (the whole's or a company's): its cells sum to what is to be demanded and to
+    the note `no_amount`; each line is in its cell by its month, its money the cell's, and "ללא סכום" (None) only for a
+    charge of no amount."""
+    cells = bill["cells"]
+    assert list(cells) == list(sm.BILL_COLUMNS)
+    assert sum((x["money"] for x in cells.values()), D(0)) == money
+    assert sum(x["count"] for x in cells.values()) == count
+    assert sum(x["no_amount"] for x in cells.values()) == no_amount
+    if "lines" in bill:
+        for k in sm.BILL_COLUMNS:
+            mine = [x for x in bill["lines"] if x["col"] == k]
+            assert all(bill_column_of(x["month"], today) == k for x in mine), k
+            priced = [x for x in mine if x["money"] is not None]
+            assert sum((x["money"] for x in priced), D(0)) == cells[k]["money"] and len(priced) == cells[k]["count"], k
+            assert len(mine) - len(priced) == cells[k]["no_amount"], k
+        cols = [sm.BILL_COLUMNS.index(x["col"]) for x in bill["lines"]]
+        assert cols == sorted(cols)                                        # in the columns' order
 
 
 def _where(month: str, months: list) -> str:
@@ -542,7 +578,7 @@ def test_qa_a_voucher_cohorts_charge_is_to_be_demanded_like_any_other():
     s = part()
     # charge 15 (pending, 1,200, of cohort A700, priced, on the track): in "עוד יידרש", under "ללא חודש" (no date at all)
     assert s["to_be"] == {"money": D("4250"), "count": 5}
-    assert {"key": "no_month", "money": D("2100"), "count": 2}.items() <= s["to_be_months"][-1].items()
+    assert s["bill"]["cells"]["no_month"] == {"money": D("2100"), "count": 2, "no_amount": 1}
     assert cust(s, "A3")["to_be"] == D("900") + D("1200")
     # the vouchers counted (here the approved part: E2's request waits for a decision and is apart, Nadav 09.12), and the
     # expected is the three, nothing taken off
@@ -624,11 +660,107 @@ def test_a_cohort_line_that_does_not_tie_keeps_its_money_and_says_so():
 
 
 def test_to_be_demanded_by_its_month_a_passed_one_said_and_no_month_last():
+    """Rule 18 (16.12): the billing forecast's columns, the same every day, their months' names the day's; what is to be
+    demanded in its demand month's (else its "B2B2C Month"'s), a passed one in "מחודשים שעברו", neither date last."""
     s = part()
-    assert [(x["key"], x["label"], x["money"], x["count"], x["past"], x["now"]) for x in s["to_be_months"]] == [
-        ("2026-10", "אוקטובר 2026", D("650"), 1, True, False), ("2026-11", "נובמבר 2026", D("700"), 1, False, True),
-        ("2026-12", "דצמבר 2026", D("800"), 1, False, False), ("no_month", "ללא חודש", D("2100"), 2, False, False)]
-    assert cust(s, "A4")["to_be_months"] == [s["to_be_months"][0]] and cust(s, "A4")["to_be"] == D("650")
+    assert [(x["key"], x["label"], x["past"]) for x in s["bill"]["columns"]] == [
+        ("past", "מחודשים שעברו", True), ("m0", "נובמבר 2026", False), ("m1", "דצמבר 2026", False),
+        ("m2", "ינואר 2027", False), ("later", "מאוחר יותר", False), ("no_month", "ללא חודש", False)]
+    assert {k: (x["money"], x["count"], x["no_amount"]) for k, x in s["bill"]["cells"].items()} == {
+        "past": (D("650"), 1, 0), "m0": (D("700"), 1, 0), "m1": (D("800"), 1, 0), "m2": (D(0), 0, 0),
+        "later": (D(0), 0, 0), "no_month": (D("2100"), 2, 1)}
+    assert (s["bill"]["money"], s["bill"]["count"], s["bill"]["no_amount"]) == (D("4250"), 5, 1)
+    a4 = cust(s, "A4")["bill"]
+    assert a4["cells"]["past"] == {"money": D("650"), "count": 1, "no_amount": 0} and cust(s, "A4")["to_be"] == D("650")
+    assert [(x["id"], x["col"], x["month_label"], x["billing"]) for x in a4["lines"]] == [
+        ("20", "past", "אוקטובר 2026", "מאושר לחיוב")]
+    # the columns on the first day of a year: December past, January the current
+    cols = part(today=date(2027, 1, 3))["bill"]["columns"]
+    assert [x["label"] for x in cols][1:4] == ["ינואר 2027", "פברואר 2027", "מרץ 2027"]
+
+
+def test_rule_18_counts_by_month_what_has_no_amount_yet_and_lists_a_company_of_such_charges_alone():
+    """Nadav 16.12: "להוסיף בחשבונאי צפי לחודש של מה שאין לו עדיין סכומים כמה כאלה יהיו ללקוח". A charge not billed yet
+    with no amount ("בספירת תלמידים", "ממתין לסכום", or approved with none) is counted in its month's cell of its company,
+    never summed; a cancelled one and a billed one are not here; a company of such charges alone is listed."""
+    extra = [
+        charge(30, billing="7", amount="", account="A6", demand="2026-12-05", invoice=""),      # December: m1
+        charge(31, billing="9", amount="", account="A6", demand="", invoice="", month="2027-03"),  # its B2B2C Month: later
+        charge(32, billing="7", amount="", account="A6", demand="2026-08-01", invoice=""),      # a month passed
+        charge(33, billing="2", amount="", account="A6", demand="2026-12-05", invoice=""),      # cancelled: nowhere
+        charge(34, billing="1", amount="", account="A1", demand="2026-11-15", invoice=""),      # approved with none
+    ]
+    v = built(b2_rows=B2_ROWS + extra, accounts=ACCOUNTS + [acct("A6")])
+    assert_ties(v, TODAY)
+    s = v["summary"]
+    a6 = cust(s, "A6")
+    assert (a6["name"], a6["money"], a6["revenue"], a6["to_be"], a6["count"]) == ("לקוח A6", D(0), D(0), D(0), 0)
+    assert {k: (x["money"], x["count"], x["no_amount"]) for k, x in a6["bill"]["cells"].items()} == {
+        "past": (D(0), 0, 1), "m0": (D(0), 0, 0), "m1": (D(0), 0, 1), "m2": (D(0), 0, 0), "later": (D(0), 0, 1),
+        "no_month": (D(0), 0, 0)}
+    assert [(x["id"], x["col"], x["money"], x["billing"], x["month_label"]) for x in a6["bill"]["lines"]] == [
+        ("32", "past", None, "בספירת תלמידים", "אוגוסט 2026"), ("30", "m1", None, "בספירת תלמידים", "דצמבר 2026"),
+        ("31", "later", None, "ממתין לסכום", "מרץ 2027")]
+    assert a6["bill"]["no_amount"] == 3 == a6["notes"]["no_amount"] and a6["bill"]["said"] == []
+    # the approved one with no amount: in "חריג, לבדיקה" on the companies' tab, and here in its month's count
+    a1 = cust(s, "A1")["bill"]
+    assert a1["cells"]["m0"] == {"money": D("700"), "count": 1, "no_amount": 1}
+    assert [x["id"] for x in a1["lines"]] == ["34", "11", "12"]          # by column, then month, then demand day
+    # the whole: every company's counts, its money what is to be demanded, the exceptions with an amount said under it
+    assert (s["bill"]["no_amount"], s["bill"]["money"], s["bill"]["count"]) == (5, s["to_be"]["money"], 5)
+    assert s["bill"]["said"] == sm.notes_said({"exception_not_billed": 2})["expected"] and len(s["bill"]["said"]) == 1
+    # with nothing to bill and nothing without an amount, a company is not listed for it
+    gone = built(b2_rows=B2_ROWS + [extra[3]], accounts=ACCOUNTS + [acct("A6")])["summary"]
+    assert "A6" not in {c["key"] for c in gone["customers"]}
+
+
+def test_review_1612_a_lines_billing_state_is_read_by_its_index_never_by_its_labels_text():
+    """The review of 16.12, finding 1: a line of the billing forecast said its "מצב חיוב" by the label's text, so a label
+    renamed in monday (its index the same: the desk counts it as drift and reads it by its index) said "חריג, לבדיקה"
+    while its charge was counted in its column, and an index whose label has no name said the same. Read by its index:
+    the desk's word for a known index whatever its text, "חריג, לבדיקה" for an index the desk does not know, nothing for
+    none. And each line names its charge (the review of 16.12: lines of one company in one column read alike)."""
+    renamed = charge(40, billing="9", amount="", account="A6", demand="2026-11-20", invoice="")
+    renamed[fd.B2["billing"]] = "ממתין לנתונים"            # the same index, another text: drift
+    unnamed = charge(41, billing="7", amount="", account="A6", demand="2026-12-05", invoice="")
+    unnamed[fd.B2["billing"]] = ""                        # an index whose label has no name
+    unknown = charge(42, billing="31", amount="", account="A6", demand="2026-12-10", invoice="")
+    blank = charge(43, billing="", amount="", account="A6", demand="2026-12-12", invoice="")
+    for r, name in zip((renamed, unnamed, unknown, blank), ("קורס א · מקדמה", "קורס א · 2026-12", "קורס ב", "קורס ג")):
+        r["name"] = name
+    v = built(b2_rows=B2_ROWS + [renamed, unnamed, unknown, blank], accounts=ACCOUNTS + [acct("A6")])
+    assert_ties(v, TODAY)
+    s = v["summary"]
+    a6 = cust(s, "A6")["bill"]
+    assert [(x["id"], x["col"], x["billing"], x["name"]) for x in a6["lines"]] == [
+        ("40", "m0", "ממתין לסכום", "קורס א · מקדמה"), ("41", "m1", "בספירת תלמידים", "קורס א · 2026-12"),
+        ("42", "m1", "חריג, לבדיקה", "קורס ב"), ("43", "m1", "", "קורס ג")]
+    # each counted in its month's cell, whatever its label says
+    assert (a6["cells"]["m0"]["no_amount"], a6["cells"]["m1"]["no_amount"], a6["no_amount"]) == (1, 3, 4)
+    # every word a line says is a term of the legend
+    terms = sm.legend_terms(s["legend"])
+    assert {x["billing"] for x in a6["lines"]} - {""} <= terms
+    assert [sm.bill_chip(i) for i in ("0", "1", "7", "9", "31", "")] == [
+        fd.BILLING["0"], fd.BILLING["1"], fd.BILLING["7"], fd.BILLING["9"], fd.B2B_STATES["exception"]["label"], ""]
+    assert set(sm.BILL_LABELS) <= terms
+
+
+def test_review_1612_the_legend_and_the_lines_under_the_titles_say_what_the_tab_does():
+    """Findings 3, 4, 5, 8, 9 and 10: "תזרים" read as the whole cash flow; "חשבונאי" was both a sub-tab and the books
+    card's basis; the line under the billing forecast's title said a month with no fallback; the legend of the rows outside
+    the table did not say the revenue's months count them; "חשבונאי" did not name its two small cards; and the charges in
+    "חריג, לבדיקה" are said under the billing forecast too."""
+    w = sm.summary_words(TODAY)
+    items = {x["term"]: x["text"] for p in sm.summary_legend(TODAY) for x in p["items"]}
+    cash, books = items[sm.BASIS_CASH], items[sm.BASIS_BOOKS]
+    assert "תזרים מלא הוא כל הכסף שנכנס ויוצא בפועל" in cash and "ההוצאות עוד לא כאן" in cash
+    assert 'והכרטיסים "%s" ו"%s"' % (w["receipts"], w["books"]) in books
+    assert w["revenue_books_basis"] == "לפי תאריך המסמך." and sm.BASIS_BOOKS not in w["revenue_books_basis"]
+    assert "(ובלעדיו, החודש שב-B2B2C Month)" in w["bill_about"]
+    outside, = [x for x in items.values() if x.startswith("מתחת לטבלה, כשיש בהן משהו")]
+    assert 'מתחת ל"%s" גם כמה שורות יש בכל אחת.' % w["months"] in outside
+    apart, = [x for k, x in items.items() if k.startswith("חיובים שעוד לא חויבו ב")]
+    assert 'מתחת ל"%s" ומתחת ל"%s"' % (w["expected"], w["bill"]) in apart
 
 
 def test_a_company_is_listed_by_revenue_debt_or_what_is_to_be_demanded_and_carries_its_own_figures():
@@ -658,7 +790,9 @@ def test_a_company_chosen_reads_the_figures_the_whole_would_have_with_its_charge
         assert c["buckets"] == {b["key"]: {k: b[k] for k in ("money", "count", "no_terms")} for b in alone["buckets"]}
         assert c["last_year"] == alone["last_year"] is None and c["notes_said"] == alone["notes_said"]
         assert {k: c["notes"][k] for k in c["notes"]} == {k: alone["notes"][k] for k in c["notes"]}, c["key"]
-        assert s["ranges"][c["key"]] == alone["ranges"]["*"] and c["to_be_months"] == alone["to_be_months"]
+        assert s["ranges"][c["key"]] == alone["ranges"]["*"]
+        assert c["bill"]["cells"] == alone["bill"]["cells"] and c["bill"]["no_amount"] == alone["bill"]["no_amount"]
+        assert c["bill"]["lines"] == alone["customers"][0]["bill"]["lines"] and c["bill"]["said"] == alone["bill"]["said"]
         assert [(m["key"], m["b2b"], m["open"], m["late"]) for m in c["months"]] == [
             (m["key"], m["b2b"], m["open"], m["late"]) for m in alone["months"]]
         assert [(x["key"], x["b2b"], x["open"], x["late"]) for x in c["months_outside"]] == [
@@ -879,7 +1013,7 @@ LABELS = ("tab", "vat_note", "company", "all_companies", "no_company", "revenue"
           "by_customer", "all_invoices", "due", "all_due", "until", "col_company", "col_terms", "col_count",
           "col_money", "col_late", "col_next_due", "passed", "col_ref", "col_month", "col_open", "col_days", "no_ref",
           "no_month", "partial", "partial_unknown", "total", "months", "col_month_table", "col_b2b", "col_students",
-          "col_total", "col_open_month", "col_open_late", "now", "year_total", "to_be_line", "small_vouchers",
+          "col_total", "col_open_month", "col_open_late", "now", "year_total", "small_vouchers",
           "vouchers_balance", "vouchers_approved", "refunds", "receipts", "receipts_oldest", "books", "books_students",
           "books_companies", "books_documents", "amount_with_vat", "books_unclear", "no_terms_short", "receipts_late_one",
           "receipts_late", "vouchers_apart", "inv_title", "inv_count", "inv_money",
@@ -896,12 +1030,16 @@ LABELS = ("tab", "vat_note", "company", "all_companies", "no_company", "revenue"
           # 09.12: the forecast and the month cut (tests/test_desk_summary_forecast.py)
           "forecast", "fc_past", "fc_ahead", "fc_students", "fc_to_be", "cut", "cut_all",
           # 15.12: the books' revenue at the tab's head (rule 17)
-          "revenue_books")
+          "revenue_books",
+          # 16.12: the two sub-tabs, the months drawn twice, the billing forecast (rule 18; Pini, Nadav)
+          "sub_accounting", "sub_cash", "months_debts", "bill", "bill_past", "no_amount")
 SENTENCES = ("boxes_about", "months_about", "vouchers_not_in", "days", "legend_about", "empty", "empty_run", "rows",
              "inv_about", "rev_about", "rev_missing", "rev_no_total", "forecast_about", "cut_wait", "cut_failed", "cut_again",
              "fc_empty", "cut_none_company",
              # 15.12: how each revenue card counts, a line of its own (rule 17; its terms are the legend's, BASES)
-             "revenue_basis", "revenue_basis_company", "revenue_books_basis")
+             "revenue_basis", "revenue_basis_company", "revenue_books_basis",
+             # 16.12: the two sub-tabs (rule 18)
+             "months_debts_about", "months_about_company", "bill_about", "bill_empty", "bill_empty_company")
 
 
 def test_every_word_the_page_draws_is_a_term_of_the_summarys_own_legend():
@@ -971,8 +1109,13 @@ def test_the_usage_vocabulary_keeps_the_summarys_tab_and_its_closed_words():
             for word in words:
                 assert usage._value_ok(key, word), (kind, key, word)
                 good.append({"k": kind, "t": 10, "tab": "summary", "st": "", "d": {key: word}})
+    # 16.12: every event of the tab carries its sub-tab as `st`, and a sub-tab pressed is a `state` event
+    assert usage.SUMMARY_SUBS == tuple(k for k, _w in sm.SUBS)
+    good += [dict(e, st=sub) for e in good for sub in usage.SUMMARY_SUBS]
+    good += [{"k": "state", "t": 11, "tab": "summary", "st": sub} for sub in usage.SUMMARY_SUBS]
     rows, refused = usage.clean_batch({"desk": "finance", "session": "kqjwhxgyfzdtsuae", "events": good}, 7)
     assert refused == 0 and len(rows) == len(good) and {r["tab"] for r in rows} == {"summary"}
+    assert {r["state"] for r in rows} == {""} | set(usage.SUMMARY_SUBS)
     bad = [{"k": "sum_company", "t": 1, "tab": "summary", "d": {"pick": "A1"}},             # never which company
            {"k": "sum_company", "t": 1, "tab": "summary", "d": {"pick": "5097721228"}},
            {"k": "sum_due", "t": 1, "tab": "summary", "d": {"first": "2026-12", "last": "m1", "by": "box"}},
@@ -998,6 +1141,9 @@ def test_the_usage_doc_names_the_summarys_tab_kinds_and_words():
     for kind, details in usage.SUMMARY_WORDS.items():
         for words in details.values():
             assert set(words) <= set(re.findall(r"`([a-z0-9_]+)`", rows["`%s`" % kind])), kind
+    # the sub-tabs (16.12): named where `state` is, and in the `state` kind's line
+    head = text.split("## 1.")[1].split("|")[0]
+    assert all("`%s`" % sub in head and "`%s`" % sub in rows["`state`"] for sub in usage.SUMMARY_SUBS)
 
 
 # ---- 8. the hostile review of 02.12: each confirmed finding with its test ------------------------------------------------
@@ -1065,7 +1211,8 @@ def test_review_a_charge_not_billed_in_exception_is_in_no_sum_and_said_in_a_note
     # the legend says it where it says what is "עוד יידרש", and lists it under what is not in
     texts = {x["term"]: x["text"] for p in s["legend"] for x in p["items"]}
     revenue = texts[" · ".join(s["words"][k] for k in ("revenue", "revenue_b2b", "revenue_students", "revenue_month"))]
-    assert 'הוא ב"עוד יידרש", חוץ מחיוב ב"חריג, לבדיקה", שלא נספר כאן ונאמר מתחת ל"עוד צפוי להיגבות".' in revenue
+    assert ('הוא ב"עוד יידרש", חוץ מחיוב ב"חריג, לבדיקה", שלא נספר כאן ונאמר מתחת ל"עוד צפוי להיגבות" ומתחת ל"%s".'
+            % s["words"]["bill"]) in revenue
     apart = next(p for p in s["legend"] if p["title"] == "מה לא נכנס")
     assert any(x["term"] == 'חיובים שעוד לא חויבו ב"חריג, לבדיקה"' for x in apart["items"])
 
@@ -1126,11 +1273,12 @@ def test_review_what_is_to_be_demanded_with_no_month_is_said_as_the_months_say_i
     """Finding 12: a charge to be demanded with neither date was "ללא מועד" on the line under the months, which call the
     same condition "ללא חודש" - while the box "ללא מועד" holds the debts with no demand day, a month or not."""
     s = part()
-    last = s["to_be_months"][-1]
+    last = s["bill"]["columns"][-1]
     assert (last["key"], last["label"]) == ("no_month", sm.NO_MONTH_WORD) == ("no_month", s["months_outside"][2]["label"])
-    assert sm.NO_DATE_BOX not in [x["label"] for x in s["to_be_months"]]
-    text = next(x["text"] for p in s["legend"] for x in p["items"] if x["term"] == s["words"]["to_be_line"])
-    assert 'ב"ללא חודש"' in text and sm.NO_DATE_BOX not in text
+    assert sm.NO_DATE_BOX not in [x["label"] for x in s["bill"]["columns"]]
+    # since 16.12 the line under the months is the billing forecast (rule 18), its legend's entry the one that says it
+    text = _legend_of(s, s["words"]["bill"])
+    assert '"ללא חודש"' in text and sm.NO_DATE_BOX not in text
 
 
 def _legend_of(s: dict, word: str) -> str:
@@ -1154,7 +1302,7 @@ def test_review_the_legend_says_all_that_a_company_chosen_takes_off_the_tab():
     s = part()
     w = s["words"]
     company = _legend_of(s, w["company"])
-    for gone in ("הסטודנטים והשוברים", w["amount_with_vat"], "ארבעת המספרים הקטנים", "פערים מול חשבשבת"):
+    for gone in ("הסטודנטים והשוברים", w["amount_with_vat"], "והמספרים הקטנים", "פערים מול חשבשבת"):
         assert gone in company, gone
     # QA 03.12: what is said under the figures stays, the company's own (its line carries its notes)
     assert "וגם מה שכתוב מתחת למספרים שלמעלה הוא שלה" in company and "וההערות" not in company
