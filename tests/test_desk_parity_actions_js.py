@@ -594,7 +594,7 @@ def test_a_written_row_shows_a_later_change_of_one_column_while_another_is_still
               body_of([refund_row()]), {"1": sc_item("1")}, answers={"POST /api/desk/refresh": [later, later, later]})
     import html as h
     page = h.unescape(out["steps"][2]["html"])
-    assert "<dt>סכום החזר</dt><dd><bdi>700.00 ₪</bdi></dd>" in page and "<bdi>500.00 ₪</bdi>" not in page
+    assert "<dt>סכום החזר</dt><dd><bdi class=\"fin-nw\">700.00 ₪</bdi></dd>" in page and "<bdi class=\"fin-nw\">500.00 ₪</bdi>" not in page
     assert "נשמר, מתעדכן" in page and fd.PAY[fd.P_PART] in page          # the status, still behind, is covered
 
 

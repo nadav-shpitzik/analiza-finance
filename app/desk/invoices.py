@@ -34,7 +34,13 @@ Money is Decimal, as text in the answer (view.json_safe); nothing is stored or l
 THE SUMMARY'S MONTHS (07.12, Chava for Pini: "כל חודש כמה יצאו חשבוניות ללקוחות עסקים וכמה לסטודנטים בסיכום
 הפיננסי"): `series`, counts and sums only, per part and per month of the summary's table (app/desk/summary.py
 `table_months`, which reaches back to January of the year before, past these twelve). Computed in the same pass as the
-months above, each document placed by the same rules 1-4 (`_placed`), so a month both hold is the same numbers in both.
+months above, each document placed by the same rules 1-4 (`_placed`), so a month both hold is the same numbers in both -
+but for a document of a million ₪ or more before VAT (cards.OUTLIER, `outlier`; backlog 0351, 16.12): it is out of the
+series' cells and in `outliers`, the same sums of those documents alone, per part and month, so the summary says it under
+its table. One typed a thousand times over (the deep check of 02.12) made its month's cell many times the month's real
+invoices, and the credit that undoes it names another invoice, so no rule pairs the two (a pair by amount alone is no
+rule: the docs repo's alignment with the books of 03.12, §16.4). The cells and `outliers` together are every document,
+as the month's revenue report counts them (tests/test_desk_revenue.py holds the two equal).
 """
 
 from __future__ import annotations
@@ -44,7 +50,7 @@ from decimal import Decimal
 from typing import Optional
 
 from ..books.doctypes import VALID_STATUS, role
-from ..recon.cards import (INVOICE, INVOICE_RECEIPT, day_of, money_of, norm_key, number_of, side_of, type_name,
+from ..recon.cards import (INVOICE, INVOICE_RECEIPT, day_of, money_of, norm_key, number_of, outlier, side_of, type_name,
                            vouchers_apart)
 from .view import HE_MONTHS
 
@@ -190,10 +196,12 @@ def by_month(documents: list, sides: dict, keys: dict, today: date, b2b_cited: O
     as a student's: on a card no Account names it is unclear (the review of 30.11: a company's invoice-receipt on a card
     keyed by a masked ח.פ reached a member of Student Charge alone, its number, name and amount). `series_months`: the
     summary's months, and "series" their sums per part of SERIES_PARTS ({month: sums with `net_*`}, no document), with
-    `outside` (each part's `undated` and `later`, the same counts as the totals')."""
+    `outside` (each part's `undated` and `later`, the same counts as the totals') and `outliers` (the same shape, of the
+    documents of cards.OUTLIER or more alone, which the parts' cells leave out: the module's last paragraph)."""
     b2b_cited = b2b_cited or set()
     months = months_back(today)
     series = {p: {m: _sums() for m in series_months or ()} for p in SERIES_PARTS}
+    outliers = {p: {m: _sums() for m in series_months or ()} for p in SERIES_PARTS}
     parts = {p: {m: dict(_sums(), month=m, label=label_of(m), documents=[]) for m in months} for p in BASIS}
     vouchers = {m: _sums() for m in months}
     unclear = {m: _sums() for m in months}
@@ -208,7 +216,7 @@ def by_month(documents: list, sides: dict, keys: dict, today: date, b2b_cited: O
         kind, where, m = placed
         amounts = _amounts(d)
         if where in series and m in series[where]:
-            _add(series[where][m], kind, amounts)
+            _add((outliers if outlier(d) else series)[where][m], kind, amounts)
         if m not in vouchers:
             if where in outside and (m is None or m > months[0]):
                 outside[where]["undated" if m is None else "later"] += 1
@@ -246,4 +254,5 @@ def by_month(documents: list, sides: dict, keys: dict, today: date, b2b_cited: O
             "unclear": {"months": {m: _net(unclear[m], "excl") for m in months},
                         "totals": dict(_net(unclear_total, "excl"), **outside["unclear"])},
             "series": {"months": list(series_months or ()), "outside": outside,
+                       "outliers": {p: {m: _net(sums, "excl") for m, sums in outliers[p].items()} for p in SERIES_PARTS},
                        **{p: {m: _net(sums, "excl") for m, sums in series[p].items()} for p in SERIES_PARTS}}}

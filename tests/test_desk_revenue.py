@@ -15,6 +15,7 @@ from app.desk import books as db
 from app.desk import revenue as rv
 from app.desk import summary as sm
 from app.desk import view as fd
+from app.recon import cards
 from tests.desk_fixtures import b2, sc, snap
 from tests.test_desk_books import AS_OF, copy, doc, run
 from tests.test_desk_invoices import KEYS
@@ -472,7 +473,7 @@ def _random_copy(seed: int) -> list:
         n += rnd.randint(1, 3)
         card, name = rnd.choice(cards)
         t = rnd.choice([1, 2, 2, 2, 3, 31, 78, 88])
-        total = D(rnd.choice(["4000", "1180", "590", "11800", "0", "-236", "3540.5"]))
+        total = D(rnd.choice(["4000", "1180", "590", "11800", "0", "-236", "3540.5", "25488000", "-1180000"]))
         excl = None if rnd.random() < 0.05 else (total / D("1.18")).quantize(D("0.01"))
         day = None if rnd.random() < 0.03 else (date(2026, 1, 1) + timedelta(days=rnd.randint(0, 360))).isoformat()
         d = doc(n, total=None if rnd.random() < 0.03 else str(total), day=day, doc_type=t, card=card, name=name,
@@ -487,7 +488,13 @@ def test_oracle_every_month_is_its_documents_and_ties_to_the_invoices_by_month(s
     docs = _random_copy(seed)
     part, _v, _r = run([], docs, keys=KEYS)
     series = part["invoices"]["series"]
+    big = series["outliers"]
     sides = {"b2b": ("companies", "vouchers"), "students": ("students",), "unclear": ("unclear",)}
+
+    def every(p: str, month: str, field: str):
+        """A part's month in the series, its cell and the documents of a million ₪ or more it leaves out (0351)."""
+        return series[p][month][field] + big[p][month][field]
+
     for month, rep in part["month_report"]["by_month"].items():
         listed = rep["documents"]
         assert rep["count"] == len(listed) == len({e["number"] for e in listed})
@@ -501,12 +508,15 @@ def test_oracle_every_month_is_its_documents_and_ties_to_the_invoices_by_month(s
                     assert lines[line][basis] == sum((e[basis] for e in xs if e[basis] is not None), D("0"))
                     assert lines[line]["no_" + basis] == sum(1 for e in xs if e[basis] is None)
             inv_count = lines["invoice_receipts"]["count"] + lines["invoices"]["count"]
-            assert inv_count == sum(series[p][month]["count"] for p in parts)
-            assert lines["credits"]["count"] == sum(series[p][month]["credits"] for p in parts)
+            assert inv_count == sum(every(p, month, "count") for p in parts)
+            assert lines["credits"]["count"] == sum(every(p, month, "credits") for p in parts)
             assert lines["invoice_receipts"]["excl"] + lines["invoices"]["excl"] == sum(
-                series[p][month]["total_excl"] for p in parts)
-            assert -lines["credits"]["excl"] == sum(series[p][month]["credits_excl"] for p in parts)
-            assert lines["net"]["excl"] == sum(series[p][month]["net_excl"] for p in parts)
+                every(p, month, "total_excl") for p in parts)
+            assert -lines["credits"]["excl"] == sum(every(p, month, "credits_excl") for p in parts)
+            assert lines["net"]["excl"] == sum(every(p, month, "net_excl") for p in parts)
+            # the cells hold no document of a million ₪ or more, and `outliers` only such documents (0351)
+            big_ones = [e for e in mine if e["excl"] is not None and abs(e["excl"]) >= cards.OUTLIER]
+            assert sum(big[p][month]["count"] + big[p][month]["credits"] for p in parts) == len(big_ones)
         assert sum(c["excl"] for c in rep["b2b"]["customers"]) == rep["b2b"]["net"]["excl"]
         assert sum(s["excl"] for s in rep["split"]) == rep["total_excl"]
         assert all(e["kind"] != "credit" or e["mark"] in rv.MARKS for e in listed)

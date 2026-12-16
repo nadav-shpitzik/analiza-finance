@@ -564,7 +564,7 @@ def test_qa_each_note_is_drawn_under_the_figure_it_qualifies_and_none_at_the_foo
     w, apart = s["words"], s["vouchers"]["apart"]
     assert apart and [p["key"] for p in apart] == ["submitted", "not_submitted"]
     apart_line = '<span class="fin-sum-lab">%s</span>: %s' % (w["vouchers_apart"], " · ".join(
-        "<bdi>%s</bdi> <bdi>%s</bdi>" % (p["label"], money(p["money"])) for p in apart))
+        "<bdi>%s</bdi> <bdi class=\"fin-nw\">%s</bdi>" % (p["label"], money(p["money"])) for p in apart))
     assert figure_said(html) == [said["revenue"], s["revenue_books"]["notes_said"], said["debts"], [apart_line] + said["expected"]]
     assert said["debts"] and said["expected"] and "fin-sum-notes" not in html
     # a company chosen: its own sentences under its own figures (A1 holds 3, partly paid with no amount paid, and 21, a
@@ -666,7 +666,7 @@ def test_no_amount_on_the_tab_is_made_in_the_page(page_view):
     cases = [case(company=k, first=f, last=l, view=v, open_={c["key"]: True for c in s["customers"]})
              for k in ("", "A1", "A2") for f, l in runs(keys)[::4] for v in ("by_customer", "all_invoices")]
     for html in render(cases, page_view):
-        drawn = [text_of(x) for x in re.findall(r"<bdi>([^<]*₪)</bdi>", tab_body(html))]
+        drawn = [text_of(x) for x in re.findall(r"<bdi class=\"fin-nw\">([^<]*₪)</bdi>", tab_body(html))]
         assert drawn and not [x for x in drawn if x not in known], [x for x in drawn if x not in known]
 
 
@@ -1383,7 +1383,7 @@ def test_qa_the_debts_total_is_drawn_in_the_weight_of_its_rows(page_view):
     html, = render([case()], page_view)
     tbl = table(html, "debts")
     assert re.search(r'<tr class="fin-rowbtn[^"]*" data-sum-row="A1".*?<td class="k-sum-money n"><b>', tbl, re.S)
-    assert re.search(r'<tfoot>.*?<td class="k-sum-money n"><b><bdi>', tbl, re.S)
+    assert re.search(r'<tfoot>.*?<td class="k-sum-money n"><b><bdi class="fin-nw">', tbl, re.S)
 
 
 def test_qa_a_month_to_be_demanded_and_its_amount_are_apart_by_a_colon(page_view):

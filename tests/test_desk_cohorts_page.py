@@ -90,7 +90,7 @@ def test_the_list_has_the_switch_and_the_view_draws_the_servers_figures_in_the_t
     # the view: no tiles of the payments, its own figures - changed deliberately (QA 26.11, 2): in the table's order, and
     # "אושר - ממתין לתשלום", the first part, the one tinted (it was the first figure, the balance after it)
     assert "fin-states" not in cohorts and "fin-cohorts-t" in cohorts
-    figs = re.findall(r'<div( class="fin-hi")?><dt(?: title="[^"]*")?>([^<]+)</dt><dd><bdi>([^<]+)</bdi>', cohorts)
+    figs = re.findall(r'<div( class="fin-hi")?><dt(?: title="[^"]*")?>([^<]+)</dt><dd><bdi class="fin-nw">([^<]+)</bdi>', cohorts)
     # Gemini's review of 26.11: "שולם בפועל" stays Chava's word, and says what it is when it is pointed at, in the figure and
     # in the table's head alike
     assert cohorts.count('<dt title="%s">%s</dt>' % (ch.PAID_TITLE, ch.PAID_WORD)) == 1

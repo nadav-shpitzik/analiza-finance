@@ -251,6 +251,10 @@
  *      period by either (scFilter, the server's in_period), and an amount of another period is drawn grey with when it
  *      counted (`PERIOD_SHOWN`, otherPeriod); a period's list that holds a refund of the period shows "הוחזרו" beside
  *      "סכום ששולם" (`period_refunded`). The figures, the tiles and the totals row are the server's, by the same rule.
+ * Backlog 0351 (16.12): an amount drawn by `money` or `money2` is one unbreakable piece (`fin-nw`), so its ₪ never ends
+ *      up alone on the next line (QA 16.12: "8,051" under "עוד צפוי להיגבות" and its ₪ below it); the lines under the
+ *      summary's invoices issued draw their amounts so too, among them a document of a million ₪ or more, which the
+ *      server leaves out of the table's months and says there with its months.
  *
  * Drawn by desk.js on the board view, into #fin-root, from /api/desk - which answers a tab only to
  * the members of the board it reads. This file adds no money up: every amount comes from the server's one
@@ -397,8 +401,9 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c];
     });
   }
-  function money(n) { return "<bdi>" + NF.format(Math.round(num(n))) + " ₪</bdi>"; }
-  function money2(n) { return "<bdi>" + NF2.format(num(n)) + " ₪</bdi>"; }
+  /* an amount and its ₪ on one line (backlog 0351, QA 16.12: "8,051" at a line's end and its ₪ on the next) */
+  function money(n) { return "<bdi class=\"fin-nw\">" + NF.format(Math.round(num(n))) + " ₪</bdi>"; }
+  function money2(n) { return "<bdi class=\"fin-nw\">" + NF2.format(num(n)) + " ₪</bdi>"; }
   function ltr(s) { return s ? "<bdi dir=\"ltr\">" + esc(s) + "</bdi>" : ""; }
   function d(iso) { if (!iso) { return ""; } var p = iso.slice(0, 10).split("-"); return p[2] + "." + p[1] + "." + p[0].slice(2); }
   function plural(n, one, many) { return n === 1 ? one : NF.format(n) + " " + many; }
@@ -3199,7 +3204,7 @@
       mine.map(row).join("");
     var foot = mine.length || !s.cut ? "<tfoot><tr class=\"fin-total\">" + cells(w.year_total, p.months_total) + "</tr></tfoot>" : "";
     var apart = p.apart.map(function (a) {
-      return "<p>" + esc(a.said) + (a.money != null ? ": " + esc(amountText(a.money)) : "") + ".</p>";
+      return "<p>" + esc(a.said) + (a.money != null ? ": " + money2(a.money) : "") + ".</p>";
     }).join("");
     return panel(head + "<div class=\"fin-tw\" data-list=\"" + esc(listKey() + "#sum-issued") + "\"><table class=\"fin-t fin-sum-t fin-sum-issued\"><thead>" +
       head2 + "</thead><tbody>" + body + "</tbody>" + foot + "</table></div>" +

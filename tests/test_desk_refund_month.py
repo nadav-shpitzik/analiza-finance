@@ -221,7 +221,7 @@ def test_the_page_draws_an_amount_of_another_period_grey_saying_where_it_is_coun
     assert cells_of(octo, "2")["refunded"].startswith(grey % ("הוחזר", "דצמבר 2026"))
     assert "fin-otherp" not in cells_of(octo, "6")["refunded"]
     # the list of the period shows its refunds beside what came in, so a payment listed for its refund says why it is there
-    assert "הוחזרו" in heads_of(dec) and cells_of(dec, "2")["period_refunded"] == "<bdi>4,000.00 ₪</bdi>"
+    assert "הוחזרו" in heads_of(dec) and cells_of(dec, "2")["period_refunded"] == "<bdi class=\"fin-nw\">4,000.00 ₪</bdi>"
     assert cells_of(dec, "7")["period_refunded"] == '<span class="fin-subtle">-</span>'
     # no period chosen, or a search (over every period): every amount as it is, and the list's own columns
     assert "fin-otherp" not in every and "fin-otherp" not in searched

@@ -263,7 +263,9 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   also for "ייצוא לאקסל עם ת.ז", D4, into that file alone), kept in the page's memory and sent nowhere; a read on its way shows its own spinner in its cell, and nothing of the page covers the
   desk (`READING`; QA 26.11: the grey on the visit's first details is monday's, around the view, on its first monday.api). A failed "רענון" keeps the desk and what was typed, and says so beside the reading's time
   until the next reading (`REFRESH_FAILED`, D4's review); a "not yet" (429) is a flash counted down to the wait's end, and
-  gone with it (`flashWait`, QA 26.11). An amount struck through says why on hover ("לא נספר: הסטטוס אינו מציין שהתקבל כסף"). A pending
+  gone with it (`flashWait`, QA 26.11). An amount struck through says why on hover ("לא נספר: הסטטוס אינו מציין שהתקבל כסף"). Every amount
+  `money` or `money2` draws is one unbreakable piece (`<bdi class="fin-nw">`; backlog 0351, QA 16.12: its ₪ wrapped alone
+  to the next line), held on every tab at both widths by a browser test (tests/test_desk_summary_invoices.py). A pending
   receipt ("שולם, קבלה לטיפול") is a queue: its list is the oldest first, on the page and in the file alike (view.py
   `B2C_SORT`, finance.js `SC_SORT`, held together by tests/test_desk_parity_js.py), and beside its date, in every list, and in its
   details it says how long it has waited from that date (`waitedText`: "ממתין 14 ימים", red from a week on, `WAIT_LATE_DAYS`;
@@ -524,7 +526,13 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   pass and the same placement, `_placed`, as the tabs' months, over the table's months, which reach past their twelve);
   each year's total, None with a month the part does not hold; what no cell holds said under the table (`apart`,
   `INV_APART`: the credits of each side, the unclear cards, no total, no date, after the month); `none`/`error` say why,
-  `off` is None. Counts and sums only: no document leaves in it. Its own legend and words (`summary_legend`,
+  `off` is None. A document of a million ₪ or more before VAT, either sign (`cards.OUTLIER`, `outlier`; backlog 0351,
+  16.12: an invoice typed a thousand times over made its month's cell many times the month's real invoices, and the
+  credit undoing it names another invoice, so nothing pairs them) is in no cell and no other line: `series` holds it in
+  `outliers`, and each side's invoices and credits of that size are a line of their own with their months and their sum
+  (`INV_OUTLIER_FIELDS`, `INV_BIG`); the cells and `outliers` together are every document, as the month's revenue report
+  counts them, and the books' revenue card (rule 17) counts them all. The tabs' months keep them (the companies' months in
+  two sides say one as the gap `outlier`). Counts and sums only: no document leaves in it. Its own legend and words (`summary_legend`,
   `summary_words`: every label a term, and the legend's own line `legend_about`). Its notes are counted (`notes`) and said
   under the figure each qualifies (`notes_said`, {revenue, debts, expected}, `NOTE_SAID`: a billed charge with no amount
   under the revenue; a partly paid one counted whole and an unknown payment label under the debts; what is not billed yet

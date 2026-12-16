@@ -269,7 +269,7 @@ def test_a_refunds_two_dates_are_side_by_side_in_its_details_and_the_legal_one_h
     assert "<td class=\"k-planned\">15.11.26</td>" in refund
     # a "לא שולם" row's typed amount is shown struck through, never as money - and why, on hover (changed deliberately,
     # QA 26.11, F: the title named the status only); an old refund has no dates to show
-    assert ('<s class="fin-subtle" title="לא נספר: הסטטוס אינו מציין שהתקבל כסף (סטטוס תשלום &quot;לא שולם&quot;)"><bdi>2,500.00 ₪'
+    assert ('<s class="fin-subtle" title="לא נספר: הסטטוס אינו מציין שהתקבל כסף (סטטוס תשלום &quot;לא שולם&quot;)"><bdi class=\"fin-nw\">2,500.00 ₪'
             '</bdi></s>') in plain
     details = plain[plain.index('<tr class="fin-detail">'):]
     # an old refund shows the same refund fields as every refund (QA 2.9), its unknown dates as "-"
@@ -289,7 +289,7 @@ def test_the_aging_table_groups_the_bands_and_ends_with_their_total():
     # partly paid (07.12): no column of its own any more - what is left (500 of 1,000 after 590 with VAT), and the whole
     # 2,000 of one whose paid amount is not typed, are in the bands and in the total with the overdue 1,000
     assert "k-partial" not in html and "שולם חלקית" not in head
-    assert '<td class="n k-open"><b><bdi>3,500.00 ₪</bdi></b></td>' in html
+    assert '<td class="n k-open"><b><bdi class=\"fin-nw\">3,500.00 ₪</bdi></b></td>' in html
     assert "להפקה" not in html and "פתוח לגבייה" not in html
 
 
@@ -474,7 +474,7 @@ def test_an_approved_refund_on_a_status_without_money_shows_in_the_exceptions_wi
     assert '<span class="fin-chip bad">סכום לזיכוי בסטטוס &quot;יש בעיה&quot;</span>' in exc
     assert '<span class="fin-chip bad">סכום החזר בסטטוס &quot;שולם&quot;</span>' in exc
     assert '<span class="fin-chip bad">תאריך החזר בסטטוס &quot;שולם&quot;</span>' in exc
-    assert '<td class="k-to_refund n"><bdi>4,000.00 ₪</bdi></td>' in exc
+    assert '<td class="k-to_refund n"><bdi class=\"fin-nw\">4,000.00 ₪</bdi></td>' in exc
     assert "05.11.26 <span class=\"fin-badtext\">באיחור של 4 ימים</span>" in exc                  # 22.10 + 14 days
     assert "סכום לזיכוי 4,000.00 ₪ בסטטוס תשלום &quot;יש בעיה&quot;: החזר שאושר, ועוד לא סומן" in exc
     assert "החזר לביצוע</span>" not in exc.split("<tbody>")[1].split("fin-detail")[0]    # no chip repeats a state's name
@@ -497,7 +497,7 @@ def test_a_company_without_terms_is_marked_beside_its_due_dates_name_and_arrears
             'תנאי תשלום">אין תנאי תשלום</button>')
     assert '<td class="k-due">31.10.26 %s</td>' % link in overdue
     assert '<td class="k-due">30.10.26 <bdi class="fin-subtle">שוטף+30</bdi></td>' in overdue
-    assert "(מזה <bdi>200,000 ₪</bdi> בחברות בלי תנאי תשלום)" in overdue
+    assert "(מזה <bdi class=\"fin-nw\">200,000 ₪</bdi> בחברות בלי תנאי תשלום)" in overdue
     assert '<td>Fastlane</td><td class="k-terms">%s</td>' % link in aging
     assert 'Fastlane</span> <span class="fin-chip">אין תנאי תשלום</span>' in ledger
     assert '<dt>תנאי תשלום</dt><dd><span class="fin-chip">אין תנאי תשלום</span></dd>' in ledger
@@ -544,10 +544,10 @@ def test_lists_and_details_call_mondays_columns_by_their_titles_and_the_desks_st
     assert '<td class="k-date">06.10.26 <span class="fin-subtle">(לפי תאריך יצירה)</span></td>' in all_sc
     # "ליד מקור" was added by QA 2.5 and left on 17.11 (Nadav: "זה לא אומר לה כלום ולא משנה")
     assert "<dt>ליד מקור</dt>" not in all_sc and "שם מהליד" not in all_sc
-    assert "<b>סכום לזיכוי <bdi>1,000.00 ₪</bdi></b>" in refund and "להחזיר" not in refund
+    assert "<b>סכום לזיכוי <bdi class=\"fin-nw\">1,000.00 ₪</bdi></b>" in refund and "להחזיר" not in refund
     assert '<th class="k-b2state">שיבוץ</th>' in all_b2 and ">מצב<" not in all_b2 + all_sc
     assert '<h3 class="fin-dx-h">עסקה <span class="fin-dx-name">עסקה D1</span></h3>' in all_b2
-    assert "<dt>סטטוס</dt><dd>בהרצה ללא חוזה</dd><dt>שווי עסקה</dt><dd><bdi>96,000.00 ₪</bdi></dd>" in all_b2
+    assert "<dt>סטטוס</dt><dd>בהרצה ללא חוזה</dd><dt>שווי עסקה</dt><dd><bdi class=\"fin-nw\">96,000.00 ₪</bdi></dd>" in all_b2
     assert "<dt>Account משלם</dt><dd>לקוח A1</dd>" in all_b2 and "סטטוס העסקה" not in all_b2
     assert '<span class="fin-chip q">החברה אינה Account משלם בעסקה</span>' in to_bill and "לא ה-Account" not in to_bill
 
@@ -768,18 +768,18 @@ def test_the_open_balance_holds_what_is_left_of_a_partly_paid_charge_before_vat_
                              {"tab": "b2b", "b2": {"state": "partial", "view": "list", "customer": "", "open": {"2": True}}}],
                             [sc(1)], rows)
     fig = re.search(r"<dt>יתרה פתוחה</dt><dd>(.*?)</dd>", every).group(1)
-    assert fig.startswith("<bdi>8,763 ₪</bdi>") and "חלקית" in fig
+    assert fig.startswith("<bdi class=\"fin-nw\">8,763 ₪</bdi>") and "חלקית" in fig
     assert "כולל חיוב אחד ששולם חלקית בלי סכום ששולם (כולל מע&quot;מ): נספר בכל הסכום שלו" in fig
     assert "לא כולל חיובים ששולמו חלקית" not in every
     tile = re.search(r'data-b2state="partial"[^>]*>(.*?)</button>', every, re.S).group(1)
     assert "יתרה לגבייה" not in tile or 'ללא מע"מ' in tile.replace("&quot;", '"')
     partial = partial.replace("&quot;", '"')
-    assert 'יתרה לגבייה <bdi>5,762.71 ₪</bdi></b> <small>ללא מע"מ</small>' in partial
+    assert 'יתרה לגבייה <bdi class=\"fin-nw\">5,762.71 ₪</bdi></b> <small>ללא מע"מ</small>' in partial
     assert 'יתרה לגבייה (ללא מע"מ)' in partial and "יתרה לגבייה (כולל" not in partial and "<small>כולל מע" not in partial
     # with every partly paid charge's paid amount typed, the figure says nothing of them
     once, = render([{"tab": "b2b", "b2": {"state": "", "view": "list", "customer": "", "open": {}}}], [sc(1)], rows[:2])
     fig = re.search(r"<dt>יתרה פתוחה</dt><dd>(.*?)</dd>", once).group(1)
-    assert fig == "<bdi>6,763 ₪</bdi>", fig
+    assert fig == "<bdi class=\"fin-nw\">6,763 ₪</bdi>", fig
 
 
 def test_the_aging_files_headers_are_the_pages_for_the_same_companies(desk, monkeypatch):  # noqa: F811

@@ -56,6 +56,12 @@ KEY_MASK = "#"
 # a card a document's side is judged by when its key names none: its name, after this prefix - which holds KEY_MASK, so it
 # is never a card's key (`card_of`) and never an Account's (`account_keys_of`)
 NAME_CARD = "#name:"
+# a document of a million ₪ or more before VAT, either sign (`outlier`): said where it is counted, never summed silently.
+# The deep check of 02.12 found one whose quantity was typed a thousand times over, and the credit that undoes it names
+# another invoice, so nothing pairs them (backlog 0351). The companies' months in two sides say it as a gap
+# (app/desk/b2b_books.py); the summary's invoices issued by month leave it out of their cells and say it under the table
+# (app/desk/invoices.py `series`, app/desk/summary.py rule 13)
+OUTLIER = Decimal("1000000")
 
 
 # ---- small readers ---------------------------------------------------------------------------------------------------
@@ -66,6 +72,13 @@ def money_of(v: Any) -> Optional[Decimal]:
         return Decimal(str(v))
     except Exception:  # noqa: BLE001 - not an amount
         return None
+
+
+def outlier(doc: dict) -> bool:
+    """Whether a document's total before VAT is OUTLIER or more, either sign. One with no such total never is: its size
+    is not known, and it is summed nowhere (it is counted as having no total)."""
+    size = money_of(doc.get("total_excl"))
+    return size is not None and abs(size) >= OUTLIER
 
 
 def number_of(doc: dict) -> Optional[str]:

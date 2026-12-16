@@ -459,7 +459,7 @@ def test_a_row_found_by_a_field_its_list_does_not_show_says_which_and_what_it_ho
     found = lambda page, rid: re.findall(r'<span class="fin-found">(.*?)</span>$', cells_of(page, rid).get(
         "student", cells_of(page, rid).get("charge", "")))
     # the general columns show what was paid, not the refund: which field found the row, and its value
-    assert found(pages[0], "3107") == ["נמצא לפי: הוחזרו <bdi>976.19 ₪</bdi> · סכום לזיכוי <bdi>976.19 ₪</bdi>"]
+    assert found(pages[0], "3107") == ["נמצא לפי: הוחזרו <bdi class=\"fin-nw\">976.19 ₪</bdi> · סכום לזיכוי <bdi class=\"fin-nw\">976.19 ₪</bdi>"]
     # "החזר בוצע" shows "הוחזרו": nothing to say
     assert found(pages[1], "3107") == [] and "fin-found" not in pages[1]
     # a cohort's title shows only on hover: the row says it was found by its cohort
@@ -467,7 +467,7 @@ def test_a_row_found_by_a_field_its_list_does_not_show_says_which_and_what_it_ho
     # found by its name, which the row shows: nothing more
     assert "fin-found" not in pages[3]
     # the companies: "סכום ששולם (כולל מע"מ)" is not a column of the general list, and is one of "שולם חלקית"'s
-    assert found(pages[4], "9903") == ['נמצא לפי: סכום ששולם (כולל מע"מ) <bdi>9,000.00 ₪</bdi>']
+    assert found(pages[4], "9903") == ['נמצא לפי: סכום ששולם (כולל מע"מ) <bdi class=\"fin-nw\">9,000.00 ₪</bdi>']
     assert "fin-found" not in pages[5]
     # no search, no mark
     assert "fin-found" not in pages[6]
@@ -528,7 +528,7 @@ def test_a_date_that_was_not_typed_says_by_what_it_is_dated_and_an_empty_value_i
     every, refunded, b2_all = [s["html"] for s in got["steps"]]
     said = '03.11.26 <span class="fin-subtle">(לפי תאריך יצירה)</span>'
     assert fact(detail_of(every, "3101"), "תאריך תקבול") == said
-    assert "שולם <bdi>4,000.00 ₪</bdi> ב-03.11.26 (לפי תאריך יצירה)" in detail_of(every, "3101")
+    assert "שולם <bdi class=\"fin-nw\">4,000.00 ₪</bdi> ב-03.11.26 (לפי תאריך יצירה)" in detail_of(every, "3101")
     assert cells_of(every, "3101")["date"] == said  # the list's cell says it in full too, in its text (not drawn by css)
     dash = '<span class="fin-subtle">-</span>'
     assert cells_of(refunded, "3105")["refund_date"] == dash
@@ -672,9 +672,9 @@ def test_the_totals_say_the_count_of_tasks_by_customer_and_the_sum_of_every_row_
     tasks_at = [c["key"] for c in view()["b2b"]["aging_columns"]].index("tasks")
     assert re.findall(r"<td[^>]*>(.*?)</td>", foot)[tasks_at] == "3"
     head = lambda html: re.search(r'<div class="fin-listhead"><div><h2>.*?</h2><div class="fin-subtle">(.*?)</div>', html).group(1)
-    assert head(b2_all) == '3 חיובים · <bdi>52,500 ₪</bdi> ללא מע"מ'
-    assert head(overdue) == 'חיוב אחד · <bdi>15,000 ₪</bdi> ללא מע"מ'          # a state's own, as before
-    assert head(b2c_all) == "5 תקבולים · <bdi>18,450 ₪</bdi>" and head(tasks) == "3 תקבולים"
+    assert head(b2_all) == '3 חיובים · <bdi class=\"fin-nw\">52,500 ₪</bdi> ללא מע"מ'
+    assert head(overdue) == 'חיוב אחד · <bdi class=\"fin-nw\">15,000 ₪</bdi> ללא מע"מ'          # a state's own, as before
+    assert head(b2c_all) == "5 תקבולים · <bdi class=\"fin-nw\">18,450 ₪</bdi>" and head(tasks) == "3 תקבולים"
     # the companies' "הכל" before its totals land, or when they failed: its count alone
     got = drive(steps=[{"show": {"tab": "b2b", "b2": {"state": "", "view": "list", "customer": "", "open": {}}}}], monday=world(),
                 answers={"GET /api/desk": [{"body": answer()}],
@@ -842,7 +842,7 @@ def test_an_amount_not_counted_is_struck_through_and_says_why_when_pointed_at(st
     html = h.unescape(node(LOAD + "console.log(JSON.stringify(F._render(input.body, input.st)));",
                            {"body": answer(v), "st": {"tab": "b2c", "sc": {"state": "", "period": "", "open": {}}}}))
     cell = re.search(r'<tr class="fin-rowbtn[^"]*" data-row="3101".*?</tr>', html, flags=re.S).group(0)
-    assert '<s class="fin-subtle" title="%s"><bdi>2,500.00 ₪</bdi></s>' % why in cell
+    assert '<s class="fin-subtle" title="%s"><bdi class=\"fin-nw\">2,500.00 ₪</bdi></s>' % why in cell
     assert "לא נספר" not in re.search(r'<tr class="fin-rowbtn[^"]*" data-row="3102".*?</tr>', html, flags=re.S).group(0)
 
 

@@ -259,10 +259,12 @@ def test_the_page_draws_each_month_and_the_years_total_as_the_part_sends_them(pa
                      w["inv_count"], w["inv_money"]]
     assert drawn_rows(tbl) == [line_cells(m["label"], m, w["now"] if m["now"] else "") for m in p["months"]]
     assert foot(tbl) == line_cells(w["year_total"], p["months_total"])
-    # what no cell holds, under the table: each sentence with its money
+    # what no cell holds, under the table: each sentence with its money, an amount on one line with its ₪ (0351)
     out = body[body.index("fin-sum-issued-out"):]
     for a in p["apart"]:
-        assert text_of(a["said"] + ((": " + money2(a["money"])) if a["money"] is not None else "") + ".") in text_of(out), a["key"]
+        money_html = ': <bdi class="fin-nw">%s</bdi>' % money2(a["money"]) if a["money"] is not None else ""
+        said = "".join({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}.get(c, c) for c in a["said"])
+        assert "<p>%s%s.</p>" % (said, money_html) in out, a["key"]
     assert {a["key"] for a in p["apart"]} >= {"credits_b2b", "credits_students", "unclear"}
 
 
@@ -363,3 +365,186 @@ def test_review_0712_an_unclear_cards_invoice_with_no_amount_is_said_never_read_
     apart = {a["key"]: a for a in issued(laid(part, view))["apart"]}
     assert (apart["unclear"]["count"], apart["unclear"]["money"]) == (2, D("4000"))
     assert (apart["no_total"]["count"], apart["no_total"]["money"]) == (1, None)
+
+
+# ---- backlog 0351 (16.12): a document of a million ₪ or more before VAT is in no cell, said under the table with its month ----
+# A quantity typed a thousand times over made a month's cell many times its real invoices, and the credit that undoes it names
+# another invoice, so nothing pairs the two (the alignment of 03.12, §16.4). Synthetic amounts, never the books' own.
+BIG = [company(50690, excl="12000000", total="14160000", day="2026-05-31"),                  # an invoice typed too big
+       company(70690, doc_type=3, excl="12000000", total="14160000", day="2026-05-31")]      # the credit that undoes it
+
+
+def test_0351_a_document_of_a_million_or_more_is_in_no_cell_and_said_under_the_table_with_its_month():
+    plain, view, _r = run([], DOCS, keys=KEYS)
+    part, _v, _r2 = run([], DOCS + BIG, keys=KEYS)
+    before, got = issued(laid(plain, view)), issued(laid(part, view))
+    # every cell, the year's total and every line said before are as they were without the two
+    assert got["months"] == before["months"] and got["months_total"] == before["months_total"]
+    assert by_key(got)["2026-05"]["b2b"] == {"count": 0, "money": D(0)}
+    old = {a["key"]: a for a in before["apart"]}
+    apart = {a["key"]: a for a in got["apart"]}
+    assert {k: apart[k] for k in old} == old
+    # each in a line of its own, its side and kind, with its month and its sum
+    assert set(apart) - set(old) == {"outliers_b2b", "outlier_credits_b2b"}
+    assert (apart["outliers_b2b"]["count"], apart["outliers_b2b"]["money"]) == (1, D("12000000"))
+    assert (apart["outlier_credits_b2b"]["count"], apart["outlier_credits_b2b"]["money"]) == (1, D("12000000"))
+    assert apart["outliers_b2b"]["said"] == "חשבונית אחת של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026)"
+    assert apart["outlier_credits_b2b"]["said"] == "זיכוי אחד של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026)"
+    # in their place among the lines: after the unclear cards', before what has no total
+    assert [a["key"] for a in got["apart"]] == [k for k in sm.INV_APART if k in apart]
+    # this is the summary's table alone: the companies' tab's months keep them, as before 0351 (its months in two sides say
+    # such a document as a gap, `outlier`)
+    may = {m["month"]: m for m in part["invoices"]["months"]}["2026-05"]
+    assert (may["count"], may["credits"], may["total_excl"]) == (1, 1, D("12000000"))
+
+
+def test_0351_every_document_is_in_a_cell_or_a_line_under_the_table_once():
+    """Of each side, the cells, its credits' line and its outliers' lines are every document of the series' months, the
+    month's revenue report's own count: nothing lost, nothing twice. Of every size, every side, both kinds, and on the
+    boundary: a million exactly is out, a million less an agora in."""
+    docs = DOCS + BIG + [
+        company(50691, excl="999999.99", total="1179999.99", day="2026-06-10"),                 # in its cell
+        company(50692, excl="1000000", total="1180000", day="2026-06-11"),                     # out: a million exactly
+        company(50693, card="10091", excl="2500000", total="2950000", day="2026-07-01"),       # the vouchers' card, b2b
+        student(62690, total="2360000", day="2026-08-02"),                                     # a student's, 2M before VAT
+        student(70691, doc_type=3, total="1416000", day="2026-08-03"),                         # a student's credit, 1.2M
+        doc(50694, doc_type=1, day="2026-09-06", card="20009", excl="3000000", total="3540000"),   # an unclear card's
+        doc(70692, doc_type=3, day="2026-09-07", card="20009", excl="1500000", total="1770000"),   # and its credit
+        company(50695, total="-1180000", excl="-1000000", day="2026-10-05")]                   # a type 1 below zero: a credit
+    part, view, _r = run([], docs, keys=KEYS)
+    got = issued(laid(part, view))
+    apart = {a["key"]: a for a in got["apart"]}
+    assert {k: (apart[k]["count"], apart[k]["money"]) for k in apart if "outlier" in k} == {
+        "outliers_b2b": (3, D("15500000")), "outlier_credits_b2b": (2, D("13000000")),
+        "outliers_students": (1, D("2000000")), "outlier_credits_students": (1, D("1200000")),
+        "outliers_unclear": (1, D("3000000")), "outlier_credits_unclear": (1, D("1500000"))}
+    assert apart["outliers_b2b"]["said"].endswith("(מאי 2026, יוני 2026, יולי 2026)")
+    assert apart["outlier_credits_b2b"]["said"] == "2 זיכויים של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026, אוקטובר 2026)"
+    assert apart["outliers_unclear"]["said"].startswith("חשבונית אחת של מיליון ₪ ומעלה בכרטיס שלא ברור של מי הוא")
+    jun = by_key(got)["2026-06"]["b2b"]
+    assert jun == {"count": 1, "money": D("999999.99")}
+    # by side: the cells and the lines under the table are the documents of the year's months, each once
+    reports = part["month_report"]["by_month"]
+    months = [m["key"] for m in got["months"]]
+    for side, cell, credits, out_inv, out_cr in (("b2b", "b2b", "credits_b2b", "outliers_b2b", "outlier_credits_b2b"),
+                                                 ("students", "students", "credits_students", "outliers_students",
+                                                  "outlier_credits_students")):
+        listed = [e for k in months for e in reports[k]["documents"] if e["side"] == side]
+        invoices = [e for e in listed if e["kind"] != "credit"]
+        credits_ = [e for e in listed if e["kind"] == "credit"]
+        assert sum(by_key(got)[k][cell]["count"] for k in months) + apart[out_inv]["count"] == len(invoices), side
+        assert apart.get(credits, {"count": 0})["count"] + apart[out_cr]["count"] == len(credits_), side
+        assert sum((by_key(got)[k][cell]["money"] for k in months), D(0)) + apart[out_inv]["money"] == sum(
+            (abs(e["excl"]) for e in invoices), D(0)), side
+    unclear = [e for k in months for e in reports[k]["documents"] if e["side"] == "unclear"]
+    assert apart["unclear"]["count"] + apart["outliers_unclear"]["count"] == sum(1 for e in unclear if e["kind"] != "credit")
+
+
+def test_0351_a_held_part_a_cut_and_a_part_of_before_0351():
+    part, view, _r = run([], DOCS + BIG, keys=KEYS)
+    # held: said as when current
+    held = issued(laid(part, view, "held", ["copy_stale"]))
+    assert {a["key"] for a in held["apart"]} >= {"outliers_b2b", "outlier_credits_b2b"}
+    # a month cut (rule 15) without May says nothing of it; one with May says it
+    rows = view["summary"]["months"]
+    june_on = [r for r in rows if r["key"] >= "2026-06"]
+    cut = sm.books_invoices(june_on, 2026, part["invoices"], "ok", None, "", cut=True)
+    assert not [a for a in cut["apart"] if "outlier" in a["key"]]
+    may = [r for r in rows if r["key"] == "2026-05"]
+    cut = sm.books_invoices(may, 2026, part["invoices"], "ok", None, "", cut=True)
+    assert {a["key"]: a["count"] for a in cut["apart"] if "outlier" in a["key"]} == {"outliers_b2b": 1, "outlier_credits_b2b": 1}
+    # a series computed before 0351 holds no `outliers`: no line, and nothing breaks
+    old = dict(part["invoices"], series={k: v for k, v in part["invoices"]["series"].items() if k != "outliers"})
+    got = sm.books_invoices(rows, 2026, old, "ok", None, "")
+    assert got["months"] and not [a for a in got["apart"] if "outlier" in a["key"]]
+
+
+def test_0351_the_words_say_a_million_as_the_rule_counts_it():
+    """INV_BIG says cards.OUTLIER in words: the two move together."""
+    from app.recon import cards
+
+    assert cards.OUTLIER == D(1000000) and sm.INV_BIG == "של מיליון ₪ ומעלה"
+    assert cards.outlier({"total_excl": D("1000000")}) and cards.outlier({"total_excl": D("-1000000")})
+    assert not cards.outlier({"total_excl": D("999999.99")}) and not cards.outlier({"total_excl": None, "total_incl": D(9e9)})
+    for key, (_p, field, words) in sm.INV_APART.items():
+        assert ("outlier" in key) == (field in sm.INV_OUTLIER_FIELDS) == all(sm.INV_BIG in w for w in words), key
+    # the legend says it where the table and the books' revenue are explained
+    texts = {x["term"]: x["text"] for p in sm.summary_legend(TODAY) for x in p["items"]}
+    w = sm.summary_words(TODAY)
+    assert "מיליון ₪ ומעלה" in texts[sm.INV_OUT] and "מיליון ₪ ומעלה" in texts[w["revenue_books"]]
+    assert "מיליון ₪ ומעלה" in [t for k, t in texts.items() if k.startswith(sm.INV_TITLE)][0]
+
+
+def test_0351_nothing_of_a_document_leaves_in_its_lines():
+    part, view, _r = run([], DOCS + BIG, keys=KEYS)
+    text = json.dumps(fd.json_safe(issued(laid(part, view))), ensure_ascii=False)
+    for leak in ("50690", "70690", "30001", "חברה בדויה"):
+        assert leak not in text, leak
+
+
+# ---- 0351, the page: the line of a million or more under the table, and every amount on one line with its ₪ ----------------
+def big_view(page_view: dict) -> dict:
+    """The page's view with the invoice typed too big and its credit, in May (BIG), laid on its summary's invoices."""
+    from datetime import date
+
+    from tests.desk_page_view import issued_docs
+
+    reading = summary_reading()
+    view = fd.build_view(reading, date(2026, 11, 9))
+    v = _copy.deepcopy(page_view)
+    v["summary"]["invoices"] = fd.json_safe(issued_part(view, reading, docs=issued_docs() + BIG))
+    return v
+
+
+def test_0351_the_page_draws_the_line_of_a_million_or_more_under_the_table_and_may_as_a_month(page_view):
+    v = big_view(page_view)
+    p = v["summary"]["invoices"]
+    html, = render([case()], v)
+    body = tab_body(html)
+    out = body[body.index("fin-sum-issued-out"):]
+    assert ('<p>חשבונית אחת של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026): '
+            '<bdi class="fin-nw">12,000,000.00 ₪</bdi>.</p>') in out
+    assert ('<p>זיכוי אחד של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026): '
+            '<bdi class="fin-nw">12,000,000.00 ₪</bdi>.</p>') in out
+    # May's line is the month's own invoices: none here, its count 0 and its sum "-"
+    may = [r for r in drawn_rows(table(html, "issued")) if r[0] == "מאי 2026"][0]
+    assert may[1:3] == ["0", "-"] and "12,000,000" not in text_of(table(html, "issued"))
+    assert drawn_rows(table(html, "issued")) == [line_cells(m["label"], m, v["summary"]["words"]["now"] if m["now"] else "")
+                                                 for m in p["months"]]
+
+
+from tests.test_desk_browser import PW_ROOT, fake_sdk, qa_visit, serve  # noqa: E402,F401 - `serve` is the fixture
+
+
+@pytest.mark.skipif(PW_ROOT is None, reason="node with playwright is not installed")
+def test_0351_in_a_browser_every_amount_keeps_its_shekel_on_its_line_on_every_tab(serve, page_view):  # noqa: F811
+    """QA 16.12: "8,051" at the end of a line under "עוד צפוי להיגבות" and its ₪ on the next. Every amount the page draws
+    with `money` or `money2` is one unbreakable piece (`fin-nw`): on each tab, at both of monday's widths, each is nowrap in
+    the page's own CSS and one box on the screen."""
+    base, _log = serve(big_view(page_view))
+    got = qa_visit(r"""
+  const amounts = () => page.evaluate(() => {
+    const out = { n: 0, wrapped: [], free: [] };
+    for (const el of document.querySelectorAll("#fin-root bdi")) {
+      if (!/₪$/.test(el.textContent.trim()) || !el.getClientRects().length) { continue; }
+      out.n += 1;
+      if (getComputedStyle(el).whiteSpace !== "nowrap") { out.free.push(el.textContent); }
+      if (el.getClientRects().length !== 1) { out.wrapped.push(el.textContent); }
+    }
+    return out;
+  });
+  out.steps[at] = {};
+  for (const tab of ["b2c", "b2b", "summary"]) {
+    await page.click('[data-fintab="' + tab + '"]');
+    await page.waitForSelector('.fin-tab.on[data-fintab="' + tab + '"]');
+    out.steps[at][tab] = await amounts();
+  }
+  out.steps[at].out = await page.$eval(".fin-sum-issued-out", (el) => el.innerText);
+""", base, fake_sdk({}), sizes=((1280, 748), (1400, 748)))
+    assert got["errors"] == [], got["errors"]
+    for size in ("1280x748", "1400x748"):
+        st = got["steps"][size]
+        for tab in ("b2c", "b2b", "summary"):
+            x = st[tab]
+            assert x["n"] > 3 and x["free"] == [] and x["wrapped"] == [], (size, tab, x)
+        assert "של מיליון ₪ ומעלה ללקוחות עסקיים, מחוץ לטבלה (מאי 2026): 12,000,000.00 ₪" in st["out"], (size, st["out"])

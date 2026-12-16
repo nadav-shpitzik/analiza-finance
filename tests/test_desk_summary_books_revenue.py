@@ -83,6 +83,27 @@ def test_it_ties_to_the_invoices_series_every_part_less_its_credits():
     assert got["sides"]["b2b"]["money"] == sum((series[p][m]["net_excl"] for p in ("companies", "vouchers") for m in year), D(0))
 
 
+def test_0351_it_holds_the_documents_of_a_million_or_more_the_tables_cells_leave_out():
+    """Backlog 0351 (16.12): the table of "חשבוניות שהופקו לפי חודש" leaves a document of a million ₪ or more before VAT
+    out of its cells and says it under the table; this figure is the books' revenue, every document: an invoice of that
+    size and the credit that undoes it, naming another invoice, are both in it and cancel, as in the month's report."""
+    big = [company(50690, excl="12000000", total="14160000", day="2026-05-31"),
+           company(70690, doc_type=3, excl="12000000", total="14160000", day="2026-05-31")]
+    part, view, _r = run([], DOCS + big, keys=KEYS)
+    plain, _v, _r2 = run([], DOCS, keys=KEYS)
+    got, series = figure(part, view), part["invoices"]["series"]
+    before = figure(plain, view)
+    assert got["total"] == before["total"] and got["sides"]["b2b"]["money"] == before["sides"]["b2b"]["money"]
+    assert got["sides"]["b2b"]["count"] == before["sides"]["b2b"]["count"] + 2    # both documents counted
+    year = [m for m in series["months"] if m.startswith("2026")]
+    parts = ("companies", "vouchers", "students", "unclear")
+    every = sum((series[p][m]["net_excl"] + series["outliers"][p][m]["net_excl"] for p in parts for m in year), D(0))
+    assert got["total"] == every
+    may = part["month_report"]["by_month"]["2026-05"]
+    assert may["total_excl"] == D(0) and {e["number"] for e in may["documents"]} == {"50690", "70690"}
+    assert series["companies"]["2026-05"]["count"] == 0 and series["outliers"]["companies"]["2026-05"]["count"] == 1
+
+
 def test_a_held_part_is_shown_with_its_time_and_says_so():
     part, view, _r = run([], DOCS, keys=KEYS)
     ok, held = figure(part, view), figure(part, view, "held", ["copy_stale"])

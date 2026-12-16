@@ -55,7 +55,7 @@ nowhere. This module sets monday's side beside the books', and names every gap b
    not the customer's, charges typed with VAT (their sum is their invoices' with it), charges whose sum is not their
    invoices', an invoice no charge cites (or one the books hold for a charge not billed yet, `offered_to`), a credit that
    names no invoice (with the one uncited invoice of its card and amount, if there is one, as a candidate only), and a
-   document of OUTLIER or more (the deep check found one of a quantity typed a thousand times over), counted where
+   document of cards.OUTLIER or more (the deep check found one of a quantity typed a thousand times over), counted where
    it belongs and said.
 
 Nothing is stored or logged. Money is Decimal (view.json_safe sends it as text). What leaves goes to B2B Charge's members
@@ -72,14 +72,13 @@ from typing import Any, Callable, Iterable, Optional
 
 from ..books.doctypes import VALID_STATUS, role
 from ..recon import receipt_dates as a1
-from ..recon.cards import INVOICE, INVOICE_RECEIPT, card_of, day_of, money_of, number_of, type_name
+from ..recon.cards import INVOICE, INVOICE_RECEIPT, card_of, day_of, money_of, number_of, outlier, type_name
 from .b2b_paid import Books, account_cards, numbers_named
 from .invoices import kind_of, label_of, month_of, months_back
 from .view import _GAPS_SAID, B_BILLED, B_CANCELLED, BILLABLE, BILLING, BOOKS_FILL_BUTTON, LEGEND_FLAGS, NO_ACCOUNT
 
 TOL = a1.TOLERANCE_PER_DOC        # 1 ₪ a document, the contract's §0.3
 WINDOW_DAYS = 45                  # FR-D2 (4): the deep check, 66 charges citing one invoice: 58 within 45 days of the demand
-OUTLIER = Decimal("1000000")      # a document of a million ₪ or more before VAT is said, never summed silently
 ZERO = Decimal("0")
 CODE = re.compile(r"(?<![A-Za-z0-9])A[0-9]{3}(?![0-9])")   # app/books/store.py CODE_SQL, the same
 MONTH = re.compile(r"20\d{2}-(?:0[1-9]|1[0-2])")
@@ -680,7 +679,7 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
                 if twin is not None:
                     g["candidate"] = _doc_ref(twin)
                 said(slot, g)
-        if size >= OUTLIER:
+        if outlier(d):   # cards.OUTLIER: a million ₪ or more before VAT, said, never summed silently
             said(slot, _gap("outlier", document=_doc_ref(d)))
 
     for slot in list(out.values()) + [no_month]:
