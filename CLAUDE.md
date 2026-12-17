@@ -680,8 +680,8 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   חשבונאי"; Nadav: "להפריד מה שיש לשני תת טאבים, אחד זה חשבונאי אחד תזרים ... לא לכתוב מאנדיי או חשבשבת - זה לא רק או
   רק. הדבר היחידי זה להוסיף בחשבונאי צפי לחודש של מה שאין לו עדיין סכומים כמה כאלה יהיו ללקוח"), read only:** the page
   draws the summary in two sub-tabs (finance.js `SUM_SUBS`, `sumSubs`: a tab list, `state.sum.sub`, an unknown one the first;
-  the panel a tabpanel named by its sub-tab), "חשבונאי" first: its two figures ("הכנסות <year>", "הכנסות <year> לפי חשבשבת"), "צפי
-  חיובים לפי חודש", "הכנסות לפי חודש", "חשבוניות שהופקו לפי חודש", the month's revenue report, and the small cards "שולם,
+  the panel a tabpanel named by its sub-tab), "חשבונאי" first: its two figures ("הכנסות <year>", "הכנסות <year> לפי חשבשבת"), "הכנסות
+  לפי חודש", "צפי חיובים לפי חודש" (under it since 17.12, Nadav), "חשבוניות שהופקו לפי חודש", the month's revenue report, and the small cards "שולם,
   קבלה לטיפול" and "פערים מול חשבשבת"; "תזרים": "חובות לקוחות" and "עוד צפוי להיגבות", "צפי גבייה לפי חודש", the boxes,
   the two lists of debts, "חובות לפי חודש" (the months' open and past due, `months_debts`), and the cards "שוברים פתוחים"
   and "החזר לביצוע". "חברה" and the month cut stand above both. Nothing is computed for one sub-tab alone: the split is

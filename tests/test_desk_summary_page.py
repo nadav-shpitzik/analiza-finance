@@ -1694,7 +1694,7 @@ def panel_of(html: str) -> tuple:
     return unescape(m.group(1)), html[m.end():]
 
 
-ACCOUNTING_MARKS = ("#sum-billing", '#sum-months"', "#sum-issued", "data-sum-rev-month")
+ACCOUNTING_MARKS = ('#sum-months"', "#sum-billing", "#sum-issued", "data-sum-rev-month")   # in the order they are drawn
 CASH_MARKS = ("#sum-forecast", "data-sum-box=", "#sum-debts", "#sum-months-debts")
 
 
@@ -2144,3 +2144,16 @@ def test_1712_the_terms_under_the_name_are_the_terms_of_their_line():
         under = re.search(r'k-sum-terms-under">(.*?)</span></td>', row, re.S)
         column = re.search(r'<td class="k-sum-terms">(.*?)</td>', row, re.S)
         assert under and column and under.group(1) == column.group(1), row[:300]
+
+
+# ---- 18. the order of "חשבונאי" (17.12; Nadav: "בסיכום-חשבונאי שים הכנסות לפי חודש מעל צפי חיובים לפי חודש") ----------------
+
+def test_1712_on_accounting_the_revenue_by_month_stands_above_the_billing_forecast(page_view):
+    """The months' revenue first, the charges still to be billed under it, then what the books issued and the month's
+    report - for all companies, for one, and in a month cut alike."""
+    s = part_of(page_view)
+    one = next(c["key"] for c in s["customers"] if c["bill"]["lines"])
+    for html in render([case(sub="accounting"), case(sub="accounting", company=one)], page_view):
+        _label, acc = panel_of(html)
+        at = [acc.index(m) for m in ACCOUNTING_MARKS if m in acc]
+        assert '#sum-months"' in acc and "#sum-billing" in acc and at == sorted(at), at

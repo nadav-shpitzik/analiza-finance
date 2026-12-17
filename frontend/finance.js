@@ -3632,13 +3632,14 @@
     if (state.sum.company && !c) { return "<div class=\"fin-sum\">" + top + panel(empty(w.cut_none_company)) + "</div>"; }
     /* a month cut: no small numbers (each is of the whole desk, never of months); the revenue report is the whole part's,
        its month its own, whatever months are cut (rule 16 of app/desk/summary.py: it is laid on the whole part only) */
-    /* "חשבונאי": the revenue, the billing forecast, the revenue by month, what the books issued, the month's revenue report;
+    /* "חשבונאי": the revenue, the revenue by month, the billing forecast under it (Nadav 17.12: "הכנסות לפי חודש מעל צפי
+       חיובים לפי חודש"), what the books issued, the month's revenue report;
        "תזרים": the debts and the expected, the forecast of what comes in, the boxes, the debts' lists, the debts by month.
        The panel is the selected sub-tab's (role tabpanel), its own words its label */
     var sub = state.sum.sub;
     var inner = sub === "cash"
       ? sumFigures(s, c, sub) + sumForecast(s, c) + sumBoxes(s, c) + sumDebts(s, c) + sumMonths(s, c, sub) + (c || s.cut ? "" : sumSmall(s, sub))
-      : sumFigures(s, c, sub) + sumBilling(s, c) + sumMonths(s, c, sub) +
+      : sumFigures(s, c, sub) + sumMonths(s, c, sub) + sumBilling(s, c) +
         (c ? "" : sumIssued(s) + sumRevenue(whole) + (s.cut ? "" : sumSmall(s, sub)));
     return "<div class=\"fin-sum\">" + top + "<div role=\"tabpanel\" aria-label=\"" + esc(w["sub_" + sub]) + "\">" + inner + "</div></div>";
   }
