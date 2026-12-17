@@ -15,11 +15,12 @@ WHERE EACH NUMBER COMES FROM (the backlog, from the runbook voucher-completion-p
 2. THE STUDENTS: from Enrollments, not from the payments - every enrollment whose own cohort link names the cohort (the
    reading reads them through the cohort's link to its enrollments, app/desk/reading.py `roster_ids`). A student who paid
    nothing owes the whole price.
-   - In the count: an enrollment whose Status (`color_mm0sxcvn`) is one of ENROLLMENT_IN, by index: נרשם (1), פעיל (2),
-     At Risk (3) and סיים (4) - the "IN" set the helper's enrollee count keeps (knowledge b2c-flow, Cohorts
-     `numeric_mm4dhhjx`, "IN statuses נרשם/פעיל/At Risk/סיים"; its rollup: "label INDEX in {1,2,3,4}"). Any other -
-     Registered (0, unused), עבר לקורס אחר (5), ביטל השתתפות (6), Frozen (7), the retired ביקשה החזר (8), an empty cell, a
-     label added later - is out, as the helper counts it, and listed with why, never dropped.
+   - In the count: an enrollment whose Status (`color_mm0sxcvn`) is in ENROLLMENT_IN, by index: נרשם (1) only - the "IN"
+     set the helper's enrollee count keeps (knowledge b2c-flow, Cohorts `numeric_mm4dhhjx`): {1} since 17.12, {1,2,3,4}
+     before. On 17.12 פעיל (2), At Risk (3), סיים (4) and ביקשה החזר (8) were deleted from the board, no item holding them,
+     and monday may give a deleted index to a label added later, so those four indices mean nothing here. Any other -
+     Registered (0, unused), עבר לקורס אחר (5), ביטל השתתפות (6), Frozen (7), an empty cell, a label added later, one of
+     the four deleted indices - is out, as the helper counts it, and listed with why, never dropped.
    - One student per person: a person's enrollments in the cohort (their Directory link, `board_relation_mm0spa0g`) are one
      student, as the helper counts; an enrollment without the link is a student of its own.
    - An enrollment linked to two cohorts is in neither count: it is listed in both, out, with why.
@@ -86,10 +87,11 @@ from typing import Any, Optional
 
 from ..recon.receipt_dates import _clean
 from .reading import CO, COHORT_CANCELLED, EN, LD, SC, _uniq, on_track
-from .view import UNNAMED_LABEL, VOUCHER, ZERO, _cohort_meta, _dsum, _q, label_of
+from .view import UNNAMED_LABEL, VOUCHER, ZERO, _cohort_meta, _dsum, _q, _quoted, label_of
 
-# The enrollment's Status (color_mm0sxcvn) that is in the count, by index: the helper's "IN" set
-ENROLLMENT_IN = OrderedDict([("1", "נרשם"), ("2", "פעיל"), ("3", "At Risk"), ("4", "סיים")])
+# The enrollment's Status (color_mm0sxcvn) that is in the count, by index: the helper's "IN" set, {1} since 17.12. 2, 3, 4
+# and 8 were deleted from the board that day and are never read as their old labels (a new label may reuse an index)
+ENROLLMENT_IN = OrderedDict([("1", "נרשם")])
 # The voucher status (color_mm5fr6d6) by index: its part, waived, or out. Any other index - "" (empty), "5" (the grey empty
 # label), one added in monday later - is "no_status"
 PART_OF = {"1": "approved", "0": "submitted", "8": "hq", "9": "hq", "17": "not_submitted", "4": "settled"}
@@ -114,7 +116,7 @@ SHARED_NOTE = ("%s נספר בכל אחד מהמחזורים שלו, ולכן ב
 # the enrollment's "Status" (`color_mm0sxcvn`), said in Hebrew inside a Hebrew sentence (QA of 26.11, 7: "מחוץ לחשבון: Status
 # "Frozen""); its labels stay as monday has them, and the legend says which column it is
 ENROLLMENT_STATUS_WORD = "סטטוס ההרשמה"
-_IN_LABELS = ", ".join(_q(x) for x in list(ENROLLMENT_IN.values())[:-1]) + " או " + _q(list(ENROLLMENT_IN.values())[-1])
+_IN_LABELS = _quoted(list(ENROLLMENT_IN.values()))    # one label alone, or '"א", "ב" או "ג"'
 
 # Chava's parts, in her order, each in her words (backlog 0313, her answer of 26.11); then the desk's two. `about` is the
 # legend's sentence, the part's label is its column's header

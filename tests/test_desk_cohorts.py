@@ -35,8 +35,10 @@ from tests.desk_fixtures import TODAY, lead, sc, served, snap
 from tests.test_desk import SC, SECRET, World, desk, reader_of, rel, session_token, status  # noqa: F401 - `desk`: a fixture
 
 D = Decimal
-STATUS = {"0": "Registered", "1": "נרשם", "2": "פעיל", "3": "At Risk", "4": "סיים", "5": "עבר לקורס אחר",
-          "6": "ביטל השתתפות", "7": "Frozen", "8": "ביקשה החזר"}
+# the enrollment's Status (color_mm0sxcvn) as the board has it since 17.12: פעיל (2), At Risk (3), סיים (4) and ביקשה החזר (8)
+# were deleted, so an index the dict lacks reads as a label added later ("תווית חדשה", `_st`)
+STATUS = {"0": "Registered", "1": "נרשם", "5": "עבר לקורס אחר", "6": "ביטל השתתפות", "7": "Frozen"}
+DELETED_STATUS = {"2": "פעיל", "3": "At Risk", "4": "סיים", "8": "ביקשה החזר"}
 COHORT_STATUS = {"2": "בוטל", "3": "פעיל", "6": "סגור", "7": "בסגירה"}
 FLOWS = {"0": "נוהל מלגות", "1": "חיימש", "2": "לשכת התעסוקה", "3": "שוברים משרד העבודה"}   # Registration Flow, by index
 VOUCHER_FLOW = status(FLOWS["3"], 3)                    # a World cohort on the voucher track
@@ -157,7 +159,8 @@ def test_a_rejected_voucher_is_waived_no_balance_and_what_it_paid_is_its_expecte
 
 
 @pytest.mark.parametrize("how", ["voucher_6", "voucher_7", "voucher_10", "status_0", "status_5", "status_6", "status_7",
-                                 "status_8", "status_empty", "status_unknown", "two_cohorts"])
+                                 "status_2", "status_3", "status_4", "status_8", "status_empty", "status_unknown",
+                                 "two_cohorts"])
 def test_a_student_out_of_the_count_is_listed_with_why_and_in_no_balance(how):
     kind, _, value = how.partition("_")
     out = (enr("E1", voucher=value) if kind == "voucher"
@@ -179,7 +182,8 @@ def test_a_student_out_of_the_count_is_listed_with_why_and_in_no_balance(how):
         assert student(line(part, "A701"), "E1")["standing"] == "out" and ln["shared"] == {"count": 1, "money": D("3000")}
         assert line(part, "A701")["paid"] == D("3000") and line(part, "A701")["shared"] == ln["shared"]
     elif kind == "status":
-        label = {"empty": "ריק", "unknown": '"תווית חדשה"'}.get(value, '"%s"' % STATUS.get(value, ""))
+        # changed deliberately (17.12): a deleted index (2, 3, 4, 8) is out, said with the label monday shows on it now
+        label = {"empty": "ריק", "unknown": '"תווית חדשה"'}.get(value, '"%s"' % STATUS.get(value, "תווית חדשה"))
         # changed deliberately (QA 26.11, 7): "סטטוס ההרשמה", not monday's "Status", inside the Hebrew sentence
         assert s["said"] == "%s: סטטוס ההרשמה %s" % (ch.OUT_WORD, label)
 
@@ -211,11 +215,37 @@ def test_an_archived_enrollment_or_cohort_is_read_as_any_other_since_a_refresh_c
 
 
 def test_the_enrollment_statuses_in_the_count_are_the_helpers_in_set():
-    assert list(ch.ENROLLMENT_IN) == ["1", "2", "3", "4"]
-    assert list(ch.ENROLLMENT_IN.values()) == ["נרשם", "פעיל", "At Risk", "סיים"]
-    for idx in ("1", "2", "3", "4"):
-        _p, ln = one(voucher="1", status_=idx)
-        assert ln["students"] == 1
+    # changed deliberately (17.12): פעיל (2), At Risk (3) and סיים (4) were deleted from the board, and the helper's IN set
+    # is {1}, not {1,2,3,4}
+    assert list(ch.ENROLLMENT_IN) == ["1"]
+    assert list(ch.ENROLLMENT_IN.values()) == ["נרשם"]
+    _p, ln = one(voucher="1", status_="1")
+    assert ln["students"] == 1 and student(ln, "E1")["standing"] == "counted"
+
+
+@pytest.mark.parametrize("idx", sorted(DELETED_STATUS))
+@pytest.mark.parametrize("shown", ["old", "new"])
+def test_a_deleted_enrollment_status_is_out_of_the_count_whatever_label_its_index_carries(idx, shown):
+    """17.12: פעיל, At Risk, סיים and ביקשה החזר were deleted from the board. monday may give a deleted index to a label added
+    later, so the index means nothing here: out of the count, whether it carries its old label or a new one."""
+    e = enr("E1", voucher="1", status_=idx)
+    if shown == "old":
+        e[rd.EN["status"]] = DELETED_STATUS[idx]
+    ln = line(part_of([sc(1, paid="3000", enr=["E1"])], [coh(roster=["E1"])], [e]))
+    s = student(ln, "E1")
+    assert ln["students"] == 0 and ln["out"] == 1 and s["standing"] == "out" and s["balance"] == 0
+    assert s["said"] == '%s: %s "%s"' % (ch.OUT_WORD, ch.ENROLLMENT_STATUS_WORD, e[rd.EN["status"]])
+
+
+def test_the_legend_says_the_one_status_in_the_count_as_one_label():
+    """With one label in the IN set, the legend names it alone: never a list of one that starts with "או", and never a
+    deleted label."""
+    said = dict(ch.LEGEND)
+    assert ch._IN_LABELS == '"נרשם"'
+    assert 'ש%s שלהן "נרשם", הרשמה אחת לכל אדם' % ch.ENROLLMENT_STATUS_WORD in said[ch.STUDENTS_WORD]
+    assert 'ש%s שלה אינו "נרשם", או הרשמה' % ch.ENROLLMENT_STATUS_WORD in said[ch.OUT_WORD]
+    for text in said.values():
+        assert ' או "נרשם"' not in text and not [x for x in DELETED_STATUS.values() if '"%s"' % x in text]
 
 
 # ---- 3. what a student paid, and owes ----------------------------------------------------------------------------------
@@ -443,7 +473,7 @@ def random_part(rng: random.Random) -> tuple:
             e = "E%d%02d" % (c, i)
             ids.append(e)
             enrollments.append(enr(e, cohort="C%d" % c, voucher=rng.choice(vouchers),
-                                   status_=rng.choice(["1", "1", "2", "3", "4", "6", "", "5"]),
+                                   status_=rng.choice(["1", "1", "1", "1", "1", "6", "", "5"]),
                                    person=rng.choice([None, "P%d" % rng.randint(1, 30)]),
                                    cohorts=rng.choice([None] * 9 + [["C%d" % c, "C%d" % (c % 4 + 1)]]),
                                    lead=rng.choice([(), (), (), ("L%d" % c,)])))
@@ -825,7 +855,7 @@ def test_through_random_edits_a_refresh_holds_the_students_a_full_reading_holds(
         w.set(rng.choice(enrollments()), voucher=status(fd.VOUCHER.get(v, "תווית חדשה"), int(v)))
 
     def standing():
-        idx = rng.choice(["1", "2", "6", "7", "5"])
+        idx = rng.choice(["1", "1", "6", "7", "5"])
         w.set(rng.choice(enrollments()), status=status(STATUS[idx], int(idx)))
 
     def moved():
