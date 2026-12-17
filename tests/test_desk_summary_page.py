@@ -113,8 +113,13 @@ def table(html: str, which: str) -> str:
     return html[at:html.index("</table>", at)]
 
 
+PHONE_ONLY = re.compile(r'<span class="fin-sub-said k-sum-terms-under">.*</span>\s*$', re.S)   # the cell's last, a chip in it
+
+
 def cells(row: str) -> list:
-    return [text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
+    """The cells as a wide screen reads them: the terms under a name are drawn on a phone only (finance.css, 17.12), and
+    the test of section 17 holds them to the column beside them."""
+    return [text_of(PHONE_ONLY.sub("", c)) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
 
 
 def company_rows(tbl: str) -> list:
@@ -2031,7 +2036,7 @@ def test_1612_in_a_browser_on_a_phone_the_desk_opens_on_the_summary_and_every_ta
   await page.waitForSelector('[data-sum-sub="cash"][aria-selected="true"]');
   out.steps[at].cash = await phone();
   /* a company's line opened: its invoices under it scroll with it, the names still in view */
-  await page.click('tr[data-sum-row="A1"] td.k-sum-terms');
+  await page.click('tr[data-sum-row="A1"] td.k-sum-count');
   await page.waitForSelector('tr[data-sum-row="A1"][aria-expanded="true"]');
   out.steps[at].opened = await phone();
   /* a list of the two tabs scrolls sideways unmasked: a row's floating box inside its frame floats out of it */
@@ -2068,3 +2073,74 @@ def test_1612_in_a_browser_on_a_phone_the_desk_opens_on_the_summary_and_every_ta
         assert {"sum-billing", "sum-forecast"} <= wide, (size, wide)
         if size != "360x780":
             assert "sum-months" not in wide, (size, wide)
+
+
+# ---- 17. the terms under the name on a phone (17.12) -----------------------------------------------------------------------
+
+# the screen of 17.12 (Nadav's phone, as Pini's): "חוב פתוח" stood cut at the frame's edge in "חובות לפי לקוח", behind the
+# column of terms. On a phone the terms go under the name in both lists of debts and their column leaves; above it, as before.
+DEBTS = r"""
+  const debts = () => page.evaluate(() => {
+    const tw = document.querySelector('.fin-tw[data-list$="#sum-debts"], .fin-tw[data-list$="#sum-invoices"]');
+    const fr = tw.getBoundingClientRect(), shown = (el) => el && getComputedStyle(el).display !== "none";
+    const t = tw.querySelector("table"), money = t.querySelector("tbody td.k-sum-money, tbody td.k-sum-open");
+    const m = money.getBoundingClientRect(), name = t.querySelector("tbody td.k-sum-company");
+    return { key: tw.dataset.list.split("#")[1], scroll: tw.scrollLeft,
+      money_in: m.left >= fr.left - 1 && m.right <= fr.right + 1,
+      column: [...t.querySelectorAll(".k-sum-terms")].some(shown),
+      under: [...t.querySelectorAll(".k-sum-terms-under")].map((el) => shown(el)),
+      under_text: name.querySelector(".k-sum-terms-under") ? name.querySelector(".k-sum-terms-under").textContent : null };
+  });
+"""
+
+
+def _debts_visit(base, sizes, phone):
+    return qa_visit(DEBTS + r"""
+  await page.waitForSelector(".fin-sum");
+  await page.click('[data-sum-sub="cash"]');
+  await page.waitForSelector('[data-sum-sub="cash"][aria-selected="true"]');
+  out.steps[at] = { by: await debts() };
+  await page.click('[data-sum-view="all_invoices"]');
+  await page.waitForSelector('.fin-tw[data-list$="#sum-invoices"]');
+  out.steps[at].all = await debts();
+""", base, fake_sdk({}), sizes=sizes, phone=phone)
+
+
+@pytest.mark.skipif(PW_ROOT is None, reason="node with playwright is not installed")
+def test_1712_on_a_phone_the_open_debt_is_in_view_without_a_scroll_its_terms_under_the_name(serve, page_view):  # noqa: F811
+    base, _log = serve(page_view, opened={"user": STARTS})
+    got = _debts_visit(base, ((360, 780), (390, 844), (430, 932)), True)
+    assert got["errors"] == [], got["errors"]
+    for size, st in got["steps"].items():
+        by, every = st["by"], st["all"]
+        assert by["key"] == "sum-debts" and every["key"] == "sum-invoices", (size, st)
+        # "חובות לפי לקוח": the open debt of the first line whole in the frame as it opens
+        assert by["scroll"] == 0 and by["money_in"] is True, (size, by)
+        for x in (by, every):
+            assert x["column"] is False and x["under"] and all(x["under"]), (size, x)
+            assert x["under_text"], (size, x)
+
+
+@pytest.mark.skipif(PW_ROOT is None, reason="node with playwright is not installed")
+def test_1712_above_a_phone_the_terms_keep_their_column_and_nothing_is_said_twice(serve, page_view):  # noqa: F811
+    base, _log = serve(page_view, opened={"user": STARTS})
+    got = _debts_visit(base, ((1280, 900), (1434, 900)), False)
+    assert got["errors"] == [], got["errors"]
+    for size, st in got["steps"].items():
+        for x in (st["by"], st["all"]):
+            assert x["column"] is True and x["under"] and not any(x["under"]), (size, x)
+
+
+def test_1712_the_terms_under_the_name_are_the_terms_of_their_line():
+    """The line under a name says what the column beside it says: a company's terms on its line, an invoice's own on its,
+    in both lists of debts - so a phone, which draws the line and not the column, reads the same terms."""
+    opened = {c["key"]: True for c in summary_view()["summary"]["customers"]}
+    by, every = render([case(open_=opened), case(view="all_invoices")])
+    rows = re.findall(r'<tr class="[^"]*(?:fin-rowbtn|fin-sum-inv)[^"]*"[^>]*>.*?</tr>',
+                      table(by, "debts") + table(every, "invoices"), re.S)
+    assert len(rows) > 3, "no lines drawn"
+    assert any('data-sum-row=' in r for r in rows) and any('data-sum-inv=' in r for r in rows), "a company's line and an invoice's"
+    for row in rows:
+        under = re.search(r'k-sum-terms-under">(.*?)</span></td>', row, re.S)
+        column = re.search(r'<td class="k-sum-terms">(.*?)</td>', row, re.S)
+        assert under and column and under.group(1) == column.group(1), row[:300]

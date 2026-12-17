@@ -314,6 +314,8 @@ body[data-theme="dark"] #screen-finance {
 #screen-finance mark.fin-mark { background: color-mix(in srgb, var(--fin-focus) 18%, transparent); color: inherit; border-radius: 3px;
   padding: 0 2px; font-weight: 600; }
 #screen-finance .fin-sub-said { display: block; margin-top: 2px; font-size: 12.5px; color: var(--fin-muted); }
+/* the terms under a name in the two lists of debts: only on a phone, where their column is not (the phone, below) */
+#screen-finance .fin-sub-said.k-sum-terms-under { display: none; }
 #screen-finance table.fin-cohorts-t td.fin-subnote { color: var(--fin-muted); font-size: 12.5px; padding-inline-start: 28px; white-space: normal; }
 #screen-finance .fin-unpriced { padding: 10px 16px 12px; border-top: 1px solid var(--fin-line); font-size: 13px; color: var(--fin-muted); }
 /* 30.11, "חשבוניות לפי חודש": the cohorts' table, its first column a month and, opened, each of its documents indented under
@@ -735,6 +737,10 @@ body[data-theme="dark"] #screen-finance .fin-btn.fin-primary { color: #0e1420; }
   #screen-finance table.fin-sum-t tr.fin-subrow td.k-sum-company { padding-inline-start: 14px; }
   /* a company's terms on one line ("אין תנאי תשלום" took three): the row as short as its name */
   #screen-finance table.fin-sum-t td.k-sum-terms .fin-chip { white-space: nowrap; }
+  /* in the two lists of debts the terms go under the name and their column leaves, so "חוב פתוח" is in view without a
+     scroll (Nadav's screen of 17.12: at 390 it stood cut at the frame's edge behind the terms) */
+  #screen-finance table.fin-sum-t :is(th, td).k-sum-terms { display: none; }
+  #screen-finance table.fin-sum-t .fin-sub-said.k-sum-terms-under { display: block; }
   /* "החודש" under its month, not beside it: the month's column is the names' column of the months' tables */
   #screen-finance table.fin-sum-months td.k-sum-month .fin-chip,
   #screen-finance table.fin-sum-issued td.k-sum-month .fin-chip { display: flex; width: fit-content; margin: 2px 0 0; }

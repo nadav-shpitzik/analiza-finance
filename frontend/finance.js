@@ -2894,6 +2894,9 @@
   /* a date the agreement set: red, with "עבר" or how many days after it, once it passed */
   function sumDays(n) { return n === 1 ? "יום אחד אחרי המועד" : NF.format(n) + " " + sumWords().col_days; }
   function sumTermsOf(x) { return x.terms ? "<bdi>" + esc(x.terms_said) + "</bdi>" : NO_TERMS; }
+  /* the terms again under a name in the two lists of debts, drawn only on a phone, where their column is not (finance.css,
+     the phone: Nadav's screen of 17.12 had "חוב פתוח" cut at the frame's edge behind the column of terms) */
+  function sumTermsUnder(t) { return "<span class=\"fin-sub-said k-sum-terms-under\">" + t + "</span>"; }
   /* an invoice's terms: those its date was counted by, else its company's when they are not counted by ("אחר", none) */
   function sumInvTerms(x, i) { return i.terms ? "<bdi>" + esc(i.terms) + "</bdi>" : !x.by_terms ? sumTermsOf(x) : NOT_SET; }
   function sumOpenCell(i) {
@@ -3089,7 +3092,7 @@
         esc(SUM_OPEN_TITLE) + "\">" + sumMark(x.name, sumNameFound(x, q) ? q : "") + "</button>" : sumMark(x.name, sumNameFound(x, q) ? q : "");
       var row = "<tr class=\"fin-rowbtn" + (open ? " open" : "") + (found ? " fin-sum-found" : "") + "\" data-sum-row=\"" + esc(x.key) +
         "\" tabindex=\"0\" aria-expanded=\"" + open + "\"><td class=\"k-more\">" + MORE + "</td><td class=\"k-sum-company\">" + name +
-        "</td><td class=\"k-sum-terms\">" + sumTermsOf(x) + "</td><td class=\"k-sum-count n\">" + NF.format(run.count) + "</td>" +
+        sumTermsUnder(sumTermsOf(x)) + "</td><td class=\"k-sum-terms\">" + sumTermsOf(x) + "</td><td class=\"k-sum-count n\">" + NF.format(run.count) + "</td>" +
         "<td class=\"k-sum-money n\"><b>" + money2(run.money) + "</b></td><td class=\"k-sum-late n\">" + sumBad(sumLate(x)) + "</td>" +
         "<td class=\"k-sum-next\">" + (next ? (next.bucket === "late" ? "<span class=\"fin-badtext\">" + esc(d(next.due)) + " · " +
           esc(w.passed) + "</span>" : esc(d(next.due))) : NOT_SET) + "</td></tr>";
@@ -3099,7 +3102,7 @@
         return "<tr class=\"fin-subrow fin-sum-inv" + (sumInvFound(x, i, q) ? " fin-subrow-found" : "") + "\" data-sum-inv=\"" + esc(i.id) +
           "\" data-sum-of=\"" + esc(x.key) + "\" tabindex=\"0\" title=\"" + esc(SUM_OPEN_TITLE) + "\"><td class=\"k-more\"></td>" +
           "<td class=\"k-sum-company\">חשבונית " + sumRef(i, q) +
-          "<span class=\"fin-sub-said\">" + esc(i.month_label) + "</span></td><td class=\"k-sum-terms\">" +
+          "<span class=\"fin-sub-said\">" + esc(i.month_label) + "</span>" + sumTermsUnder(sumInvTerms(x, i)) + "</td><td class=\"k-sum-terms\">" +
           /* QA 03.12: its terms as "כל החשבוניות הפתוחות" says them ("אין תנאי תשלום", not "-"), and its own past due in the
              column its company's line sums - the invoice's own money, nothing added */
           sumInvTerms(x, i) + "</td><td class=\"k-sum-count n\"></td><td class=\"k-sum-money n\">" +
@@ -3138,7 +3141,7 @@
       var x = r.x, i = r.i, late = i.bucket === "late";
       return "<tr class=\"fin-sum-inv" + (sumInvFound(x, i, q) ? " fin-subrow-found" : "") + "\" data-sum-inv=\"" + esc(i.id) + "\" data-sum-of=\"" +
         esc(x.key) + "\" tabindex=\"0\" title=\"" + esc(SUM_OPEN_TITLE) + "\"><td class=\"k-sum-company\">" +
-        sumMark(x.name, sumNameFound(x, q) ? q : "") + "</td><td class=\"k-sum-ref\">" + sumRef(i, q) + "</td><td class=\"k-sum-month\">" +
+        sumMark(x.name, sumNameFound(x, q) ? q : "") + sumTermsUnder(sumInvTerms(x, i)) + "</td><td class=\"k-sum-ref\">" + sumRef(i, q) + "</td><td class=\"k-sum-month\">" +
         (i.month ? esc(i.month_label) : "<span class=\"fin-subtle\">" + esc(i.month_label) + "</span>") + "</td><td class=\"k-sum-terms\">" +
         sumInvTerms(x, i) + "</td><td class=\"k-sum-due\">" + (i.due ? (late ? "<span class=\"fin-badtext\">" + esc(d(i.due)) + "</span>"
           : esc(d(i.due))) : NOT_SET) + "</td><td class=\"k-sum-days n\">" + (i.days_late != null ? "<span class=\"fin-badtext\">" +

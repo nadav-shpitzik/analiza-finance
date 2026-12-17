@@ -714,8 +714,10 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   so a row's own tint wins), a hairline at its edge, a second header row never - and the frame fades at the side with more
   columns until the last is in view (`edgeFrame`, `fin-tw-more`; the summary's frames only: a mask clips the floating
   boxes, `fin-pop`, inside the tabs' lists). The desk is drawn while hidden, so a ResizeObserver refits the frames when its
-  box takes its width. Tests: section 16 of `tests/test_desk_summary_page.py` (node; Playwright at 360, 390 and 430 as a
-  phone, `qa_visit(phone=True)`: touch, scrollbars over the page).
+  box takes its width. In the two lists of debts the terms leave their column for a line under the name
+  (`sumTermsUnder`, `k-sum-terms-under`: drawn always, shown on a phone only; Nadav's screen of 17.12 had "חוב פתוח" cut at
+  the frame's edge behind them). Tests: sections 16 and 17 of `tests/test_desk_summary_page.py` (node; Playwright at 360,
+  390 and 430 as a phone, `qa_visit(phone=True)`: touch, scrollbars over the page; `cells` reads a wide screen's words).
 - **"לא פער" (R5, 26.11; the spec §6.1 item 4), the one thing the desk keeps of an alert:** `alert_dismissals`
   (migrations/008, **a schema change: it ships in the order below**) through `app/desk/dismissals_store.py`. One live
   dismissal per (company, kind, subject), held by a partial unique index (two presses at once are one, the other
