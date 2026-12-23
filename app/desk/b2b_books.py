@@ -147,8 +147,9 @@ def _live(r: dict) -> bool:
     return str(r.get("billing_idx") or "") != str(B_CANCELLED)
 
 
-def _groups(rows: list) -> list:
-    """The live charges with a readable citation, joined through the numbers they share: [(rows, numbers)]."""
+def _groups(rows: list, every: bool = False) -> list:
+    """The live charges with a readable citation, joined through the numbers they share: [(rows, numbers)]. `every`: the
+    cancelled ones too - a cancelled row bills nothing and is no evidence, but it still cites, and `months` says its line."""
     parent: dict = {}
 
     def find(x: tuple) -> tuple:
@@ -157,7 +158,7 @@ def _groups(rows: list) -> list:
             x = parent[x]
         return x
 
-    cited = [(r, refs_of(r)) for r in rows if _live(r)]
+    cited = [(r, refs_of(r)) for r in rows if every or _live(r)]
     for r, (nums, readable) in cited:
         if readable:
             for n in nums:
@@ -536,7 +537,8 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
     `doc_no_row` with `proposed_to`, its charge: app/desk/books.py `merge` says it under that charge while the proposal is
     shown, and as an invoice no charge cites once it is not ("זו לא החשבונית", or a part held from another reading) -
     `shown_gaps`. A charge that is not billed and cites a standing invoice of a company is a gap too, `ref_not_billed`
-    (the review of 02.12, 4: the invoice was cited and the charge not billed, so neither side said it)."""
+    (the review of 02.12, 4: the invoice was cited and the charge not billed, so neither side said it). Charges that
+    share a number say one share a month between them, never the document once per line (the scan of 22.12)."""
     shown = months_back(today)
     span = set(shown)
     cards_of = ev.get("cards") or {}
@@ -555,14 +557,20 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
     out = {m: {"month": m, "label": label_of(m), "billed": sums(), "standing": sums(), "cancelled": sums(),
                "credits": sums(), "gaps": [], "difference": ZERO} for m in shown}
 
-    def counted(n: str) -> Decimal:
-        """What the books' side of a month counts of the number `n`: a company's standing invoice of one of the view's
-        months, its total before VAT - else nothing (a draft, a credit, a cancelled one, another side's, not yet read)."""
+    def counted_in(n: str) -> tuple:
+        """(its month, what the books' side of that month counts of the number `n`): a company's standing invoice of one
+        of the view's months, its total before VAT - else (None, nothing): a draft, a credit, a cancelled one, another
+        side's, not yet read."""
         d = _one(books, n)
         if d is None or kind_of(d) != "invoice" or n in pairs or not company_doc(d):
-            return ZERO
+            return None, ZERO
         day = day_of(d.get("value_date"))
-        return abs(money_of(d.get("total_excl")) or ZERO) if day is not None and month_of(day) in span else ZERO
+        if day is None or month_of(day) not in span:
+            return None, ZERO
+        return month_of(day), abs(money_of(d.get("total_excl")) or ZERO)
+
+    def counted(n: str) -> Decimal:
+        return counted_in(n)[1]
 
     def said(place: dict, g: dict, share: Decimal = ZERO) -> None:
         """A gap said in its month, and its share of the month's "הפרש" (Nadav 02.12: one number, instead of a sentence):
@@ -570,6 +578,9 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
         So the month's difference is made of its gaps alone, and every shekel of it is in a line under it - never what no
         gap says (the review of 02.12: rounding of many pairs, a charge of two months' invoices, a number not yet read)."""
         place["gaps"].append(g)
+        owe(place, share)
+
+    def owe(place: dict, share: Decimal) -> None:
         if "difference" in place and abs(share) > TOL:
             place["difference"] += share
     no_month = {"billed": sums(), "gaps": []}
@@ -580,6 +591,20 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
     undone = {n for r in rows if _live(r) and (money_of(r.get("amount")) or ZERO) < 0 for n in refs_of(r)[0]}
     group_of = {r["id"]: i for i, (g_rows, _g_nums) in enumerate(all_groups) for r in g_rows}
     judged_groups: set = set()
+    # A charge's money and a document's are said once (the scan of 22.12, FIN02-1). Each row said its own gap with every
+    # document it cites against it, so charges sharing a number - a billed charge and the cancelled row it replaced, two
+    # charges of one invoice - took the invoice out of the month's "הפרש" once per line: billed 10,000, standing 10,000,
+    # difference -10,000. So the rows' gaps are held until every row was read (`hold`), and charges joined through the
+    # numbers they cite (`sets`: two rows or more, cancelled too) with a gap of a row's own say one share a month.
+    sets = _groups(rows, every=True)
+    set_of = {r["id"]: i for i, (s_rows, _s_nums) in enumerate(sets) if len(s_rows) > 1 for r in s_rows}
+    held: list = []                 # (place, the share its gap would say alone, its row's set or None, a row's own gap)
+    billed_in: dict = defaultdict(lambda: defaultdict(lambda: ZERO))   # set -> month -> its charges' billed money there
+
+    def hold(place: dict, g: dict, share: Decimal, r: dict, own: bool = True) -> None:
+        """A row's gap, said in its month now; its share of the month's "הפרש" once every row was read."""
+        place["gaps"].append(g)
+        held.append((place, share, set_of.get(r["id"]), own))
     for r in rows:
         nums, readable = refs_of(r)
         if str(r.get("billing_idx") or "") != str(B_BILLED):
@@ -590,8 +615,8 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
                     continue
                 day = day_of(d.get("value_date"))
                 if day is not None and month_of(day) in span:
-                    said(out[month_of(day)], _gap("ref_not_billed", row=_row_ref(r), number=n, document=_doc_ref(d)),
-                         -counted(n))
+                    hold(out[month_of(day)], _gap("ref_not_billed", row=_row_ref(r), number=n, document=_doc_ref(d)),
+                         -counted(n), r)
             continue
         fill = fills.get(str(r["id"]))
         m = row_month(r, nums if readable else [], books, fill)
@@ -606,6 +631,8 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
             place["billed"]["total"] += amount
         cards = cards_of.get(r.get("account_id"), set())
         billed_here = amount if amount is not None and amount > 0 else ZERO
+        if m is not None and r["id"] in set_of:
+            billed_in[set_of[r["id"]]][m] += billed_here
         if not readable:   # the review of 02.12 (9): "ראה מייל" names no number and is no empty cell
             said(place, _gap("ref_unreadable", row=_row_ref(r), cell=str(r.get("invoice") or "")), billed_here)
             continue
@@ -617,7 +644,7 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
             continue
         g = row_gap(r, nums, readable, books, keys, cards, pairs, not_yet, company_doc, undone)
         if g is not None:
-            said(place, g, billed_here - sum((counted(n) for n in nums), ZERO))
+            hold(place, g, billed_here - sum((counted(n) for n in nums), ZERO), r)
             continue
         # every number its invoice on the customer's cards: the charges citing them bill what they bill (FR-D1)
         gi = group_of.get(r["id"])
@@ -632,8 +659,28 @@ def months(rows: list, documents: list, books: Books, ev: dict, sides_where: Cal
         issued = sum((signed_excl(d) or ZERO for d in docs), ZERO)
         if not _balanced(billed, [signed_excl(d) for d in docs]):
             kind = "amount_with_vat" if _balanced(billed, [signed_incl(d) for d in docs]) else "amount_differs"
-            said(place, _gap(kind, row=_row_ref(r), rows=[_row_ref(x) for x in g_rows], numbers=sorted(g_nums, key=int),
-                             billed=billed, issued=issued, difference=billed - issued), billed - issued)
+            hold(place, _gap(kind, row=_row_ref(r), rows=[_row_ref(x) for x in g_rows], numbers=sorted(g_nums, key=int),
+                             billed=billed, issued=issued, difference=billed - issued), billed - issued, r, own=False)
+
+    # the held shares: a row alone, and charges whose one gap is their amount, say what they always said; a set of
+    # charges with a gap of a row's own says, in each month, its charges' billed money there less its documents the
+    # books count there - once, with its first line of that month, and nothing with its others. A month no line of
+    # the set is in says none of it, as everything no gap says.
+    by_set: dict = defaultdict(list)
+    for item in held:
+        by_set[item[2]].append(item)
+    for sid, items in by_set.items():
+        if sid is None or not any(own for _p, _s, _i, own in items):
+            for place, share, _i, _own in items:
+                owe(place, share)
+            continue
+        owed = dict(billed_in.get(sid) or {})
+        for n in sets[sid][1]:
+            m, size = counted_in(n)
+            if m is not None:
+                owed[m] = owed.get(m, ZERO) - size
+        for place, _share, _i, _own in items:
+            owe(place, owed.pop(place.get("month"), ZERO))
 
     # the books' side: every invoice and credit of the companies' cards, in its own month
     def month_held(n: str) -> bool:

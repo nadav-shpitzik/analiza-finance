@@ -474,7 +474,9 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   **Less text (Nadav 02.12: "יש המון טקסט"; no explanation open all the time):** a month's "הפרש" is the sum of its gaps'
   shares (`said` in `months`: a gap's money on monday's side less on the books', zero within a shekel), so every shekel
   of it is in a line under it and what no gap says - rounding, a number not yet read, a charge of two months' invoices
-  that balances - is in none; the totals' is the months'. Its gaps in two groups under one word each (`gap_split`,
+  that balances - is in none; the totals' is the months'. Charges that share a number - a billed charge and the
+  cancelled row it replaced, two charges of one invoice - say one share a month between them, never the document
+  once per line (`hold`, settled once every row was read; the scan of 22.12). Its gaps in two groups under one word each (`gap_split`,
   view.py `GAP_FILL_WORD`/`GAP_CHECK_WORD`, the page's pills "N לרישום" and "M לבדיקה"): "לרישום", a laid FR-D2 proposal
   (no gap words on its line, they are its title; "לרשום את כל ההצעות (N)" for the month, D4's batch `from` "month"
   beside that press), "לבדיקה" every other. A cancellation monday recorded too (a live credit row citing the credit that

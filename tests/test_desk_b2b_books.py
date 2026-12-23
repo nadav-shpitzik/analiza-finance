@@ -629,3 +629,112 @@ def test_review_less_text_every_gap_says_its_share_once():
     assert sorted(gaps(m)) == ["billed_no_ref", "doc_no_row", "ref_not_billed", "ref_other_company"]
     # 10,000 - 10,000.40 (rounding: none) + 7,000 - 7,000 (none) - 3,000; billed less standing would say -3,000.40
     assert month(m)["difference"] == D("-3000")
+
+
+# ---- the scan of 22.12 (FIN02-1): a charge's money and a document's are said once in a month's "הפרש" -----------------
+def _diff(raw, docs, m="2026-11", **kw):
+    _e, _f, months = run(raw, docs, **kw)
+    x = month(months, m)
+    return x, months["totals"]["difference"]
+
+
+def test_scan_2212_a_cancelled_row_citing_the_billed_charges_invoice_leaves_the_difference_alone():
+    # the fixture of test_review_3: billed 10,000 against a standing 10,000; the cancelled row is still said, with no share
+    x, total = _diff([charge(1, invoice="50700", name="new"), charge(2, invoice="50700", billing="2", name="old")],
+                     [inv1(50700)])
+    assert x["billed"]["total"] == x["standing"]["total"] == D("10000")
+    assert [(g["kind"], g["row"]["id"]) for g in x["gaps"]] == [("ref_not_billed", "2")]
+    assert x["difference"] == 0 and total == 0
+
+
+def test_scan_2212_two_charges_not_billed_citing_one_invoice_say_it_once():
+    x, total = _diff([charge(i, invoice="50700", amount="5000", billing="1", name="c%d" % i) for i in (1, 2)],
+                     [inv1(50700)])
+    assert [g["kind"] for g in x["gaps"]] == ["ref_not_billed", "ref_not_billed"]
+    assert x["billed"]["total"] == 0 and x["standing"]["total"] == D("10000")
+    assert x["difference"] == D("-10000") and total == D("-10000")
+
+
+def test_scan_2212_two_companies_billing_one_invoice_in_parts_balance():
+    # A1 and A3 bill half each of one invoice on A1's card: the card is not A3's (a gap), and nothing is missing
+    x, total = _diff([charge(1, invoice="50700", amount="5000", name="a"),
+                      charge(2, invoice="50700", amount="5000", account="A3", name="b")], [inv1(50700)])
+    assert x["billed"]["total"] == x["standing"]["total"] == D("10000")
+    assert [(g["kind"], g["row"]["id"]) for g in x["gaps"]] == [("ref_other_company", "2")]
+    assert x["difference"] == 0 and total == 0
+
+
+def test_scan_2212_three_charges_citing_one_invoice_of_another_companys_card_balance():
+    accounts = ACCOUNTS[:1] + [{"id": "A2", "name": "חברה ב", fd.AC["terms"]: "", fd.AC["hash_key"]: "30002"}] + ACCOUNTS[2:]
+    x, total = _diff([charge(i, invoice="50703", amount="10000", name="c%d" % i) for i in (1, 2, 3)],
+                     [inv1(50703, excl="30000", card="30002", name="חברה ב")], accounts=accounts)
+    assert x["billed"]["total"] == x["standing"]["total"] == D("30000")
+    assert [g["kind"] for g in x["gaps"]] == ["ref_other_company"] * 3
+    assert x["difference"] == 0 and total == 0
+
+
+def test_scan_2212_a_billed_part_and_a_part_not_billed_of_one_invoice_say_what_is_not_billed():
+    # 4,000 billed and 6,000 not billed yet of one invoice of 10,000: the month lacks the 6,000, not the whole invoice
+    x, total = _diff([charge(1, invoice="50700", amount="4000", name="a"),
+                      charge(2, invoice="50700", amount="6000", billing="1", name="b")], [inv1(50700)])
+    assert x["billed"]["total"] == D("4000") and x["standing"]["total"] == D("10000")
+    assert [(g["kind"], g["row"]["id"]) for g in x["gaps"]] == [("ref_not_billed", "2")]
+    assert x["difference"] == D("-6000") and total == D("-6000")
+
+
+def test_scan_2212_an_amount_gap_and_a_row_not_billed_of_one_invoice_are_one_share():
+    # 6,000 billed and 4,000 not billed against an invoice of 9,000: two lines, and together billed less standing
+    x, total = _diff([charge(1, invoice="50700", amount="6000", name="a"),
+                      charge(2, invoice="50700", amount="4000", billing="1", name="b")], [inv1(50700, excl="9000")])
+    assert sorted(g["kind"] for g in x["gaps"]) == ["amount_differs", "ref_not_billed"]
+    assert x["difference"] == D("-3000") and total == D("-3000")
+
+
+def test_scan_2212_a_cancelled_row_joining_two_billed_charges_through_their_invoices_balances():
+    x, total = _diff([charge(1, invoice="50700", name="a"), charge(2, invoice="50702", amount="4000", name="b"),
+                      charge(3, invoice="50700, 50702", billing="2", name="old")],
+                     [inv1(50700), inv1(50702, excl="4000", day="2026-11-09")])
+    assert x["billed"]["total"] == x["standing"]["total"] == D("14000")
+    assert [g["kind"] for g in x["gaps"]] == ["ref_not_billed", "ref_not_billed"]
+    assert x["difference"] == 0 and total == 0
+
+
+def test_scan_2212_what_one_row_said_alone_it_still_says():
+    # guards, true before the fix too: one row not billed citing invoices of two months says each in its own month ...
+    raw = [charge(1, invoice="50700, 50702", billing="1")]
+    docs = [inv1(50700), inv1(50702, excl="4000", day="2026-10-05")]
+    x, total = _diff(raw, docs)
+    assert x["difference"] == D("-10000") and total == D("-14000")
+    assert _diff(raw, docs, m="2026-10")[0]["difference"] == D("-4000")
+    # ... and charges whose only gap is their amount keep it: billed less what the documents bill
+    x, total = _diff([charge(1, invoice="50700", amount="5000", name="a"), charge(2, invoice="50700", amount="4000", name="b")],
+                     [inv1(50700)])
+    assert [g["kind"] for g in x["gaps"]] == ["amount_differs"] and x["difference"] == D("-1000") == total
+    # ... and a set billed in two months keeps each month's own money: the row not billed is said in its invoice's month
+    x, _t = _diff([charge(1, invoice="50702", amount="4000", name="a"), charge(2, invoice="50700, 50702", billing="1", name="b")],
+                  [inv1(50700), inv1(50702, excl="4000", day="2026-10-05")], m="2026-11")
+    assert x["difference"] == D("-10000")
+
+
+def test_scan_2212_a_months_difference_is_billed_less_standing_whenever_its_gaps_say_all_of_it():
+    """An oracle from the month's own columns. With every document a company's standing invoice of one month and every
+    amount typed, each shekel of billed less standing is some line's: a charge with no invoice, an invoice with no
+    billed charge, an amount that differs. So the gaps' shares must add up to it, however the charges share numbers."""
+    import random
+    rnd = random.Random(2212)
+    numbers = ["50700", "50702", "50704"]
+    shared = 0
+    for case in range(400):
+        docs = [inv1(int(n), excl=str(rnd.choice((3000, 4000, 9000, 10000))), card=rnd.choice(("30001", "30003")),
+                     name="חברה") for n in numbers[:rnd.randint(1, 3)]]
+        held = [str(d["number"]) for d in docs] if "number" in docs[0] else numbers[:len(docs)]
+        raw = []
+        for i in range(1, rnd.randint(1, 4) + 1):
+            cites = rnd.sample(held, rnd.randint(0, len(held)))
+            raw.append(charge(i, invoice=", ".join(cites), amount=str(rnd.choice((3000, 4000, 5000, 6000, 10000))),
+                              billing=rnd.choice(("6", "6", "1", "2")), account=rnd.choice(("A1", "A2")), name="c%d" % i))
+        cited = [n for r in raw for n in bb.refs_of({"invoice": r[fd.B2["invoice"]]})[0]]
+        shared += len(cited) != len(set(cited))
+        x, total = _diff(raw, docs)
+        assert x["difference"] == x["billed"]["total"] - x["standing"]["total"] == total, (case, raw, docs, x["gaps"])
+    assert shared > 100      # the charges do share numbers in these readings
