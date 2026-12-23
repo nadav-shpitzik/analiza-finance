@@ -259,6 +259,8 @@
  *      server leaves out of the table's months and says there, a line per side, kind and month; an amount written into a
  *      sentence (`amountText`) has a no-break space before its ₪; the books' revenue card says how many such documents
  *      it holds and their net (`big`).
+ * The scan of 22.12: a typed amount takes a comma between thousands only (cleanInput). Every comma was deleted before the
+ *      check, so a decimal comma ("133,33") was planned and, after the confirmation, written as 13333.
  *
  * Drawn by desk.js on the board view, into #fin-root, from /api/desk - which answers a tab only to
  * the members of the board it reads. This file adds no money up: every amount comes from the server's one
@@ -3887,9 +3889,12 @@
   function cleanInput(w, raw) {
     var s = String(raw == null ? "" : raw).trim();
     if (w.kind === "number") {
-      var t = s.replace(/[,\s₪]/g, "").replace(/^0+(?=[0-9])/, "");
-      if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(t) || !(Number(t) > 0)) {
-        return { error: w.title + ": סכום גדול מאפס, בספרות, עד שתי ספרות אחרי הנקודה." };
+      /* a comma stands between thousands only (the scan of 22.12): with every comma deleted before the check, a decimal
+         comma - "133,33" - was planned and written as 13333. A number written in thousands never starts with a zero
+         ("0,500" is half a shekel to whoever types a decimal comma) */
+      var typed = s.replace(/[\s₪]/g, ""), t = typed.replace(/,/g, "").replace(/^0+(?=[0-9])/, "");
+      if (!/^([1-9][0-9]{0,2}(,[0-9]{3})+|[0-9]+)(\.[0-9]{1,2})?$/.test(typed) || !(Number(t) > 0)) {
+        return { error: w.title + ": סכום גדול מאפס, בספרות, עד שתי ספרות אחרי הנקודה. פסיק רק בין אלפים." };
       }
       return { value: t };
     }

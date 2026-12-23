@@ -400,17 +400,34 @@ def test_a_row_monday_holds_on_another_board_is_not_written():
     assert out["steps"][0]["error"] == "השורה לא נמצאה בלוח (אולי נמחקה או הועברה). לא נשמרו שינויים." and mutations(out) == []
 
 
-@pytest.mark.parametrize("typed, words", [
-    ("abc", "סכום החזר: סכום גדול מאפס, בספרות, עד שתי ספרות אחרי הנקודה."),
-    ("0", "סכום החזר: סכום גדול מאפס, בספרות, עד שתי ספרות אחרי הנקודה."),
-    ("12.345", "סכום החזר: סכום גדול מאפס, בספרות, עד שתי ספרות אחרי הנקודה."),
-    ("١٢٣", "סכום החזר: סכום גדול מאפס, בספרות, עד שתי ספרות אחרי הנקודה."),
-    ("", "סכום החזר: סכום גדול מאפס, בספרות, עד שתי ספרות אחרי הנקודה."),
-])
-def test_an_amount_that_is_not_one_is_said_before_monday_is_asked(typed, words):
+NOT_AN_AMOUNT = "סכום החזר: סכום גדול מאפס, בספרות, עד שתי ספרות אחרי הנקודה. פסיק רק בין אלפים."
+
+
+@pytest.mark.parametrize("typed", ["abc", "0", "12.345", "١٢٣", ""])
+def test_an_amount_that_is_not_one_is_said_before_monday_is_asked(typed):
     out = run([{"act": ["sc:1", "refund_partial"], "typed": {fd.SC["refund"]: typed}}], body_of([refund_row()]),
               {"1": sc_item("1")})
-    assert out["steps"][0]["phase"] == "invalid" and out["steps"][0]["error"] == words and out["sent"] == []
+    assert out["steps"][0]["phase"] == "invalid" and out["steps"][0]["error"] == NOT_AN_AMOUNT and out["sent"] == []
+
+
+# the scan of 22.12: every comma was deleted before the amount was checked, so a decimal comma - "133,33", as a person
+# used to one types it, or as a phone's decimal keypad gives it in some regions - was planned and written as 13333
+@pytest.mark.parametrize("typed", ["133,33", "1500,5", "12,34", ",500", "4,00", "1,2345", "0,500", "012,000", "1,,000",
+                                   "1 250,5", "1,000.123"])
+def test_scan_2212_a_decimal_comma_is_refused_and_never_planned_a_hundred_times_over(typed):
+    out = run([{"act": ["sc:1", "refund_partial"], "typed": {fd.SC["refund"]: typed}}, {"confirm": True}],
+              body_of([refund_row(paid="4000")]), {"1": sc_item("1")})
+    assert out["steps"][0]["phase"] == "invalid" and out["steps"][0]["error"] == NOT_AN_AMOUNT
+    assert out["sent"] == [] and mutations(out) == []
+
+
+@pytest.mark.parametrize("typed, written", [("1,250.5", "1250.5"), ("4,000", "4000"), ("1,234,567.5", "1234567.5"),
+                                            (" 12,000 ₪", "12000"), ("133.33", "133.33"), ("1 250.5", "1250.5"),
+                                            ("0500", "500"), ("0.5", "0.5")])
+def test_scan_2212_a_comma_between_thousands_is_still_an_amount(typed, written):
+    out = run([{"act": ["sc:1", "refund_partial"], "typed": {fd.SC["refund"]: typed}}], body_of([refund_row(paid="4000000")]),
+              {"1": sc_item("1")})
+    assert out["steps"][0]["plan"][0] == ["סכום החזר", False, False, written]
 
 
 def test_the_plan_box_shows_what_will_be_written_in_mondays_words_and_the_house_style():
