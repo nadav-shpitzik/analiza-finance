@@ -406,8 +406,11 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   module stays in its part (`state` "error", `CRASHED_SAID`, logged by class: view.py `_cohorts_of`), never `view_error`.
   The enrollments of those with a price through `board_relation_mm1hetrb` (step 5, `roster_ids`); a refresh reads
   those cohorts again every time (`BODY_SCHEMA` 4). Its totals and its Excel
-  file are the list `b2c_cohorts` of `/api/desk/totals` and the export link (`app/desk/cohorts_export.py`: a line per
-  cohort, every student under the same money columns so they sum to their line, the cohorts without a price). The page:
+  file are the list `b2c_cohorts` of `/api/desk/totals` and the export link (`app/desk/cohorts_export.py`: since 24.12 it
+  opens on "סטודנטים", a row per student and cohort with "צפי תשלום" (Chava's "שווי העסקה"), "שולם בפועל", "יתרה לגבייה", the
+  two statuses and a note, summing to their cohort's line, no column per part - the voucher status is the part - and lines
+  under it saying whom it does not hold; then a line per cohort, whose totals are the page's and "פרטים"'s, and the cohorts
+  without a price; Chava had not found the students as its third sheet). The page:
   "רשימה | לפי מחזור" in the students' list head (frontend/finance.js, its block "D4"): the figures, the table and the file
   in one order (`COLUMNS`, QA 26.11): "צפי תשלום", "שולם בפועל", "יתרה לגבייה", then the parts, "אושר - ממתין לתשלום" the
   first of them and the one tinted; a cohort row opening to its students (a search that finds a student opens its cohort

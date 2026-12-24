@@ -200,8 +200,8 @@ def test_an_out_students_line_says_the_enrollments_status_in_hebrew_and_its_labe
     said = {x["term"]: x["text"] for x in part["legend"]["items"]}
     assert ch.ENROLLMENT_STATUS_WORD in said and '"Status"' in said[ch.ENROLLMENT_STATUS_WORD] and "Status" not in said
     assert not [t for t in (said[ch.STUDENTS_WORD], said[ch.OUT_WORD]) if "Status" in t]
-    from app.desk.cohorts_export import student_columns
-    assert ch.ENROLLMENT_STATUS_WORD in [c[0] for c in student_columns(part["cohorts"])]
+    from app.desk.cohorts_export import STUDENT_COLUMNS
+    assert ch.ENROLLMENT_STATUS_WORD in [c[0] for c in STUDENT_COLUMNS]
 
 
 def test_an_archived_enrollment_or_cohort_is_read_as_any_other_since_a_refresh_cannot_see_an_archive():
@@ -977,7 +977,8 @@ def test_the_cohorts_file_is_the_view_as_filtered_its_students_sum_to_their_coho
     f = desk.client.get(r.json()["url"])
     assert f.status_code == 200 and 'filename="finance-by-cohort-' in f.headers["content-disposition"]
     wb = openpyxl.load_workbook(io.BytesIO(f.content))
-    assert wb.sheetnames == ["לפי מחזור", "פרטים", "סטודנטים", "בלי מחיר"]
+    # (24.12, changed deliberately: the students were the third sheet, and Chava did not find them)
+    assert wb.sheetnames == ["סטודנטים", "לפי מחזור", "פרטים", "בלי מחיר"] and wb.active.title == "סטודנטים"
     ws = wb["לפי מחזור"]
     assert ws.sheet_view.rightToLeft is True and ws.freeze_panes == "A2"
     heads = [x.value for x in ws[1]]
@@ -990,8 +991,7 @@ def test_the_cohorts_file_is_the_view_as_filtered_its_students_sum_to_their_coho
     assert lines["A701"][ch.PARTS["approved"]["label"]] == 6000 and lines["A701"][ch.BALANCE_WORD] == 6000
     assert lines["A701"]["מחיר"] == 10000 and lines["A701"][ch.STUDENTS_WORD] == 2 and lines["A701"][ch.WAIVED_WORD] == 1
     assert lines["A702"][ch.EXPECTED_WORD] == 24000 and lines["A702"][ch.PARTS["submitted"]["label"]] == 12000
-    money = [h for h in heads if h in (ch.EXPECTED_WORD, ch.PAID_WORD, ch.BALANCE_WORD)
-             or h in [p["label"] for p in ch.PARTS.values()]]
+    money = [ch.EXPECTED_WORD, ch.PAID_WORD, ch.BALANCE_WORD]
     # the students: each money column of a cohort's students sums to its line
     st = wb["סטודנטים"]
     sheads = [x.value for x in st[1]]
@@ -1004,13 +1004,14 @@ def test_the_cohorts_file_is_the_view_as_filtered_its_students_sum_to_their_coho
             assert sum(s[h] or 0 for s in srows if s["מחזור"] == code) == (ln[h] or 0), (code, h)
     waived = next(s for s in srows if s["מזהה במאנדיי"] == "E3")
     # changed deliberately (the review of D4): in the paid column, and its expected - no column of its own any more
-    assert waived[ch.PAID_WORD] == 4000 == waived[ch.EXPECTED_WORD] and waived["בחשבון"].startswith(ch.WAIVED_WORD)
+    assert waived[ch.PAID_WORD] == 4000 == waived[ch.EXPECTED_WORD] and waived["הערה"].startswith(ch.WAIVED_WORD)
     assert lines["A701"][ch.PAID_WORD] == 18000 and lines["A701"][ch.EXPECTED_WORD] == 24000
     assert not [h for h in sheads if h and h.startswith(ch.PAID_WORD + ",")]
     unpriced = wb["בלי מחיר"]
     assert [unpriced.cell(row=2, column=c).value for c in (1, 5)] == ["A703", "אין מחיר"]
     info = {row[0].value: row[1].value for row in wb["פרטים"].iter_rows()}
-    assert info["רשימה"] == ch.VIEW_WORD and info["שורות"] == 2 and "לתשומת לב" not in info
+    assert info["רשימה"] == ch.VIEW_WORD and "לתשומת לב" not in info
+    assert info["שורות"] == '2 בגיליון "לפי מחזור"' and info["סטודנטים"] == '5 בגיליון "סטודנטים"'
     assert "039482716" not in json.dumps([[c.value for c in row] for s in wb for row in s.iter_rows()], default=str)
     # a search: the cohorts the page shows for it, and the file's name says it
     f = desk.client.get(link(q="כהן").json()["url"])
@@ -1027,6 +1028,45 @@ def test_the_cohorts_file_is_the_view_as_filtered_its_students_sum_to_their_coho
     forged = "/api/desk/export.xlsx?" + urlencode({"tab": "b2c_cohorts", "state": "", "period": "", "q": "", "taken": "",
                                                    "customer": "", "u": 3, "exp": exp, "sig": sig})
     assert desk.client.get(forged).json() == {"error": "not_a_board_member"}
+
+
+def test_the_cohorts_file_opens_on_a_row_per_student_with_the_deal_the_paid_and_the_balance():
+    """Chava, 24.12 ("אני רוצה לראות את הנתונים בעמודות"): the file opened on the cohorts, the students its third sheet, each
+    balance repeated in a column of its part. It opens on the students now: who, their cohort, the three amounts, the two
+    statuses and a note; a total that follows the filter, and under it what the sheet is and whom it does not hold."""
+    from app.desk.cohorts_export import STUDENTS_SAID, cohorts_workbook
+    from app.desk.export import TOTAL_UNDER
+
+    payments = [sc(1, paid="4000", enr=["E1"]), sc(2, paid="4000", enr=["E2"]), sc(3, paid="12000", enr=["E3"]),
+                sc(4, paid="4000", enr=["E4"]), sc(5, paid="1000", enr=["E5"])]
+    part = part_of(payments, [coh(roster=["E1", "E2", "E3", "E4", "E5", "E6"])],
+                   [enr("E1", voucher="1"), enr("E2", voucher="4"), enr("E3", voucher="17"), enr("E4", voucher="2"),
+                    enr("E5", voucher="1", status_="6"), enr("E6", voucher="9")])
+    ws = openpyxl.load_workbook(io.BytesIO(cohorts_workbook(part["cohorts"], [], {}))).worksheets[0]
+    assert ws.title == "סטודנטים" and ws.sheet_view.rightToLeft is True and ws.freeze_panes == "A2"
+    heads = [x.value for x in ws[1]]
+    assert heads == ["סטודנט/ית", "מחזור", "שם המחזור", ch.EXPECTED_WORD, ch.PAID_WORD, ch.BALANCE_WORD,
+                     "סטטוס שובר משה\"ע", ch.ENROLLMENT_STATUS_WORD, "הערה", "מזהה במאנדיי"]
+    rows = {r[-1]: r for r in ws.iter_rows(min_row=2, max_row=7, values_only=True)}
+    assert {k: r[1:6] + r[8:9] for k, r in rows.items()} == {
+        "E1": ("A700", "קורס", 10000, 4000, 6000, None),
+        # the voucher says the balance was paid, and the payments do not: said, its part being no column here
+        "E2": ("A700", "קורס", 10000, 4000, 6000, ch.PARTS["settled"]["label"]),
+        "E3": ("A700", "קורס", 10000, 12000, None, ch.OVERPAID_WORD),
+        "E4": ("A700", "קורס", 4000, 4000, None, '%s: "%s"' % (ch.WAIVED_WORD, fd.VOUCHER["2"])),
+        "E5": ("A700", "קורס", 1000, 1000, None, '%s: %s "%s"' % (ch.OUT_WORD, ch.ENROLLMENT_STATUS_WORD, STATUS["6"])),
+        "E6": ("A700", "קורס", 10000, None, 10000, None)}
+    # each balance's part is its voucher status, so the filter on that column gives what the parts' columns gave
+    ln = line(part)
+    for key, p in ch.PARTS.items():
+        labels = [fd.VOUCHER[i] for i, k in ch.PART_OF.items() if k == key]
+        assert sum(r[5] or 0 for r in rows.values() if r[6] in labels) == ln["part_" + key], p["label"]
+    # the total one row under the students, following the filter; then the lines, none of them over it
+    assert ws.auto_filter.ref == "A1:J7"
+    assert [ws.cell(row=9, column=c).value for c in (1, 2, 4, 5, 6)] == [
+        None, TOTAL_UNDER, "=SUBTOTAL(109,D2:D7)", "=SUBTOTAL(109,E2:E7)", "=SUBTOTAL(109,F2:F7)"]
+    assert [ws.cell(row=10 + i, column=1).value for i in range(len(STUDENTS_SAID) + 1)] == STUDENTS_SAID + [None]
+    assert "מחזורי שוברים" in STUDENTS_SAID[0]
 
 
 def test_a_cohorts_line_that_does_not_tie_is_never_exported_as_complete(desk, monkeypatch):  # noqa: F811

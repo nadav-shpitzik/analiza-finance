@@ -116,7 +116,8 @@ def test_the_list_has_the_switch_and_the_view_draws_the_servers_figures_in_the_t
 def test_the_figures_the_table_and_the_excel_file_say_the_money_in_one_order():
     """QA 26.11 (2): the table put "יתרה לגבייה" last, after its parts, while the figures above it said the balance second.
     One order now, on the page and in both sheets of the file: "צפי תשלום", "שולם בפועל", "יתרה לגבייה", then the parts in
-    Chava's order - a part that shows only with money in it ("אושר - יתרה שולמה, וחסר בתקבולים") at its own place among them."""
+    Chava's order - a part that shows only with money in it ("אושר - יתרה שולמה, וחסר בתקבולים") at its own place among them.
+    The students' sheet holds the three alone (24.12: a balance's part is its voucher status, a column there)."""
     import io
 
     import openpyxl
@@ -133,9 +134,8 @@ def test_the_figures_the_table_and_the_excel_file_say_the_money_in_one_order():
     assert table == order and figures == order[:4]                 # every part here, "settled" too: it holds 7,000
     part = v["b2c"]["cohorts"]
     wb = openpyxl.load_workbook(io.BytesIO(cohorts_workbook(ch.filter_cohorts(part, ""), part["unpriced"], {})))
-    for sheet in ("לפי מחזור", "סטודנטים"):
-        heads = [x.value for x in wb[sheet][1] if x.value in order]
-        assert heads == order, sheet
+    for sheet, said in (("לפי מחזור", order), ("סטודנטים", order[:3])):
+        assert [x.value for x in wb[sheet][1] if x.value in order] == said, sheet
     # and the table's columns are the server's own list, the page drawing them as sent
     assert [c["header"] for c in ch.columns_for(part["cohorts"]) if c["header"] in order] == order
 

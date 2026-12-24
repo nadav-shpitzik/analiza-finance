@@ -456,15 +456,14 @@ def book(title: str, columns: list, rows: list[dict], about: dict[str, Any], wha
 
 
 def write(b: dict) -> bytes:
-    """The file of a description (`book`), with openpyxl: every list right to left, its header bold on its fill, frozen,
-    with a filter on it, dates as dates, amounts as numbers, every text as text (`_text`); under the first, its total that
-    follows the filter, and under a books' list its lines; "פרטים" its key in bold and its value."""
-    main, info, *lists = b["sheets"]
+    """The file of a description (`book`), with openpyxl, its sheets in the description's order and the file opening on the
+    first: every list right to left, its header bold on its fill, frozen, with a filter on it, dates as dates, amounts as
+    numbers, every text as text (`_text`); under it its total that follows the filter, then its lines, whichever it has;
+    "פרטים" (a sheet of `pairs`) its key in bold and its value."""
     wb = Workbook()
-    _list_sheet(wb.active, main)
-    _pairs_sheet(wb.create_sheet(info["title"]), info)
-    for sheet in lists:
-        _list_sheet(wb.create_sheet(sheet["title"]), sheet)
+    for i, sheet in enumerate(b["sheets"]):
+        ws = wb.active if i == 0 else wb.create_sheet(sheet["title"])
+        (_pairs_sheet if "pairs" in sheet else _list_sheet)(ws, sheet)
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
@@ -491,16 +490,17 @@ def _list_sheet(ws, sheet: dict) -> None:
     last = len(rows) + 1
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = "A1:%s%d" % (get_column_letter(len(columns)), max(last, 1))
+    under = last + 2
     if sheet.get("total"):
         # the total, one row below the data and outside the filter, follows whatever the filter hides
-        total_row = last + 2
-        ws.cell(row=total_row, column=2, value=sheet["total"]).font = bold
+        ws.cell(row=under, column=2, value=sheet["total"]).font = bold
         for c, col in enumerate(columns, start=1):
             if col["kind"] == "money" and rows:
                 letter = get_column_letter(c)
-                cell = ws.cell(row=total_row, column=c, value="=SUBTOTAL(109,%s2:%s%d)" % (letter, letter, last))
+                cell = ws.cell(row=under, column=c, value="=SUBTOTAL(109,%s2:%s%d)" % (letter, letter, last))
                 cell.number_format, cell.font = MONEY_FMT, bold
-    for k, text in enumerate(sheet.get("lines") or [], start=len(rows) + 3):
+        under += 1   # a list's lines start under its total, as the browser's writer puts them (frontend/xlsx.js)
+    for k, text in enumerate(sheet.get("lines") or [], start=under):
         _text(ws.cell(row=k, column=1), text)
 
 

@@ -114,6 +114,20 @@ def test_the_browsers_file_is_the_servers_file_of_the_same_description():
     assert ws.cell(row=ws.max_row, column=2).value == fx.TOTAL_UNDER
 
 
+def test_a_list_with_a_total_and_lines_is_the_same_file_from_both_writers_its_lines_under_its_total():
+    """24.12: the cohorts' file opens on its students, a list with both; the server's writer put the lines from the total's
+    own row (no list had had both), the browser's under it."""
+    from app.desk.cohorts_export import STUDENTS_SAID, cohorts_book
+    from tests.test_desk_cohorts import cohort_snapshot
+
+    part = fd.build_view(cohort_snapshot(), TODAY)["b2c"]["cohorts"]
+    book = cohorts_book(part["cohorts"], part["unpriced"], {"taken_at": "24/12/2026 10:00:00"})
+    server = openpyxl.load_workbook(io.BytesIO(fx.write(book)))
+    assert look(openpyxl.load_workbook(io.BytesIO(xlsx(book)))) == look(server)
+    ws = server.worksheets[0]
+    assert ws.cell(row=8, column=2).value == fx.TOTAL_UNDER and ws.cell(row=9, column=1).value == STUDENTS_SAID[0]
+
+
 def test_a_text_is_always_a_string_never_a_formula_an_error_or_a_number():
     data = xlsx(described())
     sheet = zipfile.ZipFile(io.BytesIO(data)).read("xl/worksheets/sheet1.xml").decode()
