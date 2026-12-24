@@ -469,7 +469,8 @@ def qa_visit(script: str, base: str, sdk: str, sizes=((1434, 900),), setup: str 
              whats_new: bool = False, scale: float = 1, phone: bool = False) -> dict:
     """`setup` runs before the page opens (a route that holds a request, a clock). `scrollbars`: the page's scrollbars take
     their room, as in Chava's browser - Playwright's headless Chromium hides them by default (`--hide-scrollbars`).
-    `whats_new`: the page as a first visit shows it, "מה השתנה" open; otherwise as one who closed it. `scale`: the
+    `whats_new`: the page as a first visit shows it, "מה השתנה" open (until 24.12.2026: with `whats_new_at` in `setup`);
+    otherwise as one who closed it. `scale`: the
     device's pixel ratio (90% zoom on a display at 125% is 1.125, as the desk check of 16.12 ran). `phone`: a phone's
     browser (16.12, Pini's): touch, and scrollbars over the page rather than beside it, so the root keeps no gutter."""
     prelude = QA_PRELUDE.replace("/*SETUP*/", setup).replace("/*WHATS_NEW*/", "" if whats_new else WHATS_NEW_CLOSED)
@@ -597,9 +598,16 @@ def test_the_page_takes_the_desks_answers_gzipped_and_draws_them(serve):
     assert steps["rows"] == 21 and ["/api/desk", "gzip"] in steps["answers"], steps
 
 
+def whats_new_at(utc: str) -> str:
+    """The browser's date held at `utc` (its timers run on), before and after a reload: "מה השתנה" is shown by the date in
+    Israel, until 24.12.2026 (finance.js WHATS_NEW_UNTIL), so its tests never read the real one."""
+    return '  await page.clock.setFixedTime("%s");\n' % utc
+
+
 def test_what_changed_shows_on_a_first_visit_and_once_closed_not_again_in_this_browser(serve):
     """QA 26.11 (H): "מה השתנה" on a first visit, its lines under the top bar (six since 29.11: the Excel file with the ID number is not new to Chava); "סגירה"
-    closes it, and the page loaded again in the same browser opens without it (localStorage)."""
+    closes it, and the page loaded again in the same browser opens without it (localStorage). On the last evening it is
+    shown: 23.12.2026, 23:59 in Israel."""
     base, _log = serve()
     got = qa_visit(r"""
   const seen = () => page.evaluate(() => { const b = document.querySelector(".fin-new");
@@ -612,10 +620,24 @@ def test_what_changed_shows_on_a_first_visit_and_once_closed_not_again_in_this_b
   await page.reload();
   await page.waitForSelector("#screen-finance:not([hidden]) .fin-tabs", { timeout: 15000 });
   out.steps.again = await seen();
-""", base, fake_sdk({}), whats_new=True)
+""", base, fake_sdk({}), whats_new=True, setup=whats_new_at("2026-12-23T21:59:00Z"))
     assert got["errors"] == []
     steps = got["steps"]
     assert steps["first"] == {"lines": 6, "above": True} and steps["closed"] is None and steps["again"] is None
+
+
+def test_what_changed_is_not_shown_from_the_day_it_ended_even_to_one_who_never_closed_it(serve):
+    """From 24.12.2026 the desk opens without "מה השתנה", in a browser that never closed it: from midnight in Israel, two
+    hours before the date turns in UTC, and in any later year. The desk itself is drawn, with nothing in its place."""
+    base, _log = serve()
+    for utc in ("2026-12-23T22:00:00Z", "2027-06-01T09:00:00Z"):
+        got = qa_visit(r"""
+  out.steps.seen = await page.evaluate(() => ({ now: new Date().toISOString(), box: document.querySelectorAll(".fin-new").length,
+    press: document.querySelectorAll("[data-whats-new]").length, tabs: document.querySelectorAll(".fin-tabbar").length,
+    closed: window.localStorage.getItem("fin-whats-new-2026-11") }));
+""", base, fake_sdk({}), whats_new=True, setup=whats_new_at(utc))
+        assert got["errors"] == []
+        assert got["steps"]["seen"] == {"now": utc.replace("Z", ".000Z"), "box": 0, "press": 0, "tabs": 1, "closed": None}, utc
 
 
 def test_the_desk_holds_its_place_sideways_when_the_page_gets_shorter_and_its_scrollbar_goes(serve):
