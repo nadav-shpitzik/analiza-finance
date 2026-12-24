@@ -23,7 +23,7 @@ from app import main
 from app.desk import export as fx
 from app.desk import routes as dr
 from app.desk import view as fd
-from tests.desk_fixtures import TODAY, acct, b2, enrollment, lead, sc, served, snap
+from tests.desk_fixtures import TODAY, acct, b2, deal, enrollment, lead, sc, served, snap
 from tests.test_desk import SECRET, desk, session_token  # noqa: F401 - `desk` is the fixture
 
 
@@ -67,7 +67,8 @@ def test_the_files_head_mondays_columns_by_their_monday_names():
     assert "ת.ז" not in b2c and len(b2c) == 26
     assert {"מה לבדוק", fd.REFUNDED_WORD} <= set(b2c) and "מה לבדוק" in b2b
     for name in ("מועד דרישת תשלום", "חברה", "עסקה", "קוד קורס", 'סכום לחיוב (ללא מע"מ)', "מצב חיוב", "סטטוס תשלום",
-                 "תנאי תשלום", "אסמכתת חשבונית", 'סכום ששולם (כולל מע"מ)'):
+                 "תנאי תשלום", "אסמכתת חשבונית", 'סכום ששולם (כולל מע"מ)', "סוג רכיב", "B2B2C Month", "שווי עסקה",
+                 "Account משלם"):
         assert name in b2b, name
     # the names they had before round 3 (the student's "סכום ששולם" has no VAT words in monday; the company's has)
     assert not set(b2c) & {"שם", "קבלה", "סכום שהוחזר", "סכום לזיכוי שאושר", "מסלול מימון", "סטטוס שובר",
@@ -380,6 +381,88 @@ def test_the_aging_file_ends_with_the_open_balance_after_the_bands_it_sums(desk,
     assert heads.index("לטיפול") < heads.index(bands[0])
 
 
+def test_the_aging_file_opens_on_the_open_invoices_each_company_and_band_summing_to_its_line(desk, monkeypatch):  # noqa: F811
+    """24.12 (Nadav, after Chava's by-cohort file: "עוד את פירוט שחסרה באקסלים?"): "לפי לקוח" was exported as the companies'
+    lines alone, so the invoices a debt is made of came out one company at a time. A row per charge with open money now,
+    first in the file: whose, its reference, its deal, until when, how late, and what is still owed."""
+    charges = [b2(1, payment="2", due="2026-09-01", invoice="50111"), b2(2, billing="0", payment="2"),
+               b2(3, payment="0", amount="2000", due="2026-08-01"), b2(4, payment="0", amount="1000", paid="590"),
+               b2(5, payment="2", due="", amount="700"), b2(6, payment="1", amount="9000"),
+               b2(7, payment="2", amount="400", due="2026-10-20", account="A2"), b2(8, billing="2", amount="800"),
+               b2(9, billing="0", payment="2", account="A3")]
+    s = snap([sc(1)], charges, accounts=[acct("A1"), dict(acct("A2"), name="בטא"), dict(acct("A3"), name="גמא")])
+    served(monkeypatch, s)
+    monkeypatch.setattr(dr, "today_in", lambda _tz: TODAY)
+    wb = book(desk, {"tab": "b2b_customers"})
+    assert wb.sheetnames == ["חשבוניות פתוחות", "לפי לקוח", "פרטים"] and wb.active.title == "חשבוניות פתוחות"
+    heads, rows, info = sheet(desk, {"tab": "b2b_customers"}, "חשבוניות פתוחות")
+    assert heads == ["חברה", "אסמכתת חשבונית", "עסקה", "חיוב", "מועד דרישת תשלום", "מועד פירעון", "תנאי תשלום", "ימים בפיגור",
+                     "לפי מועד פירעון", 'סכום לחיוב (ללא מע"מ)', 'סכום ששולם (כולל מע"מ)', 'יתרה פתוחה (ללא מע"מ)', "מה לבדוק",
+                     "מזהה במאנדיי"]
+    owed = 'יתרה פתוחה (ללא מע"מ)'
+    # only what is owed: not a charge still to bill, one paid or one cancelled; a partly paid one's remainder, or its whole
+    # amount where what was paid is not typed; and one with no due date too
+    lines = {k: r for k, r in rows.items() if r["מזהה במאנדיי"]}
+    assert {k: r[owed] for k, r in lines.items()} == {"1": 1000, "3": 2000, "4": 500, "5": 700, "7": 400}
+    assert lines["1"]["אסמכתת חשבונית"] == "50111" and lines["1"]["ימים בפיגור"] > 0
+    assert lines["5"]["לפי מועד פירעון"] == "ללא מועד פירעון" and lines["5"]["מועד פירעון"] is None
+    # the companies in the page's order, and in each the earliest due date first, one with none last
+    ws = wb["חשבוניות פתוחות"]
+    order = [ws.cell(row=i, column=14).value for i in range(2, 7)]
+    page = [c["name"] for c in fd.build_view(s, TODAY)["b2b"]["customers"]]
+    names = [lines[k]["חברה"] for k in order]
+    assert sorted(names, key=page.index) == names and "גמא" in page and "גמא" not in names
+    of_a1 = [k for k in order if lines[k]["חברה"] == "לקוח A1"]
+    assert of_a1[0] == "3" and of_a1[-1] == "5"
+    # each company's rows are its line, in all and band by band
+    by_heads, companies, _i = sheet(desk, {"tab": "b2b_customers"}, "לפי לקוח")
+    for name in page:
+        mine = [r for r in lines.values() if r["חברה"] == name]
+        assert sum(r[owed] for r in mine) == (companies[name]['סה"כ יתרה פתוחה (ללא מע"מ)'] or 0), name
+        for h in (x for x in by_heads if x.startswith("לפי מועד פירעון: ")):
+            band = h.split(": ", 1)[1]
+            assert sum(r[owed] for r in mine if r["לפי מועד פירעון"] == band) == (companies[name][h] or 0), (name, band)
+    # its total follows the filter, its lines say what it is under it, and "פרטים" how many each sheet holds
+    assert total_row(ws)[owed] == "=SUBTOTAL(109,L2:L6)" and ws.auto_filter.ref == "A1:N6"
+    assert [ws.cell(row=i, column=1).value for i in range(9, 12)] == fx.OPEN_SHEET_SAID
+    assert info["חשבוניות פתוחות"] == '5 בגיליון "חשבוניות פתוחות"' and info["שורות"] == '3 בגיליון "לפי לקוח"'
+    # the search narrows both sheets alike
+    _h, found, _i = sheet(desk, {"tab": "b2b_customers", "q": "בטא"}, "חשבוניות פתוחות")
+    assert [k for k, r in found.items() if r["מזהה במאנדיי"]] == ["7"]
+
+
+def test_the_aging_file_with_no_company_is_still_a_file():
+    wb = openpyxl.load_workbook(io.BytesIO(fx.customers_workbook([], [], {})))
+    assert wb.sheetnames == ["חשבוניות פתוחות", "לפי לקוח", "פרטים"] and wb["חשבוניות פתוחות"]["A2"].value is None
+
+
+def test_the_companies_file_says_what_is_open_on_every_charge_and_what_the_details_say(desk, monkeypatch):  # noqa: F811
+    """24.12: "יתרה לגבייה" is a partly paid charge's alone, so an unpaid one had no open amount in the file; and five
+    fields the page shows in a charge's details were in no column."""
+    first = dict(b2(1, payment="2", due="2026-09-01"), **{fd.B2["month"]: "2026-09", fd.B2["component"]: "הכשרה",
+                                                          fd.B2["component"] + "#": "1"})
+    s = snap([sc(1)], [first, b2(2, payment="0", amount="1000", paid="590"), b2(3, payment="1"),
+                       b2(4, billing="2", amount="800"), b2(5, payment="0", amount="2000", deal="")],
+             deals=[dict(deal("D1", payer="A2", value="50000"), **{fd.DL["stage"]: "נחתם"})],
+             accounts=[acct("A1"), dict(acct("A2"), name="הקרן המשלמת")])
+    served(monkeypatch, s)
+    heads, rows, info = sheet(desk, {"tab": "b2b", "state": ""}, "חיובים")
+    owed = 'יתרה פתוחה (ללא מע"מ)'
+    assert {k: r[owed] for k, r in rows.items() if r["מזהה במאנדיי"]} == {"1": 1000, "2": 500, "3": None, "4": None, "5": 2000}
+    whole = fd.build_view(s, TODAY)["b2b"]
+    assert info['סה"כ ' + owed] == float(fd.list_totals("b2b", whole["rows"])["open_money"]) == 3500
+    # the new columns after the ones she knows, whose places did not move; monday's item id stays the last
+    assert heads[15:] == ['יתרה לגבייה (ללא מע"מ)', owed, "סוג רכיב", "B2B2C Month", "סטטוס העסקה", "שווי עסקה", "Account משלם",
+                          "מזהה במאנדיי"]
+    five = ("סוג רכיב", "B2B2C Month", "סטטוס העסקה", "שווי עסקה", "Account משלם")
+    assert [rows["1"][h] for h in five] == ["הכשרה", "2026-09", "נחתם", 50000, "הקרן המשלמת"]
+    assert [rows["2"][h] for h in five] == [None, None, "נחתם", 50000, "הקרן המשלמת"]
+    assert [rows["5"][h] for h in five] == [None] * 5                        # a charge of no deal
+    # a deal's value repeats on each of its charges: it has no total, under the list or in "פרטים"
+    assert "שווי עסקה" not in total_row(book(desk, {"tab": "b2b", "state": ""})["חיובים"])
+    assert 'סה"כ שווי עסקה' not in info and "שווי עסקה" in info
+
+
 def test_the_companies_file_says_how_a_due_date_is_counted_without_terms_too(desk, monkeypatch):  # noqa: F811
     served(monkeypatch, snap([sc(1)], [b2(1, payment="2", due="2026-10-15")], accounts=[acct("A1", "")]))
     heads, rows, info = sheet(desk, {"tab": "b2b", "state": ""}, "חיובים")
@@ -540,6 +623,9 @@ def test_each_total_is_also_a_number_in_the_second_sheet_the_files_own_as_made(d
         heads, formulas = [x.value for x in ws[1]], total_row(wb[name])
         info = [(r[0].value, r[1].value) for r in wb["פרטים"].iter_rows()]
         keys, said = [k for k, _v in info], dict(info)
+        if name == "לפי לקוח":   # the file opens on another sheet (24.12), so its count says which one it is of
+            assert said["שורות"] == '1 בגיליון "לפי לקוח"'
+            said["שורות"] = 1
         at = keys.index(fx.FILE_TOTALS[0])
         assert formulas and '"%s"' % name in said[fx.FILE_TOTALS[0]] and "כפי שהופק" in fx.FILE_TOTALS[0]
         # one number per formula, in the columns' order, right under the line that says what they are

@@ -25,7 +25,7 @@ from datetime import date
 
 from .cohorts import (BALANCE_WORD, ENROLLMENT_STATUS_WORD, EXPECTED_WORD, OUT_WORD, OVERPAID_WORD, PAID_WORD, PARTS,
                       SHARED_WORD, STUDENTS_WORD, UNLINKED_WORD, UNPRICED_TITLE, VIEW_WORD, WAIVED_WORD, columns_for)
-from .export import TOTAL_UNDER, book, file_part, write
+from .export import book, file_part, opening_on_detail, write
 from .view import FLOW_LABEL
 
 _PRICE_H = "מחיר"
@@ -113,11 +113,7 @@ def cohorts_book(lines: list, unpriced: list, about: dict) -> dict:
                sheets=[(STUDENTS_SHEET, STUDENT_COLUMNS, students, STUDENTS_SAID),
                        (UNPRICED_SHEET, UNPRICED_COLUMNS, list(unpriced),
                         ["%s: מוצגים בלי %s ובלי %s." % (UNPRICED_TITLE, EXPECTED_WORD, BALANCE_WORD)])])
-    by_cohort, info, theirs, without = out["sheets"]
-    # "שורות" counts the cohorts, and the file opens on the students: it says of which sheet it is, as the lines of the two do
-    info = dict(info, pairs=[[k, "%d בגיליון \"%s\"" % (v, VIEW_WORD), "text"] if k == "שורות" else [k, v, kind]
-                             for k, v, kind in info["pairs"]])
-    return {"sheets": [dict(theirs, total=TOTAL_UNDER), by_cohort, info, without]}
+    return opening_on_detail(out)
 
 
 def cohorts_workbook(lines: list, unpriced: list, about: dict) -> bytes:

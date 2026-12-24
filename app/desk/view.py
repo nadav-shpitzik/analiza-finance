@@ -1764,6 +1764,17 @@ def aging_columns(customers: list[dict]) -> list[dict]:
             for k, h, g, kind, when in AGING_COLUMNS if not when or any(aging_value(c, when) for c in customers)]
 
 
+def open_charges(rows: list[dict], customers: list[dict]) -> list[dict]:
+    """The charges with money still to collect of these companies (24.12: the first sheet of the "לפי לקוח" file) - in the
+    companies' own order, and in each the earliest "מועד פירעון" first, one with none last. What each company sums to is
+    its line's: its open money in all, and by band (`b2b_customers` sums the same field of the same rows)."""
+    by: dict[str, list[dict]] = defaultdict(list)
+    for r in rows:
+        if r["open_money"]:
+            by[r["account_id"]].append(r)
+    return [r for c in customers for r in sorted(by[c["id"]], key=lambda x: (x["due"] or "~", x["ledger_key"]))]
+
+
 def aging_file_header(col: dict) -> str:
     """A column's header in the file's one header row: its group, then its own header, as the page stacks them."""
     return "%s: %s" % (col["group"], col["header"]) if col["group"] else col["header"]

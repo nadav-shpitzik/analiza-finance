@@ -779,7 +779,14 @@ the deployment's `/health` and `/check` (0301 says where it stands).
   order (`keys`); money as strings, never floats. Since D4 every file is one description (`book`: its sheets, columns, cells
   and "פרטים" as data) written by `write` (openpyxl), byte for byte the file it was (checked against 33bd24a's module, every
   part but docProps, for the students', companies', aging and cohorts' files; and again when merged with the QA of 26.11 and
-  R5, every file the export link builds, the books' sheets with it, against the same files before the merge). The browser writes the same description
+  R5, every file the export link builds, the books' sheets with it, against the same files before the merge). **The companies'
+  files say what is owed, charge by charge (24.12; Nadav: "עוד את פירוט שחסרה באקסלים?"):** "לפי לקוח" opens on "חשבוניות
+  פתוחות" (`customers_book`: a row per charge with open money of the companies shown, view.py `open_charges`, in their
+  order, the earliest due first, its aging band beside it; each company's rows sum to its line, in all and band by band),
+  then the companies as the page draws them; the cohorts' file is ordered by the same `opening_on_detail`. The companies'
+  list has "יתרה פתוחה (ללא מע"מ)" on every charge ("יתרה לגבייה" is a partly paid one's alone), its total the list's
+  `open_money`, and the five fields of a charge's details it lacked: "סוג רכיב", "B2B2C Month", and the deal's "סטטוס
+  העסקה", "שווי עסקה" (it repeats on each of the deal's charges, so an "amount": never totalled) and "Account משלם". The browser writes the same description
   with `frontend/xlsx.js` (our own, about 260 lines and 16 KB, no library, no network; served as `/desk/xlsx.js` before
   finance.js): a stored zip (method 0) with each part's CRC-32, inline strings as openpyxl 3.1 writes them, so a text is
   always a string (never a formula, an error or a number: "=...", "+972", "00123" stay as typed), the server's styles,

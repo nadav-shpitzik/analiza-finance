@@ -79,7 +79,7 @@ from .reading import B2B_CHARGE, STUDENT_CHARGE, TAB_BOARDS, HeldReading
 from .usage_store import UsageStoreError, append_events
 from .usage import Refused, UsageStats, clean_batch
 from .view import (B2B_STATES, B2C_STATES, DESK_TZ, build_view, filter_b2b, filter_b2c, filter_customers, json_safe,
-                   list_totals, query_exportable, today_in, visible_part)
+                   list_totals, open_charges, query_exportable, today_in, visible_part)
 
 logger = logging.getLogger("analiza_finance.desk")
 router = APIRouter()
@@ -844,7 +844,8 @@ def desk_export_file(request: Request, tab: str = "b2c", state: str = "", period
         name, ascii_name = revenue_file_names(rev["by_month"][period]["label"], period, today)
     elif tab == "b2b_customers":
         # a company is monday's "חברה" (round 3); only the view keeps its name "לפי לקוח"
-        data = customers_workbook(rows, dict(about, state_label="לפי לקוח", period_label="כל החברות עם חיוב פתוח"))
+        data = customers_workbook(rows, open_charges(whole["b2b"]["rows"], rows),
+                                  dict(about, state_label="לפי לקוח", period_label="כל החברות עם חיוב פתוח"))
         name, ascii_name = customers_file_names(today)
     else:
         who = next((x["account"] for x in whole["b2b"]["rows"] if x["account_id"] == customer), "") if customer else ""

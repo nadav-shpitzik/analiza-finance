@@ -9,7 +9,8 @@ search box), as an .xlsx a bookkeeper opens in Excel: a right-to-left sheet, the
 on it, dates as dates, amounts as numbers, references as text, and under the rows a total that follows the
 filter (SUBTOTAL 109). A second sheet says what the file is: when monday was read, which filter, how many rows, and
 each total again as a number, the file's as made (QA 24.11: a preview, on a phone, may show the formula empty).
-The companies list (`view.filter_b2b`) and the aging by customer (`view.b2b_customers`) the same way.
+The companies list (`view.filter_b2b`) and the aging by customer (`view.b2b_customers`) the same way; since 24.12 the
+aging's file opens on the open invoices behind it, a row each (`customers_book`).
 
 The conventions, and why not CSV, are in the knowledge repo:
 docs/research/2026-11-10-finance-desk-bookkeeper-practice.md §4.
@@ -52,11 +53,11 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .view import (B2B_STATES, B2C_STATES, BOOKS_AS_OF_WORD, BOOKS_CANDIDATE, BOOKS_DOC_HEADS, BOOKS_SUM_WORD,
+from .view import (AGE_BANDS, AGING_BANDS_GROUP, B2B_STATES, B2C_STATES, BOOKS_AS_OF_WORD, BOOKS_CANDIDATE, BOOKS_DOC_HEADS, BOOKS_SUM_WORD,
                    BOOKS_UNCLEAR_WHY, DUE_RULE,
                    FLOW_LABEL, LAST_DAY_LABEL, LOCAL_TZ, MONEY_IN, NO_TERMS, P_PART, P_REFUNDED, PAY, PLANNED_LABEL,
-                   REFUND_DUE_DAYS, REFUNDED_WORD, UNNAMED_LABEL, aging_columns, aging_file_header, aging_value, day,
-                   is_refund_row, row_reasons)
+                   REFUND_DUE_DAYS, REFUNDED_WORD, UNNAMED_LABEL, aging_columns, aging_file_header, aging_value,
+                   band_heading, day, is_refund_row, row_reasons)
 
 MONEY_FMT = "#,##0.00"
 DATE_FMT = "dd/mm/yyyy"
@@ -160,7 +161,10 @@ B2C_COLUMNS: list[tuple[str, Callable[[dict], Any], str, int]] = [
 ]
 
 
-# the companies list, in the order of a ledger card: date, customer, what, amount; then the states and the collecting
+# what a company still owes on a charge, under the tab's own word for it (view.py `open_money`, 07.12)
+OPEN_WORD = "יתרה פתוחה (ללא מע\"מ)"
+# the companies list, in the order of a ledger card: date, customer, what, amount; then the states and the collecting; and
+# since 24.12 what the page says of a charge in its open details alone (finance.js b2Detail), after the columns she knows
 B2B_COLUMNS: list[tuple[str, Callable[[dict], Any], str, int]] = [
     ("מועד דרישת תשלום", lambda r: day(r["demand"]), "date", 12),
     ("חברה", lambda r: r["account"], "text", 26),
@@ -175,13 +179,32 @@ B2B_COLUMNS: list[tuple[str, Callable[[dict], Any], str, int]] = [
     ("סטטוס תשלום", _label("payment"), "text", 13),
     ("מועד פירעון", lambda r: day(r["due"]), "date", 12),
     # the account's own "תנאי תשלום", as monday holds it ("אחר" too); the due date counts only the four it knows
-    ("תנאי תשלום", _terms, "text", 11),
+    ("תנאי תשלום", _terms, "text", 14),   # as wide as "אין תנאי תשלום", as in "לפי לקוח"
     ("ימים בפיגור", lambda r: r["days_late"], "int", 10),
     ("אסמכתת חשבונית", lambda r: r["invoice"], "text", 15),
     ("סכום ששולם (כולל מע\"מ)", lambda r: r["paid_so_far"], "money", 16),
     ("יתרה לגבייה (ללא מע\"מ)", lambda r: r["balance"], "money", 16),
+    # of every charge, where "יתרה לגבייה" is a partly paid one's alone; its total is the list's on the page (open_money)
+    (OPEN_WORD, lambda r: r["open_money"] or None, "money", 16),
+    ("סוג רכיב", _label("component"), "text", 16),
+    ("B2B2C Month", lambda r: r["month"], "text", 13),
+    # the deal's: its status says whose it is, as "סטטוס ההרשמה" does; its value repeats on each of its charges, so the
+    # column has no total ("amount", never "money")
+    ("סטטוס העסקה", lambda r: r["deal_stage"], "text", 16),
+    ("שווי עסקה", lambda r: r["deal_value"], "amount", 14),
+    ("Account משלם", lambda r: r["payer"], "text", 26),
     ("מזהה במאנדיי", lambda r: r["id"], "text", 13),
 ]
+
+# the open invoices behind "לפי לקוח" (24.12): the companies list's own columns, by who owes and until when, with the
+# aging's band of each - so a company's rows, filtered by a band, sum to its cell under that band
+OPEN_SHEET = "חשבוניות פתוחות"
+_B2B_BY_HEAD = {c[0]: c for c in B2B_COLUMNS}
+OPEN_COLUMNS: list[tuple[str, Callable[[dict], Any], str, int]] = [
+    *[_B2B_BY_HEAD[h] for h in ("חברה", "אסמכתת חשבונית", "עסקה", "חיוב", "מועד דרישת תשלום", "מועד פירעון", "תנאי תשלום",
+                                "ימים בפיגור")],
+    (AGING_BANDS_GROUP, lambda r: band_heading(r["age_band"], AGE_BANDS[r["age_band"]]), "text", 18),
+    *[_B2B_BY_HEAD[h] for h in ("סכום לחיוב (ללא מע\"מ)", "סכום ששולם (כולל מע\"מ)", OPEN_WORD, "מה לבדוק", "מזהה במאנדיי")]]
 
 
 def customer_columns(customers: list[dict]) -> list[tuple[str, Callable[[dict], Any], str, int]]:
@@ -352,6 +375,11 @@ def b2c_book(rows: list[dict], about: dict[str, Any], sheets: list | None = None
                      head_lines=[(ID_HEAD, ID_NUMBERS_IN_FILE if with_id else ID_NUMBERS_NOT_IN_FILE)], sheets=sheets)
 
 
+# what "יתרה פתוחה" holds, charge by charge: in the companies' file and under the open invoices' sheet
+OPEN_SAID = ("בחיוב שחויב ולא שולם: כל סכום לחיוב (ללא מע\"מ). בחיוב ששולם חלקית: היתרה לגבייה שלו, או כל סכום לחיוב "
+             "(ללא מע\"מ) כשסכום ששולם (כולל מע\"מ) לא הוקלד")
+
+
 def b2b_workbook(rows: list[dict], about: dict[str, Any], sheets: list | None = None) -> bytes:
     """rows: the filtered company charges (view.filter_b2b). Partly paid charges whose paid amount is not typed have no
     balance, and the page gives "סכום ששולם (כולל מע\"מ)" and "יתרה לגבייה" no total while one is in its list ("חסר ב-N",
@@ -367,6 +395,8 @@ def b2b_workbook(rows: list[dict], about: dict[str, Any], sheets: list | None = 
                      [("הסכומים", "סכום לחיוב (ללא מע\"מ), כמו בלוח B2B Charge; סכום ששולם (כולל מע\"מ); יתרה "
                                   "לגבייה (ללא מע\"מ): סכום לחיוב (ללא מע\"מ) פחות סכום ששולם (כולל מע\"מ) חלקי 1.18, "
                                   "כמו העמודה \"יתרה לתשלום (ללא מע\"מ)\" בלוח"),
+                      (OPEN_WORD, OPEN_SAID + ". תא ריק: אין יתרה פתוחה, או שהמסך לא מכיר את סטטוס התשלום ולא סופר את החיוב"),
+                      ("שווי עסקה", "של העסקה כולה, ולכן הוא חוזר בכל חיוב שלה ואין לו סה\"כ"),
                       ("מועד פירעון", DUE_RULE), _what_to_check("חיוב", B2B_STATES)], sheets=sheets)
 
 
@@ -529,19 +559,48 @@ def download_headers(name: str, ascii_name: str) -> dict[str, str]:
             "Cache-Control": "no-store"}
 
 
-def customers_workbook(rows: list[dict], about: dict[str, Any]) -> bytes:
-    """rows: the customers with something to do (view.b2b_customers), oldest arrears first."""
-    return _workbook("לפי לקוח", customer_columns(rows), rows, about, "לפי לקוח: כל חברה עם חיוב פתוח, מתוך \"פיננסים\"",
-                     [("הסכומים", "לחיוב החודש, סה\"כ יתרה פתוחה והעמודות שתחת \"לפי מועד פירעון\": סכום לחיוב (ללא "
-                                  "מע\"מ), כמו בלוח B2B Charge. בחיוב ששולם חלקית: היתרה לגבייה שלו, ללא מע\"מ, כמו "
-                                  "העמודה \"יתרה לתשלום (ללא מע\"מ)\" בלוח, או כל סכום לחיוב (ללא מע\"מ) שלו כשסכום "
-                                  "ששולם (כולל מע\"מ) לא הוקלד"),
-                      ("לפי מועד פירעון", "היתרה הפתוחה לפי הימים שעברו ממועד הפירעון; סכום העמודות הוא סה\"כ "
-                                          "יתרה פתוחה"),
-                      ("מי ברשימה", "רק חברות עם חיוב לחודש הנוכחי, יתרה פתוחה, חיוב ששולם חלקית או חיוב ב\"חריג, לבדיקה\""),
-                      ("סדר", "מהפיגור הוותיק ביותר, כמו במסך"),
-                      ("העמודות", "כמו במסך, באותו סדר ובאותם שמות; עמודה שתחת כותרת במסך כתובה כאן אחרי שם "
-                                  "הכותרת ונקודתיים")])
+def opening_on_detail(b: dict) -> dict:
+    """A description (`book`) of a list whose first extra sheet is the rows behind it, in the order it is opened in: that
+    sheet first, with a total under it that follows the filter, then the list, "פרטים" and the rest. "שורות" in "פרטים"
+    counts the list's rows, and the file opens on another sheet, so it says which one it is of."""
+    listed, info, detail, *rest = b["sheets"]
+    info = dict(info, pairs=[[k, "%d בגיליון \"%s\"" % (v, listed["title"]), "text"] if k == "שורות" else [k, v, kind]
+                             for k, v, kind in info["pairs"]])
+    return {"sheets": [dict(detail, total=TOTAL_UNDER), listed, info, *rest]}
+
+
+CUSTOMERS_SHEET = "לפי לקוח"
+# under the open invoices' sheet: which charges it holds, what their money is, and how it ties to the companies' sheet
+OPEN_SHEET_SAID = [
+    "שורה לכל חיוב שיש לו יתרה פתוחה, לפי סדר החברות בגיליון \"%s\". חברה בלי יתרה פתוחה מופיעה רק שם." % CUSTOMERS_SHEET,
+    "%s: %s." % (OPEN_WORD, OPEN_SAID),
+    "היתרות הפתוחות של כל חברה, בסך הכול ולפי מועד פירעון, שוות לשורה שלה בגיליון \"%s\"." % CUSTOMERS_SHEET]
+
+
+def customers_book(rows: list[dict], charges: list[dict], about: dict[str, Any]) -> dict:
+    """The aging by customer as data. rows: the companies the page shows (view.b2b_customers, filtered), oldest arrears
+    first; charges: their open charges (view.open_charges). The file opens on the charges (24.12: it held the companies'
+    lines alone, so what a debt is made of was exported a company at a time), then the companies as on the page."""
+    return opening_on_detail(book(
+        CUSTOMERS_SHEET, customer_columns(rows), rows, about, "לפי לקוח: כל חברה עם חיוב פתוח, מתוך \"פיננסים\"",
+        [("הסכומים", "לחיוב החודש, סה\"כ יתרה פתוחה והעמודות שתחת \"לפי מועד פירעון\": סכום לחיוב (ללא "
+                     "מע\"מ), כמו בלוח B2B Charge. בחיוב ששולם חלקית: היתרה לגבייה שלו, ללא מע\"מ, כמו "
+                     "העמודה \"יתרה לתשלום (ללא מע\"מ)\" בלוח, או כל סכום לחיוב (ללא מע\"מ) שלו כשסכום "
+                     "ששולם (כולל מע\"מ) לא הוקלד"),
+         ("לפי מועד פירעון", "היתרה הפתוחה לפי הימים שעברו ממועד הפירעון; סכום העמודות הוא סה\"כ "
+                             "יתרה פתוחה"),
+         ("מועד פירעון", DUE_RULE),
+         ("מי ברשימה", "רק חברות עם חיוב לחודש הנוכחי, יתרה פתוחה, חיוב ששולם חלקית או חיוב ב\"חריג, לבדיקה\""),
+         ("סדר", "מהפיגור הוותיק ביותר, כמו במסך"),
+         ("העמודות", "כמו במסך, באותו סדר ובאותם שמות; עמודה שתחת כותרת במסך כתובה כאן אחרי שם "
+                     "הכותרת ונקודתיים"),
+         (OPEN_SHEET, "%d בגיליון \"%s\"" % (len(charges), OPEN_SHEET))],
+        sheets=[(OPEN_SHEET, OPEN_COLUMNS, charges, OPEN_SHEET_SAID)]))
+
+
+def customers_workbook(rows: list[dict], charges: list[dict], about: dict[str, Any]) -> bytes:
+    """The Excel file of `customers_book`."""
+    return write(customers_book(rows, charges, about))
 
 
 # The files' names (QA 11.11, 2.12: every students' file was "תקבולים-סטודנטים_הכל_<date>", whatever its list, so a few
